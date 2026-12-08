@@ -1161,8 +1161,9 @@ fn every_word_the_page_says_has_a_row() {
     // passing as a page with less to translate. (121: the key dialog's
     // line became one of two, by where the key is kept; 114 with seven
     // lines one of two by platform, `voice::here`, which the scanner does
-    // not read: `the_windows_words_have_rows` holds their Windows forms.)
-    assert_eq!(i18n::literals(source).len(), 114);
+    // not read: `the_windows_words_have_rows` holds their Windows forms;
+    // 116 with the Microphone row's turned-off line and its note.)
+    assert_eq!(i18n::literals(source).len(), 116);
 }
 
 /// A fresh test service's own replies (`deck-gui-core`'s recorded fixtures,
