@@ -89,14 +89,41 @@ pub const PERM_REQUEST_LIMITS: &[&str] = &[
      to one is a grant to the other), and what remains is a dependency and a person: \
      AVCaptureDevice/AVAudioApplication is not reachable from this workspace's pinned \
      objc2-avf-audio feature set, and a grant needs a human to click Allow in a system dialog, \
-     so the completion-handler path cannot be exercised by any test here. The speech half is \
-     reachable today through objc2-speech",
+     so the completion-handler path cannot be exercised by any test here. This is the \
+     microphone's answer; Speech Recognition is asked for through objc2-speech and says so in \
+     its own reply",
     "`prompt_not_shown` is §7.8's own answer for a prompt that did not surface, so a caller \
      that handles the hedge already handles this",
     "a dev-loop grant proves the terminal's entitlement and not the daemon's: a probe with no \
      Info.plist opens the mic today only because \
      responsibility_get_pid_responsible_for_pid attributes it to the terminal app (W4 V9)",
 ];
+
+/// What `perm.request{which:"speech"}` says of itself.
+pub const SPEECH_REQUEST_LIMITS: &[&str] = &[
+    "`prompted` means macOS's Speech Recognition prompt was put up (now, or earlier in this run \
+     and still unanswered); the owner's answer arrives as `perm.changed`. It is asked at most \
+     once per run, and also before the first recognition of a run that never asked",
+    "`granted` or `denied` means macOS had already decided and nothing was shown: a denial is \
+     lifted in System Settings > Privacy & Security > Speech Recognition",
+    "`prompt_not_shown`: this daemon has no audio engine (so no Apple recogniser and no run \
+     loop to show it from), or macOS answered this run's prompt without deciding",
+    "the grant is the responsible process's: the installed service's for the bundled deckd, the \
+     terminal app's for a deckd started from a shell (W4 V9)",
+];
+
+/// `perm.request{which:"speech"}`'s `status` word.
+fn speech_request_status(asked: crate::audio::SpeechRequest) -> &'static str {
+    use crate::audio::SpeechRequest;
+    match asked {
+        SpeechRequest::Prompted => "prompted",
+        SpeechRequest::NotShown => "prompt_not_shown",
+        SpeechRequest::Answered(Permission::Granted) => "granted",
+        SpeechRequest::Answered(Permission::Denied) => "denied",
+        SpeechRequest::Answered(Permission::NotDetermined) => "not_determined",
+        SpeechRequest::Answered(Permission::Unknown) => "unknown",
+    }
+}
 
 /// `log.tail{lines}` when the caller names none, and its ceiling.
 pub const LOG_TAIL_DEFAULT: usize = 200;
@@ -1731,8 +1758,13 @@ impl Core {
     /// decision for a workspace that pins every version with its reason. And a
     /// grant needs a human to click Allow, so the risky half — the main-thread
     /// hop, the completion handler reaching the core, `perm.changed` firing —
-    /// is exactly the half no test on this machine can exercise. The speech
-    /// side is already reachable through `objc2-speech` if only that is wanted.
+    /// is exactly the half no test on this machine can exercise.
+    ///
+    /// **Speech Recognition is asked for now** (`objc2-speech`,
+    /// [`crate::audio::request_speech_authorization`]): once per run, posted
+    /// to main, its answer reported back as `VoiceIn::Speech` →
+    /// `perm.changed`. The microphone stays stubbed for the reasons above,
+    /// and the deck's own microphone (BLE/USB) needs no Mac grant anyway.
     fn perm_request(&self, params: &serde_json::Value) -> Reply {
         let which = params
             .get("which")
@@ -1761,6 +1793,20 @@ impl Core {
                 "limits": ["the prompt is macOS's own and names the responsible process: for a daemon \
                             started from a terminal that is the terminal's app, for the installed \
                             service it is deckd; it is shown at most once per run"],
+            }));
+        }
+        if which == "speech" {
+            // Only a daemon with an audio engine pumps the main run loop the
+            // prompt is posted to, and only its Apple recogniser needs it.
+            let asked = if self.engines().is_some() {
+                crate::audio::request_speech_authorization()
+            } else {
+                crate::audio::SpeechRequest::NotShown
+            };
+            return Reply::ok(serde_json::json!({
+                "which": which,
+                "status": speech_request_status(asked),
+                "limits": SPEECH_REQUEST_LIMITS,
             }));
         }
         Reply::ok(serde_json::json!({

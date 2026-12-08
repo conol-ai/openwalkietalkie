@@ -17,11 +17,12 @@ use deck_model::{Permission, Snapshot, Tone};
 use openwalkietalkie_app::i18n;
 use openwalkietalkie_app::shots::Scene;
 use openwalkietalkie_app::voice::{
-    bluetooth_grant, dialog_provider, key_kept, key_tail, locale_language, locale_name, percent,
-    provider_name, recogniser, recognises, save_key_action, signal_path, speaks, speech_choice,
-    speech_grant, speech_language_action, speech_locales, speech_reported, speech_state, staged,
-    stt_slot, synthesiser, test_line, tts_slot, Grant, Offer, Recogniser, Route, Slot,
-    SpeechChoice, Stop, Synthesiser, TestLine, NAMED_LOCALES,
+    ask_on_choosing_apple, bluetooth_grant, dialog_provider, key_kept, key_tail, locale_language,
+    locale_name, percent, provider_name, recogniser, recognises, save_key_action, signal_path,
+    speaks, speech_choice, speech_grant, speech_language_action, speech_locales, speech_note,
+    speech_reported, speech_row, speech_state, staged, stt_slot, synthesiser, test_line, tts_slot,
+    Grant, Offer, Recogniser, Route, Slot, SpeechChoice, Stop, Synthesiser, TestLine,
+    NAMED_LOCALES,
 };
 use openwalkietalkie_app::voice_actions::{
     chime_complaint, refusal, write_failure, Prompts, Refusal,
@@ -532,6 +533,72 @@ fn each_permission_offers_the_one_thing_that_can_honestly_be_done_about_it() {
         speech_grant(Permission::Denied, true, false, ZH).word,
         "已拒绝"
     );
+}
+
+/// The row while macOS's prompt is up, and what it never claims: no
+/// granted before macOS answered, no second **Ask…**, and a denial says
+/// where to turn it on.
+#[test]
+fn the_speech_row_follows_the_prompt_and_says_what_to_do_when_denied() {
+    i18n::install();
+    let grant = |word: &'static str, tone, offer| Grant { word, tone, offer };
+    // Never asked: Ask… (unchanged from speech_grant).
+    assert_eq!(
+        speech_row(Permission::NotDetermined, true, None, EN),
+        grant("Not asked", Tone::Gray, Some(Offer::Ask))
+    );
+    // Asked and unanswered: "Asking…", nothing offered, not granted.
+    let asking = speech_row(Permission::NotDetermined, true, Some("prompted"), EN);
+    assert_eq!(asking, grant("Asking\u{2026}", Tone::Gray, None));
+    assert_eq!(
+        speech_row(Permission::NotDetermined, true, Some("prompted"), ZH).word,
+        "请求中…"
+    );
+    // macOS answered (perm.changed moved the state): the answer wins.
+    assert_eq!(
+        speech_row(Permission::Granted, true, Some("prompted"), EN),
+        grant("Granted", Tone::Green, None)
+    );
+    assert_eq!(
+        speech_row(Permission::Denied, true, Some("prompted"), EN),
+        grant("Denied", Tone::Amber, Some(Offer::OpenSettings))
+    );
+    // The service could not show it: not offered again.
+    assert_eq!(
+        speech_row(
+            Permission::NotDetermined,
+            true,
+            Some("prompt_not_shown"),
+            EN
+        )
+        .offer,
+        None
+    );
+    // The note: a denial names the pane; otherwise who needs it.
+    assert!(speech_note(Permission::Denied).contains("Privacy & Security > Speech Recognition"));
+    assert_eq!(
+        speech_note(Permission::Granted),
+        "Only for Apple's recogniser."
+    );
+    assert_eq!(
+        speech_note(Permission::NotDetermined),
+        "Only for Apple's recogniser."
+    );
+    assert!(ZH
+        .text(speech_note(Permission::Denied))
+        .contains("语音识别"));
+    // Choosing Apple's asks only while macOS never was, and only once.
+    let mac = cfg!(target_os = "macos");
+    assert_eq!(ask_on_choosing_apple(Permission::NotDetermined, None), mac);
+    for prompt in ["prompted", "prompt_not_shown", "granted"] {
+        assert!(!ask_on_choosing_apple(
+            Permission::NotDetermined,
+            Some(prompt)
+        ));
+    }
+    for state in [Permission::Granted, Permission::Denied, Permission::Unknown] {
+        assert!(!ask_on_choosing_apple(state, None));
+    }
 }
 
 #[test]

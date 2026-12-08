@@ -579,7 +579,7 @@ fn the_four_voice_methods_that_change_something_are_reducer_rows() {
 }
 
 /// B9: §7.8's two permission methods exist, with the scopes this contract
-/// set, and `perm.request` is **honest about not prompting**.
+/// set, and `perm.request` is **honest about whether it prompted**.
 ///
 /// Neither was in the method table, so §7.8's whole flow had no wire
 /// surface and `Permissions` was never written. The scopes are this
@@ -595,9 +595,9 @@ fn the_four_voice_methods_that_change_something_are_reducer_rows() {
 /// terminal's grant and not ours, so this row asserts that nothing claims
 /// otherwise.
 #[test]
-fn the_permission_methods_exist_and_the_request_says_it_did_not_prompt() {
+fn the_permission_methods_exist_and_the_request_says_whether_it_prompted() {
     use deckd::api::dispatch::method;
-    use deckd::core::dispatch::{PERM_LIMITS, PERM_REQUEST_LIMITS};
+    use deckd::core::dispatch::{PERM_LIMITS, PERM_REQUEST_LIMITS, SPEECH_REQUEST_LIMITS};
     assert_eq!(
         method("perm.status").expect("perm.status").scope,
         Some(deck_model::Scope::Voice)
@@ -665,8 +665,34 @@ fn the_permission_methods_exist_and_the_request_says_it_did_not_prompt() {
     assert_eq!(status["speech"], "denied");
     assert_eq!(status["bluetooth"], "granted");
 
-    // The request: stubbed at the prompt, and it says so.
-    for which in ["microphone", "speech"] {
+    // macOS's answer to the Speech Recognition prompt moves speech alone.
+    h.core.step(
+        deck_model::Command::Voice(deck_model::VoiceIn::Speech {
+            permission: deck_model::Permission::Granted,
+        }),
+        t0,
+    );
+    let status = h
+        .core
+        .call(
+            ctx(&[deck_model::Scope::Voice]),
+            "perm.status",
+            serde_json::json!({}),
+            t0,
+        )
+        .result
+        .expect("perm.status");
+    assert_eq!(status["speech"], "granted");
+    assert_eq!(status["microphone"], "granted");
+
+    // The request. The microphone is stubbed at the prompt; Speech
+    // Recognition is asked for only by a daemon with an audio engine (this
+    // harness has none, so there is no run loop to show it from). Both say
+    // so on the wire.
+    for (which, limits) in [
+        ("microphone", PERM_REQUEST_LIMITS),
+        ("speech", SPEECH_REQUEST_LIMITS),
+    ] {
         let answer = h
             .core
             .call(
@@ -681,7 +707,7 @@ fn the_permission_methods_exist_and_the_request_says_it_did_not_prompt() {
         assert_eq!(answer["status"], "prompt_not_shown");
         assert_eq!(
             answer["limits"],
-            serde_json::json!(PERM_REQUEST_LIMITS),
+            serde_json::json!(limits),
             "the reason is on the wire, not only in a comment"
         );
         // Nothing here may claim a grant, a prompt or a decision.

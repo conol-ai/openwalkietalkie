@@ -66,7 +66,7 @@ pub const STRINGS: &[Entry] = &[
     ("hold", "挂起", "保留", "保留"),
     ("http://127.0.0.1:{0} · listening", "http://127.0.0.1:{0} · 监听中", "http://127.0.0.1:{0} · 監聽中", "http://127.0.0.1:{0} · 待ち受け中"),
     ("inject", "注入", "注入", "入力注入"),
-    ("macOS was not asked for the {0}: this build cannot show that prompt yet, so nothing changed.", "未向 macOS 请求 {0} 权限：此版本尚不能显示该提示，因此没有任何更改。", "未向 macOS 請求 {0} 權限：此版本尚不能顯示該提示，因此沒有任何變更。", "macOS に {0} の許可を要求していません。このビルドはまだその確認を表示できないため、変更はありません。"),
+    ("macOS did not show the {0} prompt, so nothing changed.", "macOS 未显示{0}权限提示，因此没有任何更改。", "macOS 未顯示{0}權限提示，因此沒有任何變更。", "macOS は{0}の確認を表示しなかったため、変更はありません。"),
     ("no TCP port: the daemon is on the socket only", "无 TCP 端口：服务仅使用本地套接字", "無 TCP 連接埠：服務僅使用本機通訊端", "TCP ポートなし：サービスはローカルソケットのみで動作"),
     ("no scopes", "无权限范围", "無權限範圍", "権限スコープなし"),
     ("none", "无", "無", "なし"),
