@@ -1177,6 +1177,6 @@ mod tests {
         assert_eq!(crate::i18n::missing_rows(source), Vec::<String>::new());
         // Pinned, so a lookup the scanner stopped seeing fails here rather
         // than passing as a module with less to translate.
-        assert_eq!(crate::i18n::literals(source).len(), 29);
+        assert_eq!(crate::i18n::literals(source).len(), 30);
     }
 }
