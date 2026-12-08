@@ -473,6 +473,11 @@ pub enum VoiceIn {
     /// the engines came up, and again when `requestAuthorization:` called
     /// back after the owner answered the prompt (§7.8).
     Speech { permission: crate::Permission },
+    /// The Mac microphone's authorization (AVFoundation's, for the Mac's
+    /// own input that only `voice.listen{input:"mac"}` opens; the deck's
+    /// microphone needs none): read when the engines came up, and again
+    /// when `requestAccessForMediaType:` called back (§7.8).
+    Microphone { permission: crate::Permission },
     /// The transport the engine was built for, reported once when it is.
     Transport { transport: crate::VoiceTransport },
     /// The engine reached a phase of an utterance it was asked to speak

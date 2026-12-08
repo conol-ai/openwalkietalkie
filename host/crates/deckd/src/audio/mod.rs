@@ -99,37 +99,75 @@ pub fn speech_authorization() -> Option<deck_model::Permission> {
     }
 }
 
-/// `perm.request{which:"speech"}`'s answer as the wire says it: the word
-/// in `status`, and whether the prompt was put up now.
+/// The Mac microphone's grant for this process as the OS has it now, where
+/// there is one to ask: macOS ([`apple::microphone_authorization`], a read
+/// that never prompts). `None` elsewhere.
+#[must_use]
+pub fn microphone_authorization() -> Option<deck_model::Permission> {
+    #[cfg(target_os = "macos")]
+    {
+        Some(apple::microphone_authorization())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+/// `perm.request{which:"speech"|"microphone"}`'s answer as the wire says
+/// it: the word in `status`, and whether the prompt was put up now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SpeechRequest {
+pub enum PermRequest {
     /// macOS has already decided; nothing was shown. The word is the
     /// grant's (`granted`, `denied`).
     Answered(deck_model::Permission),
     /// The prompt is up (posted now, or earlier in this run and not yet
     /// answered). The answer arrives as `perm.changed`.
     Prompted,
-    /// It cannot be shown: no recogniser here that needs it, or macOS
-    /// answered this run's prompt without deciding.
+    /// It cannot be shown: no OS prompt here for it, or macOS answered
+    /// this run's prompt without deciding.
     NotShown,
+}
+
+#[cfg(target_os = "macos")]
+impl From<apple::Ask> for PermRequest {
+    fn from(ask: apple::Ask) -> Self {
+        match ask {
+            apple::Ask::Answered(p) => PermRequest::Answered(p),
+            apple::Ask::Prompted | apple::Ask::Pending => PermRequest::Prompted,
+            apple::Ask::NotShown => PermRequest::NotShown,
+        }
+    }
 }
 
 /// Ask the OS for Speech Recognition, where there is one to ask (macOS,
 /// [`apple::request_speech_authorization`]): at most one prompt per run,
 /// never waited for. `NotShown` elsewhere.
 #[must_use]
-pub fn request_speech_authorization() -> SpeechRequest {
+pub fn request_speech_authorization() -> PermRequest {
     #[cfg(target_os = "macos")]
     {
-        match apple::request_speech_authorization() {
-            apple::SpeechAsk::Answered(p) => SpeechRequest::Answered(p),
-            apple::SpeechAsk::Prompted | apple::SpeechAsk::Pending => SpeechRequest::Prompted,
-            apple::SpeechAsk::NotShown => SpeechRequest::NotShown,
-        }
+        apple::request_speech_authorization().into()
     }
     #[cfg(not(target_os = "macos"))]
     {
-        SpeechRequest::NotShown
+        PermRequest::NotShown
+    }
+}
+
+/// Ask the OS for the Mac's own Microphone, where there is one to ask
+/// (macOS, [`apple::request_microphone_access`]): at most one prompt per
+/// run, never waited for. `NotShown` elsewhere. Only the Mac's input
+/// (`voice.listen{input:"mac"}`) needs it; the deck's microphone does not.
+#[must_use]
+pub fn request_microphone_access() -> PermRequest {
+    #[cfg(target_os = "macos")]
+    {
+        apple::request_microphone_access().into()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        PermRequest::NotShown
     }
 }
 
@@ -463,9 +501,10 @@ pub fn spawn(cfg: &AudioConfig) -> AudioHandle {
     // `voice.engines` `-32013`, which is also the honest answer while an
     // engine is still coming up.
     let engines_tx = events_tx.clone();
-    // The Speech Recognition prompt's answer comes back on the same
-    // channel as every other report (`VoiceIn::Speech` → `perm.changed`).
-    apple::set_speech_reports(events_tx.clone());
+    // The Speech Recognition and Microphone prompts' answers come back on
+    // the same channel as every other report (`VoiceIn::Speech` /
+    // `VoiceIn::Microphone` → `perm.changed`).
+    apple::set_permission_reports(events_tx.clone());
     mainloop::post(move || {
         let (stt, tts) = apple::engines();
         let _ = engines_tx.send(FromAudio::Engines { stt, tts });
@@ -473,6 +512,12 @@ pub fn spawn(cfg: &AudioConfig) -> AudioHandle {
         // row) starts from the truth rather than from `unknown`.
         let _ = engines_tx.send(FromAudio::Voice(VoiceIn::Speech {
             permission: apple::speech_authorization(),
+        }));
+        // The Mac microphone's too: a read, so it shows "not asked" or
+        // "granted" from the start without ever prompting (only the owner's
+        // button or `voice.listen{input:"mac"}` asks).
+        let _ = engines_tx.send(FromAudio::Voice(VoiceIn::Microphone {
+            permission: apple::microphone_authorization(),
         }));
     });
 

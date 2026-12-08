@@ -59,6 +59,7 @@ objc2-core-audio = { workspace = true }
 objc2-core-foundation = { workspace = true }
 objc2-speech = { workspace = true }
 objc2-avf-audio = { workspace = true }
+objc2-av-foundation = { workspace = true }
 objc2-app-kit = { workspace = true }
 # The local recogniser's engine (`audio::whisper`): whisper.cpp with Metal.
 whisper-rs = { workspace = true }

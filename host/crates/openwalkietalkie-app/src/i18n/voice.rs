@@ -373,4 +373,19 @@ pub const STRINGS: &[Entry] = &[
         "macOS 正在請求{0}權限：請在系統對話框中作答，本頁面會隨之更新。",
         "macOS が{0}の許可を確認しています。ダイアログに応答すると、このページに反映されます。",
     ),
+    // The Mac's own microphone, for listening through it (the deck's needs
+    // no Mac grant).
+    ("Microphone", "麦克风", "麥克風", "マイク"),
+    (
+        "Only for listening through this Mac's own microphone; the deck's does not need it.",
+        "仅在使用这台 Mac 自身的麦克风收音时需要；设备自带的麦克风不需要。",
+        "僅在使用這台 Mac 本身的麥克風收音時需要；裝置內建的麥克風不需要。",
+        "この Mac 本体のマイクで聞き取る場合のみ必要です。デバイスのマイクには不要です。",
+    ),
+    (
+        "Turned off for OpenWalkieTalkie. Listening through this Mac's microphone hears nothing until you turn it on in System Settings > Privacy & Security > Microphone.",
+        "OpenWalkieTalkie 的麦克风权限已关闭。请在“系统设置 > 隐私与安全性 > 麦克风”中打开，否则无法通过这台 Mac 的麦克风收音。",
+        "OpenWalkieTalkie 的麥克風權限已關閉。請在「系統設定 > 隱私權與安全性 > 麥克風」中開啟，否則無法透過這台 Mac 的麥克風收音。",
+        "OpenWalkieTalkie のマイクはオフです。「システム設定 > プライバシーとセキュリティ > マイク」でオンにするまで、この Mac のマイクでは何も聞き取れません。",
+    ),
 ];

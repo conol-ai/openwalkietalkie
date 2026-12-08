@@ -32,7 +32,9 @@ use block2::RcBlock;
 use crossbeam_channel::Receiver;
 use deck_model::Permission;
 use objc2::rc::Retained;
+use objc2::runtime::Bool;
 use objc2::AnyThread;
+use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 use objc2_avf_audio::{
     AVAudioBuffer, AVAudioCommonFormat, AVAudioFormat, AVAudioPCMBuffer, AVSpeechBoundary,
     AVSpeechSynthesisVoice, AVSpeechSynthesisVoiceQuality, AVSpeechSynthesizer, AVSpeechUtterance,
@@ -601,11 +603,12 @@ pub fn speech_authorization() -> Permission {
     speech_permission(unsafe { SFSpeechRecognizer::authorizationStatus() })
 }
 
-/// Where macOS's answer to [`request_speech_authorization`] goes: the
-/// engine's report channel, set once by [`set_speech_reports`] when the
-/// engines are spawned. Unset (tests, `--no-device`), the answer is only
-/// logged, and the next `perm.status` reads it anyway.
-static SPEECH_REPORTS: std::sync::OnceLock<crossbeam_channel::Sender<super::FromAudio>> =
+/// Where macOS's answers to [`request_speech_authorization`] and
+/// [`request_microphone_access`] go: the engine's report channel, set once
+/// by [`set_permission_reports`] when the engines are spawned. Unset (tests,
+/// `--no-device`), the answer is only logged, and the next `perm.status`
+/// reads it anyway.
+static PERM_REPORTS: std::sync::OnceLock<crossbeam_channel::Sender<super::FromAudio>> =
     std::sync::OnceLock::new();
 
 /// This run's one Speech Recognition prompt: [`ASK_NEVER`] until it is
@@ -614,24 +617,34 @@ static SPEECH_REPORTS: std::sync::OnceLock<crossbeam_channel::Sender<super::From
 /// a page that renders twice, not a second **Ask…** — puts a second prompt
 /// up in the same run.
 static SPEECH_ASK: AtomicU8 = AtomicU8::new(ASK_NEVER);
+/// The same, for this run's one Microphone prompt.
+static MIC_ASK: AtomicU8 = AtomicU8::new(ASK_NEVER);
 const ASK_NEVER: u8 = 0;
 const ASK_IN_FLIGHT: u8 = 1;
 const ASK_ANSWERED: u8 = 2;
 
-/// Hand the speech prompt's answer to the core from here on.
-pub fn set_speech_reports(tx: crossbeam_channel::Sender<super::FromAudio>) {
-    let _ = SPEECH_REPORTS.set(tx);
+/// Hand the prompts' answers to the core from here on.
+pub fn set_permission_reports(tx: crossbeam_channel::Sender<super::FromAudio>) {
+    let _ = PERM_REPORTS.set(tx);
 }
 
-/// What asking macOS for Speech Recognition did (`perm.request{which:
-/// "speech"}`, and the guard in front of a recognition).
+/// One answer to the core, when there is a core to tell.
+fn report(voice: deck_model::VoiceIn) {
+    if let Some(tx) = PERM_REPORTS.get() {
+        let _ = tx.send(super::FromAudio::Voice(voice));
+    }
+}
+
+/// What asking macOS for a grant did (`perm.request{which:"speech"}` or
+/// `{which:"microphone"}`, and the guards in front of a recognition and of
+/// an open of the Mac's own input).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SpeechAsk {
+pub enum Ask {
     /// macOS has already answered (granted or denied); nothing was shown,
-    /// because `requestAuthorization:` would only repeat the answer.
+    /// because asking again would only repeat the answer.
     Answered(Permission),
-    /// The prompt was posted now. Its answer arrives as
-    /// `VoiceIn::Speech` → `perm.changed`.
+    /// The prompt was posted now. Its answer arrives as `VoiceIn::Speech`
+    /// or `VoiceIn::Microphone` → `perm.changed`.
     Prompted,
     /// Posted earlier in this run and not answered yet: still on screen.
     Pending,
@@ -643,13 +656,33 @@ pub enum SpeechAsk {
 
 /// The decision, apart from the framework: macOS's state now and this
 /// run's ask so far.
-fn speech_ask(now: Permission, ask: u8) -> SpeechAsk {
+fn ask_decision(now: Permission, ask: u8) -> Ask {
     match (now, ask) {
-        (Permission::NotDetermined, ASK_NEVER) => SpeechAsk::Prompted,
-        (Permission::NotDetermined, ASK_IN_FLIGHT) => SpeechAsk::Pending,
-        (Permission::NotDetermined, _) => SpeechAsk::NotShown,
-        (answered, _) => SpeechAsk::Answered(answered),
+        (Permission::NotDetermined, ASK_NEVER) => Ask::Prompted,
+        (Permission::NotDetermined, ASK_IN_FLIGHT) => Ask::Pending,
+        (Permission::NotDetermined, _) => Ask::NotShown,
+        (answered, _) => Ask::Answered(answered),
     }
+}
+
+/// [`ask_decision`] on this run's `state`, and the claim on the one prompt:
+/// `Ok` means this caller posts it (the state is now in flight), `Err` is
+/// the answer without a prompt. Two callers racing past the read: only one
+/// gets `Ok`.
+fn claim_ask(now: Permission, state: &AtomicU8) -> Result<(), Ask> {
+    let ask = ask_decision(now, state.load(Ordering::Acquire));
+    if ask != Ask::Prompted {
+        return Err(ask);
+    }
+    state
+        .compare_exchange(
+            ASK_NEVER,
+            ASK_IN_FLIGHT,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        )
+        .map(|_| ())
+        .map_err(|_| Ask::Pending)
 }
 
 /// Ask macOS for Speech Recognition, **at most once per run**.
@@ -657,30 +690,16 @@ fn speech_ask(now: Permission, ask: u8) -> SpeechAsk {
 /// `+[SFSpeechRecognizer requestAuthorization:]` is posted to main (the
 /// prompt is a main-thread affair, V13/§7.8) and its handler — on a queue of
 /// the framework's choosing — reports the answer through
-/// [`set_speech_reports`]'s channel, which the core turns into
+/// [`set_permission_reports`]'s channel, which the core turns into
 /// `perm.changed`. Returns at once: nothing here waits for a person.
 ///
 /// Safe from any thread. Needs `NSSpeechRecognitionUsageDescription` in
 /// the process's Info.plist, which both the bundle's and the bare
 /// binary's embedded one carry (`tests/info_plist.rs`): without it the
 /// framework kills the process rather than asking.
-pub fn request_speech_authorization() -> SpeechAsk {
-    let now = speech_authorization();
-    let ask = speech_ask(now, SPEECH_ASK.load(Ordering::Acquire));
-    if ask != SpeechAsk::Prompted {
+pub fn request_speech_authorization() -> Ask {
+    if let Err(ask) = claim_ask(speech_authorization(), &SPEECH_ASK) {
         return ask;
-    }
-    // Two callers racing past the read: only one posts.
-    if SPEECH_ASK
-        .compare_exchange(
-            ASK_NEVER,
-            ASK_IN_FLIGHT,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        )
-        .is_err()
-    {
-        return SpeechAsk::Pending;
     }
     tracing::info!("asking macOS for Speech Recognition");
     mainloop::post(|| {
@@ -688,17 +707,91 @@ pub fn request_speech_authorization() -> SpeechAsk {
             SPEECH_ASK.store(ASK_ANSWERED, Ordering::Release);
             let permission = speech_permission(status);
             tracing::info!(?permission, "macOS answered for Speech Recognition");
-            if let Some(tx) = SPEECH_REPORTS.get() {
-                let _ = tx.send(super::FromAudio::Voice(deck_model::VoiceIn::Speech {
-                    permission,
-                }));
-            }
+            report(deck_model::VoiceIn::Speech { permission });
         });
         // SAFETY: on main; the framework copies the block and calls it
         // once, with the status, on a queue of its own.
         unsafe { SFSpeechRecognizer::requestAuthorization(&handler) };
     });
-    SpeechAsk::Prompted
+    Ask::Prompted
+}
+
+/// The Mac microphone's grant for this process, as macOS has it now
+/// (`+[AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio]`).
+///
+/// A read like [`speech_authorization`]: safe off `main`, prompts nothing.
+/// `unknown` only if AVFoundation did not export `AVMediaTypeAudio`.
+#[must_use]
+pub fn microphone_authorization() -> Permission {
+    // SAFETY: a framework constant, read-only for the process's lifetime.
+    let Some(audio) = (unsafe { AVMediaTypeAudio }) else {
+        return Permission::Unknown;
+    };
+    // SAFETY: a class method that reads this process's TCC state for a
+    // media type it documents (audio); it prompts nothing.
+    microphone_permission(unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) })
+}
+
+/// Ask macOS for the Mac's own Microphone, **at most once per run**.
+///
+/// **Whether it is needed at all.** The deck's microphone needs no Mac
+/// grant: over Bluetooth LE and over its USB cable it arrives as the
+/// deck's own packets (the Bluetooth grant covers the first, nothing the
+/// second), never through a CoreAudio input. The Mac's microphone is
+/// opened by one thing only, `voice.listen{input:"mac"}` (decision 11: a
+/// press never falls back to it). So this is asked when the owner asks
+/// (`perm.request{which:"microphone"}`, the Voice page's button) and in
+/// front of that one open ([`super::coreaudio::CpalCapture`]), and nowhere
+/// else: not at start-up, not on a press.
+///
+/// `+[AVCaptureDevice requestAccessForMediaType:completionHandler:]` is
+/// posted to main like the speech prompt, and its handler (an arbitrary
+/// queue) reports macOS's state as `VoiceIn::Microphone` → `perm.changed`.
+/// The handler's own `granted` is not reported as it stands: a prompt that
+/// never surfaced also says `NO`, and only the re-read tells that apart
+/// from a denial (it is still `notDetermined`). Returns at once.
+///
+/// Needs `NSMicrophoneUsageDescription` in the process's Info.plist, which
+/// both the bundle's and the bare binary's embedded one carry
+/// (`tests/info_plist.rs`): without it TCC kills the process.
+pub fn request_microphone_access() -> Ask {
+    if let Err(ask) = claim_ask(microphone_authorization(), &MIC_ASK) {
+        return ask;
+    }
+    tracing::info!("asking macOS for the Microphone");
+    mainloop::post(|| {
+        // SAFETY: as in `microphone_authorization`.
+        let Some(audio) = (unsafe { AVMediaTypeAudio }) else {
+            MIC_ASK.store(ASK_ANSWERED, Ordering::Release);
+            return;
+        };
+        let handler = RcBlock::new(|granted: Bool| {
+            MIC_ASK.store(ASK_ANSWERED, Ordering::Release);
+            let permission = microphone_authorization();
+            tracing::info!(
+                ?permission,
+                granted = granted.as_bool(),
+                "macOS answered for the Microphone"
+            );
+            report(deck_model::VoiceIn::Microphone { permission });
+        });
+        // SAFETY: on main, with the audio media type the method documents;
+        // the framework copies the block and calls it once, on a queue of
+        // its own.
+        unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, &handler) };
+    });
+    Ask::Prompted
+}
+
+/// AVFoundation's four answers in `perm.status`'s words; a restricted
+/// device (a profile, parental controls) is `denied`, as for speech.
+fn microphone_permission(status: AVAuthorizationStatus) -> Permission {
+    match status {
+        AVAuthorizationStatus::Authorized => Permission::Granted,
+        AVAuthorizationStatus::Denied | AVAuthorizationStatus::Restricted => Permission::Denied,
+        AVAuthorizationStatus::NotDetermined => Permission::NotDetermined,
+        _ => Permission::Unknown,
+    }
 }
 
 /// macOS's four answers in the words `perm.status` uses for every grant. A
@@ -729,14 +822,56 @@ mod tests {
     #[test]
     fn the_speech_prompt_is_asked_once_per_run() {
         use Permission::{Denied, Granted, NotDetermined, Unknown};
-        assert_eq!(speech_ask(NotDetermined, ASK_NEVER), SpeechAsk::Prompted);
-        assert_eq!(speech_ask(NotDetermined, ASK_IN_FLIGHT), SpeechAsk::Pending);
-        assert_eq!(speech_ask(NotDetermined, ASK_ANSWERED), SpeechAsk::NotShown);
+        assert_eq!(ask_decision(NotDetermined, ASK_NEVER), Ask::Prompted);
+        assert_eq!(ask_decision(NotDetermined, ASK_IN_FLIGHT), Ask::Pending);
+        assert_eq!(ask_decision(NotDetermined, ASK_ANSWERED), Ask::NotShown);
         for ask in [ASK_NEVER, ASK_IN_FLIGHT, ASK_ANSWERED] {
-            assert_eq!(speech_ask(Granted, ask), SpeechAsk::Answered(Granted));
-            assert_eq!(speech_ask(Denied, ask), SpeechAsk::Answered(Denied));
-            assert_eq!(speech_ask(Unknown, ask), SpeechAsk::Answered(Unknown));
+            assert_eq!(ask_decision(Granted, ask), Ask::Answered(Granted));
+            assert_eq!(ask_decision(Denied, ask), Ask::Answered(Denied));
+            assert_eq!(ask_decision(Unknown, ask), Ask::Answered(Unknown));
         }
+    }
+
+    /// The microphone's ask is the same once-per-run decision on its own
+    /// state: a speech prompt in flight does not hold the microphone's
+    /// back, and the second claim on one prompt is told it is pending.
+    #[test]
+    fn the_microphone_prompt_is_claimed_once_per_run_apart_from_speech() {
+        use Permission::{Denied, Granted, NotDetermined};
+        let speech = AtomicU8::new(ASK_IN_FLIGHT);
+        let mic = AtomicU8::new(ASK_NEVER);
+        assert_eq!(claim_ask(NotDetermined, &speech), Err(Ask::Pending));
+        assert_eq!(claim_ask(NotDetermined, &mic), Ok(()));
+        assert_eq!(mic.load(Ordering::Acquire), ASK_IN_FLIGHT);
+        assert_eq!(claim_ask(NotDetermined, &mic), Err(Ask::Pending));
+        mic.store(ASK_ANSWERED, Ordering::Release);
+        assert_eq!(claim_ask(NotDetermined, &mic), Err(Ask::NotShown));
+        // Decided: answered without a claim, whatever this run did.
+        let fresh = AtomicU8::new(ASK_NEVER);
+        assert_eq!(claim_ask(Granted, &fresh), Err(Ask::Answered(Granted)));
+        assert_eq!(claim_ask(Denied, &fresh), Err(Ask::Answered(Denied)));
+        assert_eq!(fresh.load(Ordering::Acquire), ASK_NEVER);
+    }
+
+    /// AVFoundation's answers about the Microphone in `perm.status`'s words.
+    #[test]
+    fn the_microphone_grant_is_said_in_the_words_of_every_other_grant() {
+        for (status, said) in [
+            (AVAuthorizationStatus::NotDetermined, Permission::NotDetermined),
+            (AVAuthorizationStatus::Denied, Permission::Denied),
+            (AVAuthorizationStatus::Restricted, Permission::Denied),
+            (AVAuthorizationStatus::Authorized, Permission::Granted),
+            (AVAuthorizationStatus(9), Permission::Unknown),
+        ] {
+            assert_eq!(microphone_permission(status), said, "{status:?}");
+        }
+    }
+
+    /// The read, off `main`, without a prompt.
+    #[test]
+    fn the_microphone_grant_is_read_off_main_without_a_prompt() {
+        assert!(!mainloop::is_main_thread());
+        assert_ne!(microphone_authorization(), Permission::Unknown);
     }
 
     #[test]

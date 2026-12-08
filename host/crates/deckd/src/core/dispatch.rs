@@ -61,8 +61,12 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// names its own blind spots, rather than a confident value that is a
 /// guess.
 pub const PERM_LIMITS: &[&str] = &[
-    "microphone is what the audio side last reported; with no engine in this build it stays \
-     `unknown` and that is not the same as `not_determined`",
+    "microphone is macOS's own answer for the Mac's input (AVCaptureDevice \
+     authorizationStatusForMediaType:audio), read when this is asked while the daemon has an \
+     audio engine; a read never asks for the grant. Only `voice.listen{input:\"mac\"}` opens \
+     that input: the deck's own microphone, over Bluetooth LE or its cable, needs no Microphone \
+     grant. With no engine it is what the audio side last reported, `unknown`, which is not \
+     the same as `not_determined`",
     "speech is macOS's own answer (SFSpeechRecognizer.authorizationStatus), read when this is \
      asked while the daemon has an audio engine, whose Apple recogniser is what needs it; a \
      read never asks for the grant. With no engine it is what the audio side last reported, \
@@ -81,22 +85,22 @@ pub const PERM_LIMITS: &[&str] = &[
      nothing about the shipped one (W4 V9)",
 ];
 
-/// Why `perm.request` cannot prompt yet. This is the contract's honesty
-/// note, on the wire where a caller sees it.
-pub const PERM_REQUEST_LIMITS: &[&str] = &[
-    "the prompt is not shown. The signed bundle this used to wait for now exists (week 7: both \
-     Mach-Os carry Identifier=ai.cohdl.openwalkietalkie and TeamIdentifier=4F93FJA939, so a grant \
-     to one is a grant to the other), and what remains is a dependency and a person: \
-     AVCaptureDevice/AVAudioApplication is not reachable from this workspace's pinned \
-     objc2-avf-audio feature set, and a grant needs a human to click Allow in a system dialog, \
-     so the completion-handler path cannot be exercised by any test here. This is the \
-     microphone's answer; Speech Recognition is asked for through objc2-speech and says so in \
-     its own reply",
-    "`prompt_not_shown` is §7.8's own answer for a prompt that did not surface, so a caller \
-     that handles the hedge already handles this",
-    "a dev-loop grant proves the terminal's entitlement and not the daemon's: a probe with no \
-     Info.plist opens the mic today only because \
-     responsibility_get_pid_responsible_for_pid attributes it to the terminal app (W4 V9)",
+/// What `perm.request{which:"microphone"}` says of itself.
+pub const MIC_REQUEST_LIMITS: &[&str] = &[
+    "`prompted` means macOS's Microphone prompt was put up (now, or earlier in this run and \
+     still unanswered); the owner's answer arrives as `perm.changed`. It is asked at most once \
+     per run, and also before the first `voice.listen{input:\"mac\"}` of a run that never \
+     asked",
+    "only the Mac's own input needs it: the deck's microphone arrives over Bluetooth LE (the \
+     Bluetooth grant) or its USB cable (no grant), never through a CoreAudio input, so a deck \
+     press works without it",
+    "`granted` or `denied` means macOS had already decided and nothing was shown: a denial is \
+     lifted in System Settings > Privacy & Security > Microphone",
+    "`prompt_not_shown`: this daemon has no audio engine (so no run loop to show it from, and \
+     no Mac input to open), the OS has no such prompt, or macOS answered this run's prompt \
+     without deciding",
+    "the grant is the responsible process's: the installed service's for the bundled deckd, the \
+     terminal app's for a deckd started from a shell (W4 V9)",
 ];
 
 /// What `perm.request{which:"speech"}` says of itself.
@@ -112,16 +116,16 @@ pub const SPEECH_REQUEST_LIMITS: &[&str] = &[
      terminal app's for a deckd started from a shell (W4 V9)",
 ];
 
-/// `perm.request{which:"speech"}`'s `status` word.
-fn speech_request_status(asked: crate::audio::SpeechRequest) -> &'static str {
-    use crate::audio::SpeechRequest;
+/// `perm.request{which:"speech"|"microphone"}`'s `status` word.
+fn request_status(asked: crate::audio::PermRequest) -> &'static str {
+    use crate::audio::PermRequest;
     match asked {
-        SpeechRequest::Prompted => "prompted",
-        SpeechRequest::NotShown => "prompt_not_shown",
-        SpeechRequest::Answered(Permission::Granted) => "granted",
-        SpeechRequest::Answered(Permission::Denied) => "denied",
-        SpeechRequest::Answered(Permission::NotDetermined) => "not_determined",
-        SpeechRequest::Answered(Permission::Unknown) => "unknown",
+        PermRequest::Prompted => "prompted",
+        PermRequest::NotShown => "prompt_not_shown",
+        PermRequest::Answered(Permission::Granted) => "granted",
+        PermRequest::Answered(Permission::Denied) => "denied",
+        PermRequest::Answered(Permission::NotDetermined) => "not_determined",
+        PermRequest::Answered(Permission::Unknown) => "unknown",
     }
 }
 
@@ -255,15 +259,16 @@ pub const NO_ENGINE: &str =
      the engines' first report reaches the core. `voice.engines` answers from that report and \
      never asks the run loop, so there is nothing to wait for here";
 
-/// `perm.status`'s `speech`. While this daemon has an audio engine (its
-/// report has landed), whose Apple recogniser is what needs the grant, it is
-/// the OS's answer, `read` when asked (`crate::audio::speech_authorization`,
-/// which never prompts). Without an engine — `--no-device`, a build with
+/// `perm.status`'s `speech` and `microphone`. While this daemon has an audio
+/// engine (its report has landed), whose Apple recogniser and Mac input are
+/// what need the grants, each is the OS's answer, `read` when asked
+/// (`crate::audio::speech_authorization`,
+/// `crate::audio::microphone_authorization`; neither prompts). Without an engine — `--no-device`, a build with
 /// none, the moment before its report — nothing is read and it is what the
 /// audio side last `reported`, and so it is on a system with no answer to
 /// read. The read changes no state: the snapshot's `voice.permissions` stays
 /// the audio side's report.
-fn speech_grant(
+fn os_grant(
     reported: Permission,
     engine: bool,
     read: impl FnOnce() -> Option<Permission>,
@@ -1705,9 +1710,9 @@ impl Core {
     /// `perm.request`) learned, `unknown` until one has been pressed. There
     /// is no `automation` any more: the hand-off raises an app through
     /// LaunchServices and sends no Apple Event, so the daemon needs no
-    /// Automation grant. `speech` is macOS's own answer, read
-    /// here and now ([`speech_grant`]) once there is a recogniser to need
-    /// it; a read, so asking for the status never asks for the grant.
+    /// Automation grant. `speech` and `microphone` are macOS's own
+    /// answers, read here and now ([`os_grant`]) once there is an engine to
+    /// need them; reads, so asking for the status never asks for a grant.
     fn perm_status(&self) -> serde_json::Value {
         let p = self.store.snapshot().voice.permissions;
         let learned = |granted: Option<bool>| match granted {
@@ -1715,13 +1720,20 @@ impl Core {
             Some(false) => "denied",
             None => "unknown",
         };
-        let speech = speech_grant(
+        let speech = os_grant(
             p.speech,
             self.engines().is_some(),
             crate::audio::speech_authorization,
         );
+        // The Mac's microphone the same way: the OS's answer once there is
+        // an engine that could open it, the last report otherwise.
+        let microphone = os_grant(
+            p.microphone,
+            self.engines().is_some(),
+            crate::audio::microphone_authorization,
+        );
         serde_json::json!({
-            "microphone": p.microphone,
+            "microphone": microphone,
             "speech": speech,
             "bluetooth": p.bluetooth,
             "accessibility": learned(self.accessibility_granted),
@@ -1729,42 +1741,27 @@ impl Core {
         })
     }
 
-    /// `perm.request{which}` (§7.8) — **built to its interface and stubbed
-    /// at the prompt**, on purpose.
+    /// `perm.request{which}` (§7.8).
     ///
-    /// The contract's honesty note (W4 §1, V9, V15) is the whole of this
-    /// function's reason to look like it does. The daemon cannot make a
-    /// grant it can stand behind yet: a launchd-spawned `deckd` is its own
-    /// responsible process with its own TCC row, and the only reason a
-    /// probe with no Info.plist gets a microphone today is that
-    /// `responsibility_get_pid_responsible_for_pid` attributes it to the
-    /// **terminal** (measured: Zed.app, whose plist carries
-    /// `NSMicrophoneUsageDescription`). A dev-loop test that went green
-    /// here would be proving the terminal's grant and not ours.
+    /// **Speech Recognition** (`objc2-speech`,
+    /// [`crate::audio::request_speech_authorization`]) and the **Mac's
+    /// Microphone** (`objc2-av-foundation`'s `AVCaptureDevice`,
+    /// [`crate::audio::request_microphone_access`]) are asked the same way:
+    /// once per run, posted to main, the answer reported back as
+    /// `VoiceIn::Speech` / `VoiceIn::Microphone` → `perm.changed`, and the
+    /// reply says `prompted`, `granted`, `denied` or `prompt_not_shown` with
+    /// its own `limits`. Accessibility is the desktop side's.
     ///
-    /// So it answers `{status:"prompt_not_shown"}` — which is exactly the
-    /// answer §7.8 already defines for a prompt that does not surface — and
-    /// puts the reason in `limits`. Nothing here may say the daemon's grant
-    /// path works.
+    /// The microphone is only the Mac's own input, which only
+    /// `voice.listen{input:"mac"}` opens; the deck's microphone (BLE/USB)
+    /// needs no Mac grant, so nothing asks for it on a press.
     ///
-    /// **Week 7 removed one of the two reasons and not the other.** The signed
-    /// bundle arrived: `tools/package-macos.sh` signs both Mach-Os
-    /// `-i ai.cohdl.openwalkietalkie` with the shared entitlements, verified by
-    /// `tools/assert-bundle-identity.sh`, so a grant to one really is a grant
-    /// to the other and the identifier argument above is settled. What is left
-    /// is a dependency and a person. `AVCaptureDevice::requestAccess` (or
-    /// `AVAudioApplication`, macOS 14+) is not reachable from this workspace's
-    /// pinned `objc2-avf-audio` features, and adding it is a supply-chain
-    /// decision for a workspace that pins every version with its reason. And a
-    /// grant needs a human to click Allow, so the risky half — the main-thread
-    /// hop, the completion handler reaching the core, `perm.changed` firing —
-    /// is exactly the half no test on this machine can exercise.
-    ///
-    /// **Speech Recognition is asked for now** (`objc2-speech`,
-    /// [`crate::audio::request_speech_authorization`]): once per run, posted
-    /// to main, its answer reported back as `VoiceIn::Speech` →
-    /// `perm.changed`. The microphone stays stubbed for the reasons above,
-    /// and the deck's own microphone (BLE/USB) needs no Mac grant anyway.
+    /// The honesty note (W4 §1, V9, V15) still holds for both: a grant is
+    /// the responsible process's (the terminal's for a shell-started
+    /// daemon), the bundle signs both Mach-Os `-i ai.cohdl.openwalkietalkie`
+    /// so a grant to one is a grant to the other, and a grant needs a human
+    /// to click Allow — the completion handler reaching the core is the half
+    /// no test on this machine exercises.
     fn perm_request(&self, params: &serde_json::Value) -> Reply {
         let which = params
             .get("which")
@@ -1801,18 +1798,25 @@ impl Core {
             let asked = if self.engines().is_some() {
                 crate::audio::request_speech_authorization()
             } else {
-                crate::audio::SpeechRequest::NotShown
+                crate::audio::PermRequest::NotShown
             };
             return Reply::ok(serde_json::json!({
                 "which": which,
-                "status": speech_request_status(asked),
+                "status": request_status(asked),
                 "limits": SPEECH_REQUEST_LIMITS,
             }));
         }
+        // The microphone. As for speech, only a daemon with an audio engine
+        // has the run loop to show it from and a Mac input to open.
+        let asked = if self.engines().is_some() {
+            crate::audio::request_microphone_access()
+        } else {
+            crate::audio::PermRequest::NotShown
+        };
         Reply::ok(serde_json::json!({
             "which": which,
-            "status": "prompt_not_shown",
-            "limits": PERM_REQUEST_LIMITS,
+            "status": request_status(asked),
+            "limits": MIC_REQUEST_LIMITS,
         }))
     }
 
@@ -4156,19 +4160,19 @@ mod tests {
     fn the_speech_grant_is_read_only_when_a_recogniser_needs_it() {
         let never = || -> Option<Permission> { panic!("read with no engine") };
         for reported in [Permission::Unknown, Permission::Denied] {
-            assert_eq!(speech_grant(reported, false, never), reported);
+            assert_eq!(os_grant(reported, false, never), reported);
         }
         assert_eq!(
-            speech_grant(Permission::Unknown, true, || Some(Permission::Granted)),
+            os_grant(Permission::Unknown, true, || Some(Permission::Granted)),
             Permission::Granted
         );
         assert_eq!(
-            speech_grant(Permission::Denied, true, || Some(Permission::NotDetermined)),
+            os_grant(Permission::Denied, true, || Some(Permission::NotDetermined)),
             Permission::NotDetermined,
             "the OS's answer over a stale report"
         );
         assert_eq!(
-            speech_grant(Permission::Unknown, true, || None),
+            os_grant(Permission::Unknown, true, || None),
             Permission::Unknown,
             "no OS answer to read"
         );
@@ -4214,8 +4218,27 @@ mod tests {
         } else {
             assert_eq!(read, "unknown");
         }
+        // The Mac's microphone is read the same way, and never asked.
+        let mic = c
+            .call(ctx(2, &[Scope::Voice]), "perm.status", serde_json::json!({}), t0)
+            .result
+            .unwrap()["microphone"]
+            .clone();
+        if cfg!(target_os = "macos") {
+            assert!(
+                ["granted", "denied", "not_determined"].contains(&mic.as_str().unwrap()),
+                "{mic}"
+            );
+        } else {
+            assert_eq!(mic, "unknown");
+        }
         assert_eq!(
             c.store.snapshot().voice.permissions.speech,
+            Permission::Unknown,
+            "a status read changes no state"
+        );
+        assert_eq!(
+            c.store.snapshot().voice.permissions.microphone,
             Permission::Unknown,
             "a status read changes no state"
         );

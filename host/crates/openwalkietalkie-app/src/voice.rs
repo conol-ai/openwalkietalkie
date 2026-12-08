@@ -29,7 +29,7 @@ use crate::style::{palette, Palette};
 use crate::ui::{self, ic, Btn, Layout, PopupButton, Row, Segmented, Switch, Type as _};
 use crate::voice_actions::Prompts;
 use deck_gui_core::care::{TestState, TestStatus, VoiceTest};
-use deck_gui_core::host_state::{BLUETOOTH_SETTINGS, SPEECH_SETTINGS};
+use deck_gui_core::host_state::{BLUETOOTH_SETTINGS, MICROPHONE_SETTINGS, SPEECH_SETTINGS};
 use deck_gui_core::i18n::Language;
 use deck_gui_core::voice::{
     Download, Engines, SttConfig, SttStatus, TtsConfig, TtsStatus, PROVIDERS,
@@ -530,6 +530,56 @@ pub fn ask_on_choosing_apple(state: Permission, prompt: Option<&str>) -> bool {
     cfg!(target_os = "macos") && state == Permission::NotDetermined && prompt.is_none()
 }
 
+/// The **Ask…** button's element id for a permission's row.
+pub fn ask_button_id(which: &str) -> &'static str {
+    match which {
+        "microphone" => "voice-ask-microphone",
+        _ => "voice-ask-speech",
+    }
+}
+
+/// The Mac's own Microphone. Only `voice.listen{input:"mac"}` opens it: the
+/// deck's microphone, over Bluetooth LE or its cable, needs no Mac grant, so
+/// nothing asks for it unprompted. **Ask…** while macOS has not been asked
+/// and the service has not said it cannot show the prompt (`refused`),
+/// **Asking…** while the prompt is up (`perm.request` said `prompted`),
+/// **Open Settings** once denied, and nothing for a state not read.
+/// `prompt` is the last `perm.request` status for the microphone, if any.
+pub fn microphone_row(state: Permission, prompt: Option<&str>, language: Language) -> Grant {
+    if state == Permission::NotDetermined && prompt == Some(PROMPTED) {
+        return Grant {
+            word: language.text("Asking\u{2026}"),
+            tone: Tone::Gray,
+            offer: None,
+        };
+    }
+    let refused = prompt == Some(deck_gui_core::voice::PROMPT_NOT_SHOWN);
+    let (word, tone) = grant_word(state, language);
+    let offer = match state {
+        Permission::Denied => Some(Offer::OpenSettings),
+        Permission::NotDetermined if !refused => Some(Offer::Ask),
+        _ => None,
+    };
+    Grant { word, tone, offer }
+}
+
+/// The line under the Microphone row: where to turn it on once macOS said
+/// no, else that only the Mac's own input needs it.
+pub fn microphone_note(state: Permission) -> &'static str {
+    match state {
+        Permission::Denied => {
+            "Turned off for OpenWalkieTalkie. Listening through this Mac's microphone hears nothing until you turn it on in System Settings > Privacy & Security > Microphone."
+        }
+        _ => "Only for listening through this Mac's own microphone; the deck's does not need it.",
+    }
+}
+
+/// What `perm.status` says of the Mac's Microphone. `None` from a reply
+/// that does not say, or says it in a word this build does not know.
+pub fn microphone_reported(result: &Value) -> Option<Permission> {
+    serde_json::from_value(result.get("microphone")?.clone()).ok()
+}
+
 /// What `perm.status` says of Speech Recognition, as the service reads it
 /// from macOS. `None` from a reply that does not say, or says it in a word
 /// this build does not know.
@@ -930,6 +980,8 @@ pub struct VoicePane {
     /// What `perm.status` last said of Speech Recognition; `None` until it
     /// has, and from a service that does not say.
     pub(crate) speech: Option<Permission>,
+    /// The same for the Mac's Microphone.
+    pub(crate) microphone: Option<Permission>,
     /// A `perm.status` is in flight.
     pub(crate) speech_asking: bool,
     /// The key dialog's masked field, and the provider chosen in it. The
@@ -980,6 +1032,7 @@ impl VoicePane {
             test_failed: false,
             prompts: Prompts::default(),
             speech: None,
+            microphone: None,
             speech_asking: false,
             key,
             provider: PROVIDERS[0].0,
@@ -1655,22 +1708,27 @@ impl Shell {
 
     // ---- the permissions -------------------------------------------------------
 
-    /// Bluetooth and Speech Recognition, each with the one thing that can
-    /// honestly be done about it. No microphone of this Mac's is in the path.
+    /// Bluetooth, Speech Recognition and the Mac's Microphone, each with the
+    /// one thing that can honestly be done about it. The deck's own
+    /// microphone needs none of them but Bluetooth; the Microphone row is
+    /// for `voice.listen{input:"mac"}` alone.
     fn permissions_section(&self, dim: bool, p: &Palette, cx: &Context<Self>) -> Div {
         let language = self.language();
         let permissions = self.state.mirror().voice.permissions;
         let apple = self.voice.recognises() == Some(Recogniser::Apple);
-        let prompt = self.voice.prompts.get("speech").map(|p| p.status.as_str());
+        let prompt = |which| self.voice.prompts.get(which).map(|p| p.status.as_str());
         let bluetooth = bluetooth_grant(permissions.bluetooth, language);
         let speech_now = speech_state(permissions.speech, self.voice.speech);
-        let speech = speech_row(speech_now, apple, prompt, language);
+        let speech = speech_row(speech_now, apple, prompt("speech"), language);
+        let mic_now = speech_state(permissions.microphone, self.voice.microphone);
+        let microphone = microphone_row(mic_now, prompt("microphone"), language);
         let rows = vec![
             self.permission_row(
                 Row::new()
                     .title(self.tr("Bluetooth"))
                     .sub(self.tr("For the deck's microphone and speaker when the cable is out.")),
                 bluetooth,
+                "bluetooth",
                 ("voice-bluetooth-settings", BLUETOOTH_SETTINGS),
                 dim,
                 cx,
@@ -1680,7 +1738,18 @@ impl Shell {
                     .title(self.tr("Speech Recognition"))
                     .sub(self.tr(speech_note(speech_now))),
                 speech,
+                "speech",
                 ("voice-speech-settings", SPEECH_SETTINGS),
+                dim,
+                cx,
+            ),
+            self.permission_row(
+                Row::new()
+                    .title(self.tr("Microphone"))
+                    .sub(self.tr(microphone_note(mic_now))),
+                microphone,
+                "microphone",
+                ("voice-microphone-settings", MICROPHONE_SETTINGS),
                 dim,
                 cx,
             ),
@@ -1688,14 +1757,15 @@ impl Shell {
         ui::section(self.tr("macOS permissions"), ui::card(rows, p), p)
     }
 
-    /// One permission's row: its state, then **Ask…** or **Open Settings**
-    /// (`settings`: the button's id and the pane it opens) when it offers
-    /// one. System Settings opens whether the service is there or not;
-    /// asking goes through the service.
+    /// One permission's row: its state, then **Ask…** (`perm.request` for
+    /// `which`) or **Open Settings** (`settings`: the button's id and the
+    /// pane it opens) when it offers one. System Settings opens whether the
+    /// service is there or not; asking goes through the service.
     fn permission_row(
         &self,
         row: Row,
         grant: Grant,
+        which: &'static str,
         (settings_id, settings): (&'static str, &'static str),
         dim: bool,
         cx: &Context<Self>,
@@ -1705,10 +1775,10 @@ impl Shell {
         match grant.offer {
             Some(Offer::Ask) => row
                 .right(
-                    Btn::new("voice-ask-speech", self.tr("Ask\u{2026}"))
+                    Btn::new(ask_button_id(which), self.tr("Ask\u{2026}"))
                         .disabled(dim)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.request_permission("speech", window, cx);
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.request_permission(which, window, cx);
                         })),
                 )
                 .into_any_element(),
