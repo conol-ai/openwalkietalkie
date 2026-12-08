@@ -1015,8 +1015,9 @@ fn every_row_the_page_adds_is_the_only_row_of_its_key() {
     // The sheet's 67 rows, copied as written, and the key dialog's line
     // for a key kept in the Keychain; then Windows' seven (the engines on
     // this PC, Windows voice, the Conol note, the speech language, and where
-    // the key is kept).
-    assert_eq!(i18n::voice::STRINGS.len(), 75);
+    // the key is kept); then the Speech Recognition request's three (Asking…,
+    // the turned-off line, and the dialog-is-open note).
+    assert_eq!(i18n::voice::STRINGS.len(), 78);
 }
 
 /// The words the page says on Windows only (`voice::here`'s second form,
