@@ -331,6 +331,19 @@ impl Shell {
                         this.tr("Apple's recogniser from the next press.")
                     };
                     this.toast(said, window, cx);
+                    // Apple's recogniser is the one that needs Speech
+                    // Recognition: ask macOS now, once, rather than leave the
+                    // row at "Not asked" until somebody finds **Ask…**.
+                    if engine == voice::Recogniser::Apple.id() {
+                        let now = voice::speech_state(
+                            this.state.mirror().voice.permissions.speech,
+                            this.voice.speech,
+                        );
+                        let prompt = this.voice.prompts.get("speech").map(|p| p.status.as_str());
+                        if voice::ask_on_choosing_apple(now, prompt) {
+                            this.request_permission("speech", window, cx);
+                        }
+                    }
                     this.refresh_voice(true, window, cx);
                 }
                 Err(e) => {

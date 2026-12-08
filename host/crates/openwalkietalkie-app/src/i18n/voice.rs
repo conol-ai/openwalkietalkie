@@ -360,4 +360,17 @@ pub const STRINGS: &[Entry] = &[
         "Apple の認識を使う場合のみ必要です。",
     ),
     ("Ask…", "请求授权…", "請求授權…", "許可を求める…"),
+    ("Asking…", "请求中…", "請求中…", "確認中…"),
+    (
+        "Turned off for OpenWalkieTalkie. Apple's recogniser cannot hear your presses until you turn it on in System Settings > Privacy & Security > Speech Recognition.",
+        "OpenWalkieTalkie 的语音识别已关闭。请在“系统设置 > 隐私与安全性 > 语音识别”中打开，否则 Apple 识别器无法识别你的语音。",
+        "OpenWalkieTalkie 的語音辨識已關閉。請在「系統設定 > 隱私權與安全性 > 語音辨識」中開啟，否則 Apple 辨識器無法辨識你的語音。",
+        "OpenWalkieTalkie の音声認識はオフです。「システム設定 > プライバシーとセキュリティ > 音声認識」でオンにするまで、Apple の認識は使えません。",
+    ),
+    (
+        "macOS is asking for {0} permission: answer its dialog, and this page follows.",
+        "macOS 正在请求{0}权限：请在系统对话框中作答，本页面会随之更新。",
+        "macOS 正在請求{0}權限：請在系統對話框中作答，本頁面會隨之更新。",
+        "macOS が{0}の許可を確認しています。ダイアログに応答すると、このページに反映されます。",
+    ),
 ];

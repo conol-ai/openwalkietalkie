@@ -44,7 +44,7 @@ use objc2_speech::{
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -355,6 +355,14 @@ impl SttEngine for AppleStt {
         if !req.allow_server && self.on_device(&req.locale) != OnDevice::Yes {
             return Err(AudioError::NoOnDevice(req.locale.clone()));
         }
+        // An install that never asked (the row says "Not asked") is asked
+        // at its first real recognition. It does not wait for the answer:
+        // on-device recognition runs at `notDetermined` (V14), and a
+        // server one that needs the grant fails with the framework's own
+        // error and the press's usual path. At most once per run.
+        if speech_authorization() == Permission::NotDetermined {
+            let _ = request_speech_authorization();
+        }
         let id = next_id();
         let (events_tx, events) = crossbeam_channel::unbounded::<SttEvent>();
         let (final_tx, final_rx) = crossbeam_channel::bounded::<Result<String, AudioError>>(1);
@@ -593,6 +601,106 @@ pub fn speech_authorization() -> Permission {
     speech_permission(unsafe { SFSpeechRecognizer::authorizationStatus() })
 }
 
+/// Where macOS's answer to [`request_speech_authorization`] goes: the
+/// engine's report channel, set once by [`set_speech_reports`] when the
+/// engines are spawned. Unset (tests, `--no-device`), the answer is only
+/// logged, and the next `perm.status` reads it anyway.
+static SPEECH_REPORTS: std::sync::OnceLock<crossbeam_channel::Sender<super::FromAudio>> =
+    std::sync::OnceLock::new();
+
+/// This run's one Speech Recognition prompt: [`ASK_NEVER`] until it is
+/// posted, [`ASK_IN_FLIGHT`] while macOS has it, [`ASK_ANSWERED`] once the
+/// handler came back. Only ever moves forward, so nothing — not a press, not
+/// a page that renders twice, not a second **Ask…** — puts a second prompt
+/// up in the same run.
+static SPEECH_ASK: AtomicU8 = AtomicU8::new(ASK_NEVER);
+const ASK_NEVER: u8 = 0;
+const ASK_IN_FLIGHT: u8 = 1;
+const ASK_ANSWERED: u8 = 2;
+
+/// Hand the speech prompt's answer to the core from here on.
+pub fn set_speech_reports(tx: crossbeam_channel::Sender<super::FromAudio>) {
+    let _ = SPEECH_REPORTS.set(tx);
+}
+
+/// What asking macOS for Speech Recognition did (`perm.request{which:
+/// "speech"}`, and the guard in front of a recognition).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpeechAsk {
+    /// macOS has already answered (granted or denied); nothing was shown,
+    /// because `requestAuthorization:` would only repeat the answer.
+    Answered(Permission),
+    /// The prompt was posted now. Its answer arrives as
+    /// `VoiceIn::Speech` → `perm.changed`.
+    Prompted,
+    /// Posted earlier in this run and not answered yet: still on screen.
+    Pending,
+    /// Asked in this run, answered, and macOS still says `notDetermined`:
+    /// the prompt did not surface (a process TCC cannot attribute, a
+    /// dismissed panel). Not asked again until the next run.
+    NotShown,
+}
+
+/// The decision, apart from the framework: macOS's state now and this
+/// run's ask so far.
+fn speech_ask(now: Permission, ask: u8) -> SpeechAsk {
+    match (now, ask) {
+        (Permission::NotDetermined, ASK_NEVER) => SpeechAsk::Prompted,
+        (Permission::NotDetermined, ASK_IN_FLIGHT) => SpeechAsk::Pending,
+        (Permission::NotDetermined, _) => SpeechAsk::NotShown,
+        (answered, _) => SpeechAsk::Answered(answered),
+    }
+}
+
+/// Ask macOS for Speech Recognition, **at most once per run**.
+///
+/// `+[SFSpeechRecognizer requestAuthorization:]` is posted to main (the
+/// prompt is a main-thread affair, V13/§7.8) and its handler — on a queue of
+/// the framework's choosing — reports the answer through
+/// [`set_speech_reports`]'s channel, which the core turns into
+/// `perm.changed`. Returns at once: nothing here waits for a person.
+///
+/// Safe from any thread. Needs `NSSpeechRecognitionUsageDescription` in
+/// the process's Info.plist, which both the bundle's and the bare
+/// binary's embedded one carry (`tests/info_plist.rs`): without it the
+/// framework kills the process rather than asking.
+pub fn request_speech_authorization() -> SpeechAsk {
+    let now = speech_authorization();
+    let ask = speech_ask(now, SPEECH_ASK.load(Ordering::Acquire));
+    if ask != SpeechAsk::Prompted {
+        return ask;
+    }
+    // Two callers racing past the read: only one posts.
+    if SPEECH_ASK
+        .compare_exchange(
+            ASK_NEVER,
+            ASK_IN_FLIGHT,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        )
+        .is_err()
+    {
+        return SpeechAsk::Pending;
+    }
+    tracing::info!("asking macOS for Speech Recognition");
+    mainloop::post(|| {
+        let handler = RcBlock::new(|status: SFSpeechRecognizerAuthorizationStatus| {
+            SPEECH_ASK.store(ASK_ANSWERED, Ordering::Release);
+            let permission = speech_permission(status);
+            tracing::info!(?permission, "macOS answered for Speech Recognition");
+            if let Some(tx) = SPEECH_REPORTS.get() {
+                let _ = tx.send(super::FromAudio::Voice(deck_model::VoiceIn::Speech {
+                    permission,
+                }));
+            }
+        });
+        // SAFETY: on main; the framework copies the block and calls it
+        // once, with the status, on a queue of its own.
+        unsafe { SFSpeechRecognizer::requestAuthorization(&handler) };
+    });
+    SpeechAsk::Prompted
+}
+
 /// macOS's four answers in the words `perm.status` uses for every grant. A
 /// recogniser the device restricts (a profile, parental controls) is
 /// `denied`: nothing the owner can press here grants it either.
@@ -615,6 +723,22 @@ mod tests {
     /// constructing them touches nothing and posts nothing — so a daemon
     /// that installs them before its run loop starts does not deadlock, and
     /// `deckd --no-device` does not talk to AVFoundation at all.
+    /// Once per run: the first ask prompts, a second while macOS has it is
+    /// pending, and an answered ask that left `notDetermined` is not shown
+    /// again. A state macOS already decided is answered without a prompt.
+    #[test]
+    fn the_speech_prompt_is_asked_once_per_run() {
+        use Permission::{Denied, Granted, NotDetermined, Unknown};
+        assert_eq!(speech_ask(NotDetermined, ASK_NEVER), SpeechAsk::Prompted);
+        assert_eq!(speech_ask(NotDetermined, ASK_IN_FLIGHT), SpeechAsk::Pending);
+        assert_eq!(speech_ask(NotDetermined, ASK_ANSWERED), SpeechAsk::NotShown);
+        for ask in [ASK_NEVER, ASK_IN_FLIGHT, ASK_ANSWERED] {
+            assert_eq!(speech_ask(Granted, ask), SpeechAsk::Answered(Granted));
+            assert_eq!(speech_ask(Denied, ask), SpeechAsk::Answered(Denied));
+            assert_eq!(speech_ask(Unknown, ask), SpeechAsk::Answered(Unknown));
+        }
+    }
+
     #[test]
     fn constructing_an_engine_touches_no_framework() {
         let tts = AppleTts::new();

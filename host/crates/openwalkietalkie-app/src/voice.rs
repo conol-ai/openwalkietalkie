@@ -487,6 +487,49 @@ pub fn speech_grant(state: Permission, apple: bool, refused: bool, language: Lan
     Grant { word, tone, offer }
 }
 
+/// `perm.request`'s word for a prompt macOS has on screen.
+pub const PROMPTED: &str = "prompted";
+
+/// The Speech Recognition row as drawn: [`speech_grant`], except while
+/// macOS's prompt is up — asked (`perm.request` said `prompted`) and not
+/// answered yet — when it says so and offers nothing. It never says
+/// granted before macOS has: the answer comes back as `perm.changed`.
+/// `prompt` is the last `perm.request` status for speech, if any.
+pub fn speech_row(
+    state: Permission,
+    apple: bool,
+    prompt: Option<&str>,
+    language: Language,
+) -> Grant {
+    if state == Permission::NotDetermined && prompt == Some(PROMPTED) {
+        return Grant {
+            word: language.text("Asking\u{2026}"),
+            tone: Tone::Gray,
+            offer: None,
+        };
+    }
+    let refused = prompt == Some(deck_gui_core::voice::PROMPT_NOT_SHOWN);
+    speech_grant(state, apple, refused, language)
+}
+
+/// The line under the Speech Recognition row: what to do when macOS said
+/// no (only System Settings can change it now), else who needs it.
+pub fn speech_note(state: Permission) -> &'static str {
+    match state {
+        Permission::Denied => {
+            "Turned off for OpenWalkieTalkie. Apple's recogniser cannot hear your presses until you turn it on in System Settings > Privacy & Security > Speech Recognition."
+        }
+        _ => "Only for Apple's recogniser.",
+    }
+}
+
+/// Whether choosing Apple's recogniser asks macOS for Speech Recognition
+/// in the same breath: only while macOS has never been asked, and only
+/// once — not when this window already asked (whatever came of it).
+pub fn ask_on_choosing_apple(state: Permission, prompt: Option<&str>) -> bool {
+    cfg!(target_os = "macos") && state == Permission::NotDetermined && prompt.is_none()
+}
+
 /// What `perm.status` says of Speech Recognition, as the service reads it
 /// from macOS. `None` from a reply that does not say, or says it in a word
 /// this build does not know.
@@ -1618,14 +1661,10 @@ impl Shell {
         let language = self.language();
         let permissions = self.state.mirror().voice.permissions;
         let apple = self.voice.recognises() == Some(Recogniser::Apple);
-        let refused = self.voice.prompts.refused("speech");
+        let prompt = self.voice.prompts.get("speech").map(|p| p.status.as_str());
         let bluetooth = bluetooth_grant(permissions.bluetooth, language);
-        let speech = speech_grant(
-            speech_state(permissions.speech, self.voice.speech),
-            apple,
-            refused,
-            language,
-        );
+        let speech_now = speech_state(permissions.speech, self.voice.speech);
+        let speech = speech_row(speech_now, apple, prompt, language);
         let rows = vec![
             self.permission_row(
                 Row::new()
@@ -1639,7 +1678,7 @@ impl Shell {
             self.permission_row(
                 Row::new()
                     .title(self.tr("Speech Recognition"))
-                    .sub(self.tr("Only for Apple's recogniser.")),
+                    .sub(self.tr(speech_note(speech_now))),
                 speech,
                 ("voice-speech-settings", SPEECH_SETTINGS),
                 dim,

@@ -629,7 +629,16 @@ pub fn degraded_banner_localized(
 /// service's.
 pub fn prompt_line_localized(prompt: &Prompt, language: Language) -> String {
     if prompt.not_shown() {
-        return language.format("macOS was not asked for the {0}: this build cannot show that prompt yet, so nothing changed.", &[language.text(&prompt.which)]);
+        return language.format(
+            "macOS did not show the {0} prompt, so nothing changed.",
+            &[language.text(&prompt.which)],
+        );
+    }
+    if prompt.status == crate::voice::PROMPTED {
+        return language.format(
+            "macOS is asking for {0} permission: answer its dialog, and this page follows.",
+            &[language.text(&prompt.which)],
+        );
     }
     language.format(
         "{0}: {1}",

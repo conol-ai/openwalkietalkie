@@ -680,6 +680,7 @@ impl Store {
             ),
             VoiceIn::Permissions(p) => self.on_permissions(p),
             VoiceIn::Bluetooth { permission } => self.on_bluetooth(permission),
+            VoiceIn::Speech { permission } => self.on_speech(permission),
             VoiceIn::Transport { transport } => self.on_transport(transport),
             VoiceIn::Utterance { utterance, phase } => self.on_utterance(&utterance, phase),
             VoiceIn::Error { code, message } => self.on_voice_error(&code, message.as_deref()),
@@ -1226,6 +1227,16 @@ impl Store {
         self.set_permissions(p);
     }
 
+    /// macOS answered for Speech Recognition (engines up, or the prompt's
+    /// callback). Only `speech` moves.
+    fn on_speech(&mut self, permission: crate::Permission) {
+        let p = crate::Permissions {
+            speech: permission,
+            ..self.snapshot.voice.permissions
+        };
+        self.set_permissions(p);
+    }
+
     fn set_permissions(&mut self, p: crate::Permissions) {
         if self.snapshot.voice.permissions == p {
             return;
@@ -1495,6 +1506,14 @@ mod tests {
             sim.store.snapshot().voice.permissions.bluetooth,
             crate::Permission::Granted
         );
+        // macOS answered the Speech Recognition prompt: only speech moves.
+        sim.apply(voice(VoiceIn::Speech {
+            permission: crate::Permission::Denied,
+        }));
+        assert_eq!(sim.events[0].kind, EventKind::PermChanged);
+        assert_eq!(sim.events[0].data["speech"], "denied");
+        assert_eq!(sim.events[0].data["bluetooth"], "granted");
+        assert_eq!(sim.events[0].data["microphone"], "granted");
         assert!(id.0.starts_with("ag_"));
     }
 
