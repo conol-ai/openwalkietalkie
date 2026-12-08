@@ -1,0 +1,31 @@
+---
+title: OpenWalkieTalkie v0.18.0: macOS now asks for Speech Recognition and the Microphone · OpenWalkieTalkie
+description: Asking for Speech Recognition never reached macOS: no dialog, and a row stuck at Not asked. macOS is now really asked, for Speech Recognition and for this Mac's Microphone, and the rows show only what macOS has answered.
+heading: OpenWalkieTalkie v0.18.0: macOS now asks for Speech Recognition and the Microphone
+kind: macOS permissions fix
+date: 2026-12-08
+published: 2026-12-08T08:07:33Z
+updated: 2026-12-08T08:07:33Z
+summary: Asking for Speech Recognition never reached macOS: no dialog, and a row stuck at Not asked. macOS is now really asked, for Speech Recognition and for this Mac's Microphone, and the rows show only what macOS has answered.
+excerpt: Asking for Speech Recognition never reached macOS: no dialog, and a row stuck at Not asked. macOS is now really asked, for Speech Recognition and for this Mac's Microphone, and the rows show only what macOS has answered.
+lastmod: 2026-12-08
+navDocs: yes
+---
+  <p>Version 0.18.0 fixes the companion app's macOS permissions. Until now, asking for Speech Recognition never reached macOS: no dialog appeared, and the row stayed at <strong>Not asked</strong>. macOS is now really asked, for Speech Recognition and, new in this release, for this Mac's Microphone. The deck's firmware is unchanged at 0.14.0, and nothing changes on Windows or Omarchy.</p>
+  <h2>What was wrong</h2>
+  <p>On the <strong>Voice</strong> page, under <strong>macOS permissions</strong>, the <strong>Speech Recognition</strong> row has an <strong>Ask…</strong> button for Apple's recogniser. Pressing it sent <code>perm.request</code> to the service, and the service's handler was a stub: it answered <code>prompt_not_shown</code> without ever calling <code>+[SFSpeechRecognizer requestAuthorization:]</code>. macOS was never asked, so it showed nothing. The app said so, in a message that macOS had not been asked because "this build cannot show that prompt yet", and the row stayed at <strong>Not asked</strong> for good. It was found on a real install.</p>
+  <h2>Speech Recognition</h2>
+  <p>The service now asks macOS. The request is posted to the main run loop, at most once each time the service runs, and macOS's answer comes back to the app as <code>perm.changed</code>. Choosing Apple's recogniser asks once, and so does the first recognition with it, if nothing has asked yet. The reply to <code>perm.request</code> says what happened: <code>prompted</code> while the dialog is up, <code>granted</code> or <code>denied</code> when macOS had already decided and showed nothing, and <code>prompt_not_shown</code> when there was no dialog to show.</p>
+  <h2>Microphone</h2>
+  <p>A new <strong>Microphone</strong> row sits beside <strong>Bluetooth</strong> and <strong>Speech Recognition</strong>. It is this Mac's own microphone, asked for the same way, once per run, with the same four answers. The service uses AVFoundation's <code>AVCaptureDevice</code> for it, which works on macOS 13, the oldest macOS the app supports.</p>
+  <p>The deck's microphone does not need it. Over Bluetooth LE or its cable, the deck's audio never goes through a Mac input, so a press of PTT does not ask for the Microphone. Only listening through the Mac's own input needs it, and that is the only time the dialog appears without a press of <strong>Ask…</strong>.</p>
+  <h2>Rows that wait for macOS</h2>
+  <p>While a dialog is up, its row shows <strong>Asking…</strong> and offers nothing. It never shows <strong>Granted</strong> before macOS has answered. When a permission is denied, or restricted by a profile or parental controls, the row says where to turn it on, and <strong>Open Settings</strong> opens System Settings › Privacy &amp; Security › Speech Recognition or › Microphone. When macOS shows no dialog, the app says that, and that nothing changed.</p>
+  <h2>How it was checked</h2>
+  <p>The service's tests (1,116), its voice API tests, the companion app's tests and the shared model's tests all pass. A dialog needs a person to answer it, so no test can show one. That part was checked by hand: with a local, Developer ID-signed build of the app installed on a Mac, both dialogs appeared, and the rows changed when they were answered.</p>
+  <h2>What is not shown yet</h2>
+  <p>The Microphone dialog has been seen only on that local signed build, not yet on a notarized release build. If macOS closes a dialog without a decision, the service does not ask again until it restarts. And the grants belong to the app's bundle id, <code>ai.cohdl.openwalkietalkie</code>: a grant given to an earlier version carries over to this one, and so does a denial. A denied permission has to be turned on in System Settings.</p>
+  <h2>Update</h2>
+  <p>On a Mac, choose <strong>Check for Updates…</strong>, or install the signed, notarized <strong>0.18.0</strong> app for Apple Silicon or Intel (macOS 13 or later). On Windows, download the ZIP from the release, as the <a href="/docs/windows/">Windows guide</a> shows. On Omarchy, pull, build the service and the app, and run <code>install.sh</code> with both, as the <a href="/docs/omarchy/">Omarchy guide</a> shows. The deck needs no firmware update for this release.</p>
+  <p><a href="https://github.com/conol-ai/openwalkietalkie/releases/tag/v0.18.0" rel="noopener">Get OpenWalkieTalkie v0.18.0 and checksums on GitHub →</a></p>
+  <p class="post-back"><a href="/blog/">← Back to the blog</a></p>

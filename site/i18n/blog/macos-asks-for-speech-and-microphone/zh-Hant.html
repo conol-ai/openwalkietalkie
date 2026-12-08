@@ -1,0 +1,31 @@
+---
+title: OpenWalkieTalkie v0.18.0：macOS 現在會請求語音辨識與麥克風權限 · OpenWalkieTalkie
+description: 請求語音辨識權限從來沒有傳到 macOS：沒有對話框，那一列一直停在「尚未請求」。現在會真正向 macOS 請求語音辨識權限與這台 Mac 的麥克風權限，這幾列只顯示 macOS 已經給出的回答。
+heading: OpenWalkieTalkie v0.18.0：macOS 現在會請求語音辨識與麥克風權限
+kind: macOS 權限修正
+date: 2026-12-08
+published: 2026-12-08T08:07:33Z
+updated: 2026-12-08T08:07:33Z
+summary: 請求語音辨識權限從來沒有傳到 macOS：沒有對話框，那一列一直停在「尚未請求」。現在會真正向 macOS 請求語音辨識權限與這台 Mac 的麥克風權限，這幾列只顯示 macOS 已經給出的回答。
+excerpt: 請求語音辨識權限從來沒有傳到 macOS：沒有對話框，那一列一直停在「尚未請求」。現在會真正向 macOS 請求語音辨識權限與這台 Mac 的麥克風權限，這幾列只顯示 macOS 已經給出的回答。
+lastmod: 2026-12-08
+navDocs: yes
+---
+  <p>0.18.0 版修正了配套應用程式的 macOS 權限。在此之前，請求語音辨識權限從來沒有傳到 macOS：不會跳出對話框，那一列一直停在<strong>尚未請求</strong>。現在會真正向 macOS 請求語音辨識權限，以及這個版本新增的、這台 Mac 本身的麥克風權限。裝置韌體不變，仍是 0.14.0，Windows 與 Omarchy 上沒有變化。</p>
+  <h2>問題出在哪裡</h2>
+  <p>在<strong>語音</strong>頁面的<strong>macOS 權限</strong>下，<strong>語音辨識</strong>一列為 Apple 辨識器提供了<strong>請求授權…</strong>按鈕。按下它會向服務傳送 <code>perm.request</code>，而服務的處理函式只是一個暫代實作：它直接回答 <code>prompt_not_shown</code>，從未呼叫 <code>+[SFSpeechRecognizer requestAuthorization:]</code>。macOS 從未被請求，所以什麼都沒有顯示。應用程式如實提示沒有向 macOS 請求權限，因為「此版本尚不能顯示該提示」，而那一列就一直停在<strong>尚未請求</strong>。這個問題是在一次實際安裝中發現的。</p>
+  <h2>語音辨識</h2>
+  <p>服務現在會真正請求 macOS。請求會被送到主執行迴圈，服務每次執行最多請求一次，macOS 的回答以 <code>perm.changed</code> 傳回應用程式。選擇 Apple 辨識器時會請求一次；如果還沒有請求過，第一次用它辨識時也會請求一次。<code>perm.request</code> 的回覆會說明發生了什麼：對話框顯示期間是 <code>prompted</code>，macOS 之前已經決定、沒有顯示任何內容時是 <code>granted</code> 或 <code>denied</code>，沒有對話框可顯示時是 <code>prompt_not_shown</code>。</p>
+  <h2>麥克風</h2>
+  <p>新增的<strong>麥克風</strong>一列位於<strong>藍牙</strong>與<strong>語音辨識</strong>旁邊。它指的是這台 Mac 本身的麥克風，用同樣的方式請求，每次執行最多一次，回答也是同樣的四種。服務為此使用 AVFoundation 的 <code>AVCaptureDevice</code>，它在 macOS 13 上可用，這是應用程式支援的最低 macOS 版本。</p>
+  <p>裝置的麥克風不需要這項權限。透過藍牙 LE 或傳輸線連接時，裝置的音訊從不經過 Mac 的輸入裝置，所以按下 PTT 不會請求麥克風權限。只有透過 Mac 本身的輸入收音才需要它，這也是不按<strong>請求授權…</strong>就會跳出對話框的唯一情況。</p>
+  <h2>等 macOS 回答的幾列</h2>
+  <p>對話框顯示期間，對應的一列顯示<strong>請求中…</strong>，不提供任何操作。在 macOS 回答之前，它從不顯示<strong>已授權</strong>。權限被拒絕，或被描述檔、家長監護限制時，這一列會說明在哪裡開啟，<strong>開啟設定</strong>會開啟「系統設定 > 隱私權與安全性 > 語音辨識」或「系統設定 > 隱私權與安全性 > 麥克風」。如果 macOS 沒有顯示對話框，應用程式會如實說明，並告訴你沒有任何變更。</p>
+  <h2>如何檢查</h2>
+  <p>服務的測試（1,116 個）、它的語音 API 測試、配套應用程式的測試與共用模型的測試全部通過。對話框需要有人回答，所以任何測試都無法讓它出現。這一部分是手動檢查的：在一台 Mac 上安裝本機建置、以 Developer ID 簽署的應用程式後，兩個對話框都出現了，作答後這幾列也隨之更新。</p>
+  <h2>尚未驗證的部分</h2>
+  <p>麥克風對話框只在這個本機簽署的建置上見過，還沒有在經過公證的發行建置上見過。如果 macOS 關閉對話框時沒有做出決定，服務在重新啟動之前不會再次請求。另外，授權屬於應用程式的 bundle id <code>ai.cohdl.openwalkietalkie</code>：給舊版本的授權會沿用到這個版本，拒絕也一樣。被拒絕的權限必須在「系統設定」中開啟。</p>
+  <h2>更新</h2>
+  <p>在 Mac 上，選擇<strong>檢查更新…</strong>，或安裝已簽署並經過公證的 <strong>0.18.0</strong> 應用程式（Apple Silicon 或 Intel，macOS 13 或更新版本）。在 Windows 上，依照 <a href="/docs/windows/">Windows 指南</a>從版本頁面下載 ZIP。在 Omarchy 上，拉取程式碼，建置服務與應用程式，再用這兩者執行 <code>install.sh</code>，詳見 <a href="/docs/omarchy/">Omarchy 指南</a>。這個版本不需要更新裝置韌體。</p>
+  <p><a href="https://github.com/conol-ai/openwalkietalkie/releases/tag/v0.18.0" rel="noopener">在 GitHub 取得 OpenWalkieTalkie v0.18.0 與檢查碼 →</a></p>
+  <p class="post-back"><a href="/blog/">← 返回部落格</a></p>
