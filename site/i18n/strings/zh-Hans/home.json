@@ -273,7 +273,7 @@
   "home.waitlist-note.p1": "只发送设备开售相关消息。想退出名单，随时发邮件到 <a href=\"mailto:privacy@cohdl.ai\">privacy@cohdl.ai</a>。",
   "home.download.p1": "准备好开聊了吗",
   "home.download.h21": "下载配套软件",
-  "home.download.p2": "下载 v0.17.0 配套软件，连接你的对讲机，支持 Mac、Windows 和 Omarchy。Mac 版适用于 macOS 13 及以上，已完成签名和公证；Windows 10 / 11 版目前为未签名的预览版。",
+  "home.download.p2": "下载 v0.18.0 配套软件，连接你的对讲机，支持 Mac、Windows 和 Omarchy。Mac 版适用于 macOS 13 及以上，已完成签名和公证；Windows 10 / 11 版目前为未签名的预览版。",
   "home.download.div1": "↓ Mac · Apple Silicon",
   "home.download.div2": "↓ Mac · Intel",
   "home.download.div3": "↓ Windows · x64 预览版",

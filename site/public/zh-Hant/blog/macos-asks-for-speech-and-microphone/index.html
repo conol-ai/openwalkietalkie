@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="day">
+<head>
+<script>window.dataLayer = window.dataLayer || [];
+window.gtag = function () { window.dataLayer.push(arguments); };
+gtag('consent', 'default', {
+  ad_storage: 'denied',
+  ad_user_data: 'denied',
+  ad_personalization: 'denied',
+  analytics_storage: 'denied',
+  wait_for_update: 500
+});</script>
+<script defer src="/js/cookie-consent.js"></script>
+
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OpenWalkieTalkie v0.18.0：macOS 現在會請求語音辨識與麥克風權限 · OpenWalkieTalkie</title>
+<meta name="description" content="請求語音辨識權限從來沒有傳到 macOS：沒有對話框，那一列一直停在「尚未請求」。現在會真正向 macOS 請求語音辨識權限與這台 Mac 的麥克風權限，這幾列只顯示 macOS 已經給出的回答。" />
+<link rel="canonical" href="https://openwalkietalkie.org/zh-Hant/blog/macos-asks-for-speech-and-microphone/" />
+<link rel="alternate" hreflang="en" href="https://openwalkietalkie.org/blog/macos-asks-for-speech-and-microphone/" />
+<link rel="alternate" hreflang="zh-Hans" href="https://openwalkietalkie.org/zh-Hans/blog/macos-asks-for-speech-and-microphone/" />
+<link rel="alternate" hreflang="zh-Hant" href="https://openwalkietalkie.org/zh-Hant/blog/macos-asks-for-speech-and-microphone/" />
+<link rel="alternate" hreflang="ja" href="https://openwalkietalkie.org/ja/blog/macos-asks-for-speech-and-microphone/" />
+<link rel="alternate" hreflang="x-default" href="https://openwalkietalkie.org/blog/macos-asks-for-speech-and-microphone/" />
+
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="OpenWalkieTalkie" />
+<meta property="og:title" content="OpenWalkieTalkie v0.18.0：macOS 現在會請求語音辨識與麥克風權限 · OpenWalkieTalkie" />
+<meta property="og:description" content="請求語音辨識權限從來沒有傳到 macOS：沒有對話框，那一列一直停在「尚未請求」。現在會真正向 macOS 請求語音辨識權限與這台 Mac 的麥克風權限，這幾列只顯示 macOS 已經給出的回答。" />
+<meta property="og:url" content="https://openwalkietalkie.org/zh-Hant/blog/macos-asks-for-speech-and-microphone/" />
+<meta property="og:image" content="https://openwalkietalkie.org/assets/og.jpg" />
+<meta name="twitter:card" content="summary_large_image" />
+
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2e2bd" />
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131a3a" />
+
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32" />
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+<link rel="alternate" type="application/atom+xml" title="OpenWalkieTalkie 部落格" href="/zh-Hant/blog/feed.xml" />
+
+<link rel="preload" href="/fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="/fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin />
+
+<link rel="stylesheet" href="/css/style.css" />
+<link rel="stylesheet" href="/css/blog.css" />
+<script src="/js/i18n/zh-Hant.js"></script>
+<script src="/js/demo-i18n.js"></script>
+<script src="/js/theme-init.js"></script>
+<!-- No optional analytics or advertising scripts. -->
+</head>
+<body>
+
+<a class="skip-link" href="#content">跳至主要內容</a>
+
+<div class="progress-track" aria-hidden="true"><div class="progress-fill" id="progressFill"></div></div>
+
+<header class="nav" id="nav">
+  <div class="nav__inner">
+    <a class="brand" href="/zh-Hant/" aria-label="OpenWalkieTalkie — 首頁">
+      <img class="logo-mark pixelated" src="/assets/logo-64.png" alt="" width="26" height="26" />
+      <span class="brand__text">OPEN WALKIE TALKIE</span>
+    </a>
+
+    <nav class="nav__links" aria-label="網站區塊">
+      <a href="/zh-Hant/#pile">The Pile（分頁堆）</a>
+      <a href="/zh-Hant/#features">功能</a>
+      <a href="/zh-Hant/#demo">試用</a>
+      <a href="/zh-Hant/#faces">頁面</a>
+      <a href="/zh-Hant/#blueprint">設計藍圖</a>
+      <a href="/zh-Hant/docs/">說明文件</a>
+      <a href="/zh-Hant/blog/" aria-current="true">部落格</a>
+      <a href="https://github.com/conol-ai/openwalkietalkie" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="切換日間與夜間主題" aria-pressed="false">
+      <span class="theme-toggle__track" aria-hidden="true">
+        <span class="theme-toggle__icon theme-toggle__icon--sun"></span>
+        <span class="theme-toggle__icon theme-toggle__icon--moon"></span>
+        <span class="theme-toggle__knob"></span>
+      </span>
+      <span class="theme-toggle__label" id="themeLabel">日間</span>
+    </button>
+
+    <button class="nav__burger" id="navBurger" type="button" aria-label="開啟選單" aria-expanded="false">
+      <span></span><span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main class="blog-main" id="content">
+<header class="post-head">
+  <p class="section-kicker">部落格 · 版本資訊</p>
+  <h1>OpenWalkieTalkie v0.18.0：macOS 現在會請求語音辨識與麥克風權限</h1>
+  <p class="post-meta"><span>2026年12月8日</span><span>macOS 權限修正</span></p>
+</header>
+<article class="post-body">
+  <p>0.18.0 版修正了配套應用程式的 macOS 權限。在此之前，請求語音辨識權限從來沒有傳到 macOS：不會跳出對話框，那一列一直停在<strong>尚未請求</strong>。現在會真正向 macOS 請求語音辨識權限，以及這個版本新增的、這台 Mac 本身的麥克風權限。裝置韌體不變，仍是 0.14.0，Windows 與 Omarchy 上沒有變化。</p>
+  <h2>問題出在哪裡</h2>
+  <p>在<strong>語音</strong>頁面的<strong>macOS 權限</strong>下，<strong>語音辨識</strong>一列為 Apple 辨識器提供了<strong>請求授權…</strong>按鈕。按下它會向服務傳送 <code>perm.request</code>，而服務的處理函式只是一個暫代實作：它直接回答 <code>prompt_not_shown</code>，從未呼叫 <code>+[SFSpeechRecognizer requestAuthorization:]</code>。macOS 從未被請求，所以什麼都沒有顯示。應用程式如實提示沒有向 macOS 請求權限，因為「此版本尚不能顯示該提示」，而那一列就一直停在<strong>尚未請求</strong>。這個問題是在一次實際安裝中發現的。</p>
+  <h2>語音辨識</h2>
+  <p>服務現在會真正請求 macOS。請求會被送到主執行迴圈，服務每次執行最多請求一次，macOS 的回答以 <code>perm.changed</code> 傳回應用程式。選擇 Apple 辨識器時會請求一次；如果還沒有請求過，第一次用它辨識時也會請求一次。<code>perm.request</code> 的回覆會說明發生了什麼：對話框顯示期間是 <code>prompted</code>，macOS 之前已經決定、沒有顯示任何內容時是 <code>granted</code> 或 <code>denied</code>，沒有對話框可顯示時是 <code>prompt_not_shown</code>。</p>
+  <h2>麥克風</h2>
+  <p>新增的<strong>麥克風</strong>一列位於<strong>藍牙</strong>與<strong>語音辨識</strong>旁邊。它指的是這台 Mac 本身的麥克風，用同樣的方式請求，每次執行最多一次，回答也是同樣的四種。服務為此使用 AVFoundation 的 <code>AVCaptureDevice</code>，它在 macOS 13 上可用，這是應用程式支援的最低 macOS 版本。</p>
+  <p>裝置的麥克風不需要這項權限。透過藍牙 LE 或傳輸線連接時，裝置的音訊從不經過 Mac 的輸入裝置，所以按下 PTT 不會請求麥克風權限。只有透過 Mac 本身的輸入收音才需要它，這也是不按<strong>請求授權…</strong>就會跳出對話框的唯一情況。</p>
+  <h2>等 macOS 回答的幾列</h2>
+  <p>對話框顯示期間，對應的一列顯示<strong>請求中…</strong>，不提供任何操作。在 macOS 回答之前，它從不顯示<strong>已授權</strong>。權限被拒絕，或被描述檔、家長監護限制時，這一列會說明在哪裡開啟，<strong>開啟設定</strong>會開啟「系統設定 > 隱私權與安全性 > 語音辨識」或「系統設定 > 隱私權與安全性 > 麥克風」。如果 macOS 沒有顯示對話框，應用程式會如實說明，並告訴你沒有任何變更。</p>
+  <h2>如何檢查</h2>
+  <p>服務的測試（1,116 個）、它的語音 API 測試、配套應用程式的測試與共用模型的測試全部通過。對話框需要有人回答，所以任何測試都無法讓它出現。這一部分是手動檢查的：在一台 Mac 上安裝本機建置、以 Developer ID 簽署的應用程式後，兩個對話框都出現了，作答後這幾列也隨之更新。</p>
+  <h2>尚未驗證的部分</h2>
+  <p>麥克風對話框只在這個本機簽署的建置上見過，還沒有在經過公證的發行建置上見過。如果 macOS 關閉對話框時沒有做出決定，服務在重新啟動之前不會再次請求。另外，授權屬於應用程式的 bundle id <code>ai.cohdl.openwalkietalkie</code>：給舊版本的授權會沿用到這個版本，拒絕也一樣。被拒絕的權限必須在「系統設定」中開啟。</p>
+  <h2>更新</h2>
+  <p>在 Mac 上，選擇<strong>檢查更新…</strong>，或安裝已簽署並經過公證的 <strong>0.18.0</strong> 應用程式（Apple Silicon 或 Intel，macOS 13 或更新版本）。在 Windows 上，依照 <a href="/zh-Hant/docs/windows/">Windows 指南</a>從版本頁面下載 ZIP。在 Omarchy 上，拉取程式碼，建置服務與應用程式，再用這兩者執行 <code>install.sh</code>，詳見 <a href="/zh-Hant/docs/omarchy/">Omarchy 指南</a>。這個版本不需要更新裝置韌體。</p>
+  <p><a href="https://github.com/conol-ai/openwalkietalkie/releases/tag/v0.18.0" rel="noopener">在 GitHub 取得 OpenWalkieTalkie v0.18.0 與檢查碼 →</a></p>
+  <p class="post-back"><a href="/zh-Hant/blog/">← 返回部落格</a></p>
+</article>
+</main>
+
+<footer class="footer--mini">
+  <div class="inner">
+    <span>OpenWalkieTalkie · COHDL 專案 · MIT 授權軟體 · CERN-OHL-P 授權硬體</span>
+    <nav aria-label="頁尾">
+      <a href="/zh-Hant/#waitlist">加入等候名單</a>
+      <a href="/zh-Hant/privacy/">隱私權政策</a>
+      <a href="/zh-Hant/cookies/">Cookie 說明</a>
+      <a href="#cookie-consent" data-cookie-settings hidden>Cookie 設定</a>
+      <a href="/zh-Hant/">首頁</a>
+      <a href="/zh-Hant/#demo">試用</a>
+      <a href="https://github.com/conol-ai/openwalkietalkie" rel="noopener">GitHub</a>
+      <a href="https://cohdl.org/" rel="noopener">CoHDL</a>
+      <a href="https://discord.gg/x7DXPvK66" rel="noopener" aria-label="在 Discord 加入 CoHDL 與 OpenWalkieTalkie 社群">Discord</a>
+      <a href="/zh-Hant/blog/feed.xml">訂閱來源</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="/js/main.js"></script>
+<details class="lang-switch">
+        <summary aria-label="Language — 語言: 繁體中文">Language</summary>
+        <ul>
+          <li><a href="/blog/macos-asks-for-speech-and-microphone/" hreflang="en" lang="en">English</a></li>
+          <li><a href="/zh-Hans/blog/macos-asks-for-speech-and-microphone/" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li>
+          <li><a href="/zh-Hant/blog/macos-asks-for-speech-and-microphone/" hreflang="zh-Hant" lang="zh-Hant" aria-current="true">繁體中文</a></li>
+          <li><a href="/ja/blog/macos-asks-for-speech-and-microphone/" hreflang="ja" lang="ja">日本語</a></li>
+        </ul>
+      </details>
+<section id="cookie-consent" class="privacy-notice" role="dialog" aria-label="Cookie 設定" aria-describedby="cookie-consent-message" hidden>
+  <div>
+    <p id="cookie-consent-message">我們用 Google Tag Manager 了解這些文件的使用情況。在你接受之前，不會進行任何統計。</p>
+    <p><a href="/zh-Hant/privacy/">隱私</a></p>
+  </div>
+  <div class="cookie-consent-actions">
+    <button class="btn btn--primary" type="button" value="granted">接受</button>
+    <button class="btn" type="button" value="denied">拒絕</button>
+  </div>
+</section>
+</body>
+</html>

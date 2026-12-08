@@ -5,8 +5,16 @@
   <id>https://openwalkietalkie.org/blog/</id>
   <link href="https://openwalkietalkie.org/blog/" />
   <link rel="self" type="application/atom+xml" href="https://openwalkietalkie.org/blog/feed.xml" />
-  <updated>2026-11-23T07:33:33Z</updated>
+  <updated>2026-12-08T08:07:33Z</updated>
   <author><name>Tony Huang</name></author>
+  <entry>
+    <title>OpenWalkieTalkie v0.18.0: macOS now asks for Speech Recognition and the Microphone</title>
+    <id>https://openwalkietalkie.org/blog/macos-asks-for-speech-and-microphone/</id>
+    <link href="https://openwalkietalkie.org/blog/macos-asks-for-speech-and-microphone/" />
+    <published>2026-12-08T08:07:33Z</published>
+    <updated>2026-12-08T08:07:33Z</updated>
+    <summary>Asking for Speech Recognition never reached macOS: no dialog, and a row stuck at Not asked. macOS is now really asked, for Speech Recognition and for this Mac's Microphone, and the rows show only what macOS has answered.</summary>
+  </entry>
   <entry>
     <title>OpenWalkieTalkie v0.17.0: Windows dictation in about a second</title>
     <id>https://openwalkietalkie.org/blog/windows-dictation-in-a-second/</id>
