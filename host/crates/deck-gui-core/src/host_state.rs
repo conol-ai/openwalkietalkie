@@ -44,6 +44,10 @@ pub const SHUTTING_DOWN: &str = "shutdown";
 /// the owner presses it; nothing opens them unasked.
 pub const SPEECH_SETTINGS: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition";
+/// Where a Microphone denial is lifted (only the Mac's own input,
+/// `voice.listen{input:"mac"}`, needs it; the deck's microphone does not).
+pub const MICROPHONE_SETTINGS: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
 /// Where a Bluetooth denial is lifted (the BLE voice transport needs it).
 pub const BLUETOOTH_SETTINGS: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth";

@@ -17,8 +17,9 @@ use deck_model::{Permission, Snapshot, Tone};
 use openwalkietalkie_app::i18n;
 use openwalkietalkie_app::shots::Scene;
 use openwalkietalkie_app::voice::{
-    ask_on_choosing_apple, bluetooth_grant, dialog_provider, key_kept, key_tail, locale_language,
-    locale_name, percent, provider_name, recogniser, recognises, save_key_action, signal_path,
+    ask_button_id, ask_on_choosing_apple, bluetooth_grant, dialog_provider, key_kept, key_tail,
+    locale_language, locale_name, microphone_note, microphone_reported, microphone_row, percent,
+    provider_name, recogniser, recognises, save_key_action, signal_path,
     speaks, speech_choice, speech_grant, speech_language_action, speech_locales, speech_note,
     speech_reported, speech_row, speech_state, staged, stt_slot, synthesiser, test_line, tts_slot,
     Grant, Offer, Recogniser, Route, Slot, SpeechChoice, Stop, Synthesiser, TestLine,
@@ -601,6 +602,83 @@ fn the_speech_row_follows_the_prompt_and_says_what_to_do_when_denied() {
     }
 }
 
+/// The Mac's Microphone row: Ask… while macOS never was asked (whoever
+/// hears; only the owner's press asks), Asking… while the prompt is up,
+/// Open Settings and the pane's name once denied, nothing for a state not
+/// read or a prompt the service could not show. Its note says the deck's
+/// own microphone does not need it.
+#[test]
+fn the_microphone_row_asks_only_when_pressed_and_says_what_to_do_when_denied() {
+    i18n::install();
+    let grant = |word: &'static str, tone, offer| Grant { word, tone, offer };
+    assert_eq!(
+        microphone_row(Permission::NotDetermined, None, EN),
+        grant("Not asked", Tone::Gray, Some(Offer::Ask))
+    );
+    assert_eq!(
+        microphone_row(Permission::NotDetermined, Some("prompted"), EN),
+        grant("Asking\u{2026}", Tone::Gray, None)
+    );
+    assert_eq!(
+        microphone_row(Permission::NotDetermined, Some("prompted"), ZH).word,
+        "请求中…"
+    );
+    assert_eq!(
+        microphone_row(Permission::NotDetermined, Some("prompt_not_shown"), EN).offer,
+        None
+    );
+    assert_eq!(
+        microphone_row(Permission::Granted, Some("prompted"), EN),
+        grant("Granted", Tone::Green, None)
+    );
+    assert_eq!(
+        microphone_row(Permission::Denied, Some("prompted"), EN),
+        grant("Denied", Tone::Amber, Some(Offer::OpenSettings))
+    );
+    assert_eq!(
+        microphone_row(Permission::Unknown, None, EN),
+        grant("Not checked", Tone::Gray, None)
+    );
+    for (word, zh, hant, ja) in [
+        ("Granted", "已授权", "已授權", "許可済み"),
+        ("Not asked", "尚未请求", "尚未請求", "未要求"),
+        ("Denied", "已拒绝", "已拒絕", "拒否済み"),
+    ] {
+        let state = match word {
+            "Granted" => Permission::Granted,
+            "Not asked" => Permission::NotDetermined,
+            _ => Permission::Denied,
+        };
+        assert_eq!(microphone_row(state, None, ZH).word, zh);
+        assert_eq!(microphone_row(state, None, Language::TraditionalChinese).word, hant);
+        assert_eq!(microphone_row(state, None, Language::Japanese).word, ja);
+    }
+    assert_eq!(ZH.text("Microphone"), "麦克风");
+    assert!(microphone_note(Permission::Denied).contains("Privacy & Security > Microphone"));
+    assert!(ZH
+        .text(microphone_note(Permission::Denied))
+        .contains("隐私与安全性 > 麦克风"));
+    for state in [Permission::Granted, Permission::NotDetermined, Permission::Unknown] {
+        assert!(
+            microphone_note(state).contains("the deck's does not need it"),
+            "{state:?}"
+        );
+    }
+    // The Ask… button asks for its own row's permission.
+    assert_eq!(ask_button_id("microphone"), "voice-ask-microphone");
+    assert_eq!(ask_button_id("speech"), "voice-ask-speech");
+    // perm.status's microphone, in the words the row knows.
+    assert_eq!(
+        microphone_reported(&serde_json::json!({"microphone": "not_determined"})),
+        Some(Permission::NotDetermined)
+    );
+    assert_eq!(microphone_reported(&serde_json::json!({})), None);
+    assert_eq!(
+        deck_gui_core::host_state::MICROPHONE_SETTINGS,
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+    );
+}
+
 #[test]
 fn speech_recognition_is_what_the_service_reports_and_not_checked_only_when_it_cannot_say() {
     i18n::install();
@@ -1016,8 +1094,9 @@ fn every_row_the_page_adds_is_the_only_row_of_its_key() {
     // for a key kept in the Keychain; then Windows' seven (the engines on
     // this PC, Windows voice, the Conol note, the speech language, and where
     // the key is kept); then the Speech Recognition request's three (Asking…,
-    // the turned-off line, and the dialog-is-open note).
-    assert_eq!(i18n::voice::STRINGS.len(), 78);
+    // the turned-off line, and the dialog-is-open note); then the Mac
+    // Microphone row's three (its title, its note, and its turned-off line).
+    assert_eq!(i18n::voice::STRINGS.len(), 81);
 }
 
 /// The words the page says on Windows only (`voice::here`'s second form,

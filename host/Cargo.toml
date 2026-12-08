@@ -98,6 +98,14 @@ embed_plist = "=1.2.2"
 # back (V16: the format varies per voice, so it is read per buffer) and
 # `block2` for the callback itself.
 objc2-avf-audio = { version = "=0.3.2", features = ["AVSpeechSynthesis", "AVAudioBuffer", "AVAudioFormat", "AVAudioTypes", "block2"] }
+# The Mac microphone's TCC grant (`perm.request{which:"microphone"}`):
+# `+[AVCaptureDevice authorizationStatusForMediaType:]` and
+# `requestAccessForMediaType:completionHandler:` (macOS 10.14+). The newer
+# `AVAudioApplication` is in `objc2-avf-audio` already but needs macOS 14,
+# and the bundle's floor is 13.0. Same 0.3.2 line as every objc2 framework
+# crate here; `default-features = false` and only the capture device, the
+# media-type constant and `block2` for the completion handler.
+objc2-av-foundation = { version = "=0.3.2", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat", "block2"] }
 # Week 5 (HOST-CONTRACT-W5 §4): the GUI's event bus. `try_send` on an
 # unbounded `async_channel::Sender` is executor-agnostic, which is the whole
 # reason the design names this crate — the same `post` call has to work from

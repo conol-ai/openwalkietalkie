@@ -681,6 +681,7 @@ impl Store {
             VoiceIn::Permissions(p) => self.on_permissions(p),
             VoiceIn::Bluetooth { permission } => self.on_bluetooth(permission),
             VoiceIn::Speech { permission } => self.on_speech(permission),
+            VoiceIn::Microphone { permission } => self.on_microphone(permission),
             VoiceIn::Transport { transport } => self.on_transport(transport),
             VoiceIn::Utterance { utterance, phase } => self.on_utterance(&utterance, phase),
             VoiceIn::Error { code, message } => self.on_voice_error(&code, message.as_deref()),
@@ -1237,6 +1238,16 @@ impl Store {
         self.set_permissions(p);
     }
 
+    /// macOS answered for the Mac's Microphone (engines up, or the
+    /// prompt's callback). Only `microphone` moves.
+    fn on_microphone(&mut self, permission: crate::Permission) {
+        let p = crate::Permissions {
+            microphone: permission,
+            ..self.snapshot.voice.permissions
+        };
+        self.set_permissions(p);
+    }
+
     fn set_permissions(&mut self, p: crate::Permissions) {
         if self.snapshot.voice.permissions == p {
             return;
@@ -1514,6 +1525,19 @@ mod tests {
         assert_eq!(sim.events[0].data["speech"], "denied");
         assert_eq!(sim.events[0].data["bluetooth"], "granted");
         assert_eq!(sim.events[0].data["microphone"], "granted");
+        // macOS answered the Microphone prompt: only microphone moves.
+        sim.apply(voice(VoiceIn::Microphone {
+            permission: crate::Permission::Denied,
+        }));
+        assert_eq!(sim.events[0].kind, EventKind::PermChanged);
+        assert_eq!(sim.events[0].data["microphone"], "denied");
+        assert_eq!(sim.events[0].data["speech"], "denied");
+        assert_eq!(sim.events[0].data["bluetooth"], "granted");
+        // The same answer again changes nothing and says nothing.
+        sim.apply(voice(VoiceIn::Microphone {
+            permission: crate::Permission::Denied,
+        }));
+        assert!(sim.events.is_empty(), "{:?}", sim.events);
         assert!(id.0.starts_with("ag_"));
     }
 
