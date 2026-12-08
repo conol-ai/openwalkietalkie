@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="day">
+<head>
+<script>window.dataLayer = window.dataLayer || [];
+window.gtag = function () { window.dataLayer.push(arguments); };
+gtag('consent', 'default', {
+  ad_storage: 'denied',
+  ad_user_data: 'denied',
+  ad_personalization: 'denied',
+  analytics_storage: 'denied',
+  wait_for_update: 500
+});</script>
+<script defer src="/js/cookie-consent.js"></script>
+
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OpenWalkieTalkie v0.18.0: macOS now asks for Speech Recognition and the Microphone · OpenWalkieTalkie</title>
+<meta name="description" content="Asking for Speech Recognition never reached macOS: no dialog, and a row stuck at Not asked. macOS is now really asked, for Speech Recognition and for this Mac's Microphone, and the rows show only what macOS has answered." />
+<link rel="canonical" href="https://openwalkietalkie.org/blog/macos-asks-for-speech-and-microphone/" />
+<link rel="alternate" hreflang="en" href="https://openwalkietalkie.org/blog/macos-asks-for-speech-and-microphone/" />
+<link rel="alternate" hreflang="zh-Hans" href="https://openwalkietalkie.org/zh-Hans/blog/macos-asks-for-speech-and-microphone/" />
+<link rel="alternate" hreflang="zh-Hant" href="https://openwalkietalkie.org/zh-Hant/blog/macos-asks-for-speech-and-microphone/" />
+<link rel="alternate" hreflang="ja" href="https://openwalkietalkie.org/ja/blog/macos-asks-for-speech-and-microphone/" />
+<link rel="alternate" hreflang="x-default" href="https://openwalkietalkie.org/blog/macos-asks-for-speech-and-microphone/" />
+
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="OpenWalkieTalkie" />
+<meta property="og:title" content="OpenWalkieTalkie v0.18.0: macOS now asks for Speech Recognition and the Microphone · OpenWalkieTalkie" />
+<meta property="og:description" content="Asking for Speech Recognition never reached macOS: no dialog, and a row stuck at Not asked. macOS is now really asked, for Speech Recognition and for this Mac's Microphone, and the rows show only what macOS has answered." />
+<meta property="og:url" content="https://openwalkietalkie.org/blog/macos-asks-for-speech-and-microphone/" />
+<meta property="og:image" content="https://openwalkietalkie.org/assets/og.jpg" />
+<meta name="twitter:card" content="summary_large_image" />
+
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2e2bd" />
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131a3a" />
+
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32" />
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+<link rel="alternate" type="application/atom+xml" title="OpenWalkieTalkie Blog" href="/blog/feed.xml" />
+
+<link rel="preload" href="/fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="/fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin />
+
+<link rel="stylesheet" href="/css/style.css" />
+<link rel="stylesheet" href="/css/blog.css" />
+<script src="/js/theme-init.js"></script>
+<!-- No optional analytics or advertising scripts. -->
+</head>
+<body>
+
+<a class="skip-link" href="#content">Skip to content</a>
+
+<div class="progress-track" aria-hidden="true"><div class="progress-fill" id="progressFill"></div></div>
+
+<header class="nav" id="nav">
+  <div class="nav__inner">
+    <a class="brand" href="/" aria-label="OpenWalkieTalkie — home">
+      <img class="logo-mark pixelated" src="/assets/logo-64.png" alt="" width="26" height="26" />
+      <span class="brand__text">OPEN WALKIE TALKIE</span>
+    </a>
+
+    <nav class="nav__links" aria-label="Sections">
+      <a href="/#pile">The Pile</a>
+      <a href="/#features">Features</a>
+      <a href="/#demo">Try It</a>
+      <a href="/#faces">Faces</a>
+      <a href="/#blueprint">Blueprint</a>
+      <a href="/docs/">Docs</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="https://github.com/conol-ai/openwalkietalkie" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle day and night theme" aria-pressed="false">
+      <span class="theme-toggle__track" aria-hidden="true">
+        <span class="theme-toggle__icon theme-toggle__icon--sun"></span>
+        <span class="theme-toggle__icon theme-toggle__icon--moon"></span>
+        <span class="theme-toggle__knob"></span>
+      </span>
+      <span class="theme-toggle__label" id="themeLabel">DAY</span>
+    </button>
+
+    <button class="nav__burger" id="navBurger" type="button" aria-label="Open menu" aria-expanded="false">
+      <span></span><span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main class="blog-main" id="content">
+<header class="post-head">
+  <p class="section-kicker">THE BLOG · RELEASE NOTES</p>
+  <h1>OpenWalkieTalkie v0.18.0: macOS now asks for Speech Recognition and the Microphone</h1>
+  <p class="post-meta"><span>December 8, 2026</span><span>macOS permissions fix</span></p>
+</header>
+<article class="post-body">
+  <p>Version 0.18.0 fixes the companion app's macOS permissions. Until now, asking for Speech Recognition never reached macOS: no dialog appeared, and the row stayed at <strong>Not asked</strong>. macOS is now really asked, for Speech Recognition and, new in this release, for this Mac's Microphone. The deck's firmware is unchanged at 0.14.0, and nothing changes on Windows or Omarchy.</p>
+  <h2>What was wrong</h2>
+  <p>On the <strong>Voice</strong> page, under <strong>macOS permissions</strong>, the <strong>Speech Recognition</strong> row has an <strong>Ask…</strong> button for Apple's recogniser. Pressing it sent <code>perm.request</code> to the service, and the service's handler was a stub: it answered <code>prompt_not_shown</code> without ever calling <code>+[SFSpeechRecognizer requestAuthorization:]</code>. macOS was never asked, so it showed nothing. The app said so, in a message that macOS had not been asked because "this build cannot show that prompt yet", and the row stayed at <strong>Not asked</strong> for good. It was found on a real install.</p>
+  <h2>Speech Recognition</h2>
+  <p>The service now asks macOS. The request is posted to the main run loop, at most once each time the service runs, and macOS's answer comes back to the app as <code>perm.changed</code>. Choosing Apple's recogniser asks once, and so does the first recognition with it, if nothing has asked yet. The reply to <code>perm.request</code> says what happened: <code>prompted</code> while the dialog is up, <code>granted</code> or <code>denied</code> when macOS had already decided and showed nothing, and <code>prompt_not_shown</code> when there was no dialog to show.</p>
+  <h2>Microphone</h2>
+  <p>A new <strong>Microphone</strong> row sits beside <strong>Bluetooth</strong> and <strong>Speech Recognition</strong>. It is this Mac's own microphone, asked for the same way, once per run, with the same four answers. The service uses AVFoundation's <code>AVCaptureDevice</code> for it, which works on macOS 13, the oldest macOS the app supports.</p>
+  <p>The deck's microphone does not need it. Over Bluetooth LE or its cable, the deck's audio never goes through a Mac input, so a press of PTT does not ask for the Microphone. Only listening through the Mac's own input needs it, and that is the only time the dialog appears without a press of <strong>Ask…</strong>.</p>
+  <h2>Rows that wait for macOS</h2>
+  <p>While a dialog is up, its row shows <strong>Asking…</strong> and offers nothing. It never shows <strong>Granted</strong> before macOS has answered. When a permission is denied, or restricted by a profile or parental controls, the row says where to turn it on, and <strong>Open Settings</strong> opens System Settings › Privacy &amp; Security › Speech Recognition or › Microphone. When macOS shows no dialog, the app says that, and that nothing changed.</p>
+  <h2>How it was checked</h2>
+  <p>The service's tests (1,116), its voice API tests, the companion app's tests and the shared model's tests all pass. A dialog needs a person to answer it, so no test can show one. That part was checked by hand: with a local, Developer ID-signed build of the app installed on a Mac, both dialogs appeared, and the rows changed when they were answered.</p>
+  <h2>What is not shown yet</h2>
+  <p>The Microphone dialog has been seen only on that local signed build, not yet on a notarized release build. If macOS closes a dialog without a decision, the service does not ask again until it restarts. And the grants belong to the app's bundle id, <code>ai.cohdl.openwalkietalkie</code>: a grant given to an earlier version carries over to this one, and so does a denial. A denied permission has to be turned on in System Settings.</p>
+  <h2>Update</h2>
+  <p>On a Mac, choose <strong>Check for Updates…</strong>, or install the signed, notarized <strong>0.18.0</strong> app for Apple Silicon or Intel (macOS 13 or later). On Windows, download the ZIP from the release, as the <a href="/docs/windows/">Windows guide</a> shows. On Omarchy, pull, build the service and the app, and run <code>install.sh</code> with both, as the <a href="/docs/omarchy/">Omarchy guide</a> shows. The deck needs no firmware update for this release.</p>
+  <p><a href="https://github.com/conol-ai/openwalkietalkie/releases/tag/v0.18.0" rel="noopener">Get OpenWalkieTalkie v0.18.0 and checksums on GitHub →</a></p>
+  <p class="post-back"><a href="/blog/">← Back to the blog</a></p>
+</article>
+</main>
+
+<footer class="footer--mini">
+  <div class="inner">
+    <span>OpenWalkieTalkie · A COHDL project · MIT software · CERN-OHL-P hardware</span>
+    <nav aria-label="Footer">
+      <a href="/#waitlist">Join the waitlist</a>
+      <a href="/privacy/">Privacy Policy</a>
+      <a href="/cookies/">Cookie information</a>
+      <a href="#cookie-consent" data-cookie-settings hidden>Cookie settings</a>
+      <a href="/">Home</a>
+      <a href="/#demo">Try It</a>
+      <a href="https://github.com/conol-ai/openwalkietalkie" rel="noopener">GitHub</a>
+      <a href="https://cohdl.org/" rel="noopener">CoHDL</a>
+      <a href="https://discord.gg/x7DXPvK66" rel="noopener" aria-label="Join the CoHDL and OpenWalkieTalkie community on Discord">Discord</a>
+      <a href="/blog/feed.xml">Feed</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="/js/main.js"></script>
+<details class="lang-switch">
+        <summary aria-label="Language — Language: English">Language</summary>
+        <ul>
+          <li><a href="/blog/macos-asks-for-speech-and-microphone/" hreflang="en" lang="en" aria-current="true">English</a></li>
+          <li><a href="/zh-Hans/blog/macos-asks-for-speech-and-microphone/" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li>
+          <li><a href="/zh-Hant/blog/macos-asks-for-speech-and-microphone/" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a></li>
+          <li><a href="/ja/blog/macos-asks-for-speech-and-microphone/" hreflang="ja" lang="ja">日本語</a></li>
+        </ul>
+      </details>
+<section id="cookie-consent" class="privacy-notice" role="dialog" aria-label="Cookie settings" aria-describedby="cookie-consent-message" hidden>
+  <div>
+    <p id="cookie-consent-message">We use Google Tag Manager to understand how these docs are used. Nothing is measured until you accept.</p>
+    <p><a href="/privacy/">Privacy</a></p>
+  </div>
+  <div class="cookie-consent-actions">
+    <button class="btn btn--primary" type="button" value="granted">Accept</button>
+    <button class="btn" type="button" value="denied">Reject</button>
+  </div>
+</section>
+</body>
+</html>
