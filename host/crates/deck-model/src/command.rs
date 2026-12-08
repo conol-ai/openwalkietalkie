@@ -469,6 +469,10 @@ pub enum VoiceIn {
     /// CoreBluetooth's authorization, as the BLE voice link read it when
     /// the radio last changed state.
     Bluetooth { permission: crate::Permission },
+    /// Speech Recognition's authorization, as macOS answered it: read when
+    /// the engines came up, and again when `requestAuthorization:` called
+    /// back after the owner answered the prompt (§7.8).
+    Speech { permission: crate::Permission },
     /// The transport the engine was built for, reported once when it is.
     Transport { transport: crate::VoiceTransport },
     /// The engine reached a phase of an utterance it was asked to speak
