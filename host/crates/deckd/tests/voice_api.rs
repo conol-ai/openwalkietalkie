@@ -588,16 +588,17 @@ fn the_four_voice_methods_that_change_something_are_reducer_rows() {
 /// `admin` for the request, because it puts a system dialog on somebody's
 /// screen.
 ///
-/// The stub is deliberate and V9 is why. A launchd-spawned `deckd` is its
-/// own responsible process with its own TCC row; the only reason a probe
-/// with no Info.plist opens a microphone today is that responsibility is
-/// attributed to the **terminal**. A green test here would prove the
-/// terminal's grant and not ours, so this row asserts that nothing claims
-/// otherwise.
+/// The harness has no audio engine, so neither the speech nor the
+/// microphone prompt can be put up from it, and V9 is why no test here
+/// tries: a launchd-spawned `deckd` is its own responsible process with its
+/// own TCC row, and a prompt from a test would be the **terminal's** grant
+/// and not ours. So this row asserts that nothing claims otherwise, and that
+/// macOS's answers (`VoiceIn::Speech`, `VoiceIn::Microphone`) each move
+/// their own grant.
 #[test]
 fn the_permission_methods_exist_and_the_request_says_whether_it_prompted() {
     use deckd::api::dispatch::method;
-    use deckd::core::dispatch::{PERM_LIMITS, PERM_REQUEST_LIMITS, SPEECH_REQUEST_LIMITS};
+    use deckd::core::dispatch::{MIC_REQUEST_LIMITS, PERM_LIMITS, SPEECH_REQUEST_LIMITS};
     assert_eq!(
         method("perm.status").expect("perm.status").scope,
         Some(deck_model::Scope::Voice)
@@ -685,12 +686,44 @@ fn the_permission_methods_exist_and_the_request_says_whether_it_prompted() {
     assert_eq!(status["speech"], "granted");
     assert_eq!(status["microphone"], "granted");
 
-    // The request. The microphone is stubbed at the prompt; Speech
-    // Recognition is asked for only by a daemon with an audio engine (this
-    // harness has none, so there is no run loop to show it from). Both say
-    // so on the wire.
+    // macOS's answer to the Microphone prompt moves the microphone alone.
+    h.core.step(
+        deck_model::Command::Voice(deck_model::VoiceIn::Microphone {
+            permission: deck_model::Permission::Denied,
+        }),
+        t0,
+    );
+    let status = h
+        .core
+        .call(
+            ctx(&[deck_model::Scope::Voice]),
+            "perm.status",
+            serde_json::json!({}),
+            t0,
+        )
+        .result
+        .expect("perm.status");
+    assert_eq!(status["microphone"], "denied");
+    assert_eq!(status["speech"], "granted");
+    h.core.step(
+        deck_model::Command::Voice(deck_model::VoiceIn::Microphone {
+            permission: deck_model::Permission::Granted,
+        }),
+        t0,
+    );
+
+    // The request. Speech Recognition and the Mac's Microphone are asked
+    // for only by a daemon with an audio engine (this harness has none, so
+    // there is no run loop to show either from, and no Mac input to open).
+    // Both say so on the wire, each with its own limits.
+    assert!(
+        MIC_REQUEST_LIMITS
+            .iter()
+            .any(|l| l.starts_with("only the Mac's own input needs it")),
+        "the microphone's limits say the deck's own needs no Mac grant"
+    );
     for (which, limits) in [
-        ("microphone", PERM_REQUEST_LIMITS),
+        ("microphone", MIC_REQUEST_LIMITS),
         ("speech", SPEECH_REQUEST_LIMITS),
     ] {
         let answer = h

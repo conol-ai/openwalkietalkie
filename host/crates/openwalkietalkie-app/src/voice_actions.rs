@@ -789,7 +789,8 @@ impl Shell {
 
     // ---- the permission ------------------------------------------------------------
 
-    /// `perm.status`'s Speech Recognition, unless a read is on its way. A
+    /// `perm.status`'s Speech Recognition and Microphone, unless a read is
+    /// on its way. A
     /// read that fails keeps what was known: the row says nothing it has not
     /// read.
     pub(crate) fn read_speech_permission(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -801,6 +802,7 @@ impl Shell {
             this.voice.speech_asking = false;
             if let Ok(value) = result {
                 this.voice.speech = voice::speech_reported(&value);
+                this.voice.microphone = voice::microphone_reported(&value);
             }
         });
     }
