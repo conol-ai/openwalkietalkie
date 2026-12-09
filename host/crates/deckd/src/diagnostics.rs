@@ -997,6 +997,72 @@ mod tests {
     }
 
     #[test]
+    fn known_enum_fields_keep_bare_and_quoted_tokens() {
+        for (key, values) in ENUM_FIELDS {
+            for value in *values {
+                for value in [value.to_string(), format!("\"{value}\"")] {
+                    let field = format!("{key}={value}");
+                    let line =
+                        format!("2026-12-09T02:00:40.123Z WARN deckd::audio::failure: {field}");
+                    let out = redact_log_line(&line, false);
+                    assert!(out.ends_with(&format!(" {field}")), "{out}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_enum_values_and_unlisted_fields_stay_redacted() {
+        for field in [
+            "code=nonsense",
+            "code=\"nonsense\"",
+            "code=apple",
+            "engine=unknown",
+            "why=model_absent",
+            "why=\"model_absent\"",
+        ] {
+            let line = format!("2026-12-09T02:00:40.123Z WARN deckd::audio::failure: {field}");
+            let out = redact_log_line(&line, false);
+            let key = field.split_once('=').unwrap().0;
+            assert!(out.ends_with(&format!(" {key}={REDACTED}")), "{out}");
+        }
+    }
+
+    #[test]
+    fn listed_enum_fields_do_not_admit_paths_or_sentences() {
+        for (key, _) in ENUM_FIELDS {
+            for value in [
+                "/Users/customer/private-model.bin",
+                "\"/Users/customer/private model.bin\"",
+                "\"the model large-v3-turbo is not downloaded\"",
+                "\"apple is the customer's device name\"",
+                "private transcript words",
+                "\"apple\"suffix",
+            ] {
+                let line =
+                    format!("2026-12-09T02:00:40.123Z WARN deckd::audio::failure: {key}={value}");
+                let out = redact_log_line(&line, false);
+                assert!(out.ends_with(&format!(" {key}={REDACTED}")), "{out}");
+            }
+        }
+    }
+
+    #[test]
+    fn stt_catalogue_and_idle_tokens_are_allowlisted() {
+        for model in crate::stt::MODELS {
+            assert!(is_enum_value("model", model.name), "{}", model.name);
+        }
+        let values = |key| {
+            ENUM_FIELDS
+                .iter()
+                .find(|(field, _)| *field == key)
+                .unwrap()
+                .1
+        };
+        assert_eq!(values("idle"), values("whisper_idle"));
+    }
+
+    #[test]
     fn a_line_with_no_log_header_is_dropped_whole() {
         for line in [
             "thread 'main' panicked at src/core/mod.rs:12: the card said 'deploy to prod'",
