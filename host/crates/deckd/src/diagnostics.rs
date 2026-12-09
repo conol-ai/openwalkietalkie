@@ -20,8 +20,8 @@
 //!   verdicts and no bearer.
 //! * **Content** is dropped *structurally* while `log_content` is off. A log
 //!   line keeps its timestamp, level, target and the **names** of its fields,
-//!   with numbers and booleans — which is what a diagnosis is made of (a pid,
-//!   a port, a count, an exit code, a duration) — and everything else becomes
+//!   with numbers, booleans and allowlisted enum tokens — useful for a
+//!   diagnosis (a pid, a port, a count, an exit code, a duration) — and everything else becomes
 //!   `<redacted>`. That is a blunter rule than "redact the fields we know are
 //!   content", and deliberately: the daemon redacts what it knows at write
 //!   time, and this file exists precisely for the case where something got
@@ -268,8 +268,9 @@ fn redaction_list(log_content: bool) -> Vec<String> {
         );
     } else {
         list.push(
-            "every log line's message and every non-numeric field value: a line keeps its \
-             timestamp, level, target and field *names*, which covers hook payload bodies, \
+            "every log line's message and field values other than numbers, booleans and \
+             allowlisted enum tokens: a line keeps its timestamp, level, target and field *names*, \
+             which covers hook payload bodies, \
              prompts, transcripts, card/reply/order text and prompt- or tool-derived titles"
                 .into(),
         );
@@ -457,7 +458,10 @@ fn versions(opts: &Options) -> Vec<(String, String)> {
     #[cfg(windows)]
     if opts.probe {
         // `ver` is a cmd built-in: "Microsoft Windows [Version 10.0.26200.1234]".
-        out.push(("windows".into(), probe("cmd.exe", &["/d", "/c", "ver"]).trim().to_string()));
+        out.push((
+            "windows".into(),
+            probe("cmd.exe", &["/d", "/c", "ver"]).trim().to_string(),
+        ));
         out.push((
             "arch".into(),
             std::env::var("PROCESSOR_ARCHITECTURE").unwrap_or_else(|e| e.to_string()),
@@ -529,7 +533,12 @@ fn launchctl_text(opts: &Options) -> String {
                     "--- Run\\{value} ---\n{}",
                     probe(
                         &reg.to_string_lossy(),
-                        &["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", value],
+                        &[
+                            "query",
+                            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                            "/v",
+                            value
+                        ],
                     )
                 )
             })
@@ -783,9 +792,9 @@ pub fn redact_log(text: &str, log_content: bool, tail: usize) -> String {
 /// With `log_content` on the line goes through as written — the operator
 /// asked for content to be logged and this file says so at the top. With it
 /// off, a line keeps `<timestamp> <LEVEL> <target>:` and then only its
-/// `key=` **names**, with numeric and boolean values kept because a pid, a
-/// port, a count, an exit code or a duration is what a diagnosis is made of
-/// and none of them is content. A line without that header — a panic
+/// `key=` **names**, with numbers, booleans and allowlisted enum tokens
+/// kept. A pid, a port, a count, an exit code, a duration or a closed-set
+/// diagnostic token is not content. A line without that header — a panic
 /// payload, a backtrace, a stray `println!` in `deckd.launchd.log` — has no
 /// structure to preserve and is dropped whole.
 pub fn redact_log_line(line: &str, log_content: bool) -> String {
@@ -814,13 +823,99 @@ pub fn redact_log_line(line: &str, log_content: bool) -> String {
         {
             continue;
         }
-        if is_plain_scalar(value) {
+        if is_plain_scalar(value) || is_enum_value(key, value) {
             let _ = write!(out, " {key}={value}");
         } else {
             let _ = write!(out, " {key}={REDACTED}");
         }
     }
     out
+}
+
+/// Fields whose value comes from a closed set, with the set.
+/// A value outside its field's set is redacted like any other.
+pub(crate) const ENUM_FIELDS: &[(&str, &[&str])] = &[
+    (
+        "code",
+        &[
+            "no_on_device",
+            "no_device",
+            "device_refused",
+            "no_engine",
+            "audio_busy",
+            "engine",
+            "no_audio",
+            "device_gone",
+            "other",
+        ],
+    ),
+    ("selected_engine", &["apple", "whisper", "none", "unknown"]),
+    ("actual_engine", &["apple", "whisper", "none", "unknown"]),
+    (
+        "locale",
+        &[
+            "en_us", "en_gb", "zh_cn", "zh_tw", "zh_hk", "ja_jp", "ko_kr", "fr_fr", "de_de",
+            "es_es", "it_it", "pt_br", "ru_ru", "auto", "ar_sa", "ca_es", "cs_cz", "da_dk",
+            "el_gr", "en_au", "en_ca", "en_in", "en_ie", "en_nz", "en_sg", "en_za", "es_cl",
+            "es_co", "es_mx", "es_us", "fi_fi", "fr_be", "fr_ca", "fr_ch", "de_at", "de_ch",
+            "he_il", "hi_in", "hr_hr", "hu_hu", "id_id", "ms_my", "nb_no", "nl_be", "nl_nl",
+            "pl_pl", "pt_pt", "ro_ro", "sk_sk", "sv_se", "th_th", "tr_tr", "uk_ua", "vi_vn",
+            "other",
+        ],
+    ),
+    (
+        "input_kind",
+        &["system_microphone", "deck_ble", "deck_coreaudio"],
+    ),
+    (
+        "whisper_idle",
+        &[
+            "not_selected",
+            "model_absent",
+            "load_failed",
+            "loading",
+            "none",
+            "unavailable",
+        ],
+    ),
+    (
+        "idle",
+        &[
+            "not_selected",
+            "model_absent",
+            "load_failed",
+            "loading",
+            "none",
+            "unavailable",
+        ],
+    ),
+    (
+        "engine_error_domain",
+        &["apple_assistant", "apple_lsr", "other"],
+    ),
+    ("engine", &["apple", "whisper", "none"]),
+    (
+        "model",
+        &[
+            "large-v3-turbo",
+            "large-v3-turbo-q8_0",
+            "large-v3-turbo-q5_0",
+            "small",
+            "base.en",
+        ],
+    ),
+];
+
+fn is_enum_value(key: &str, value: &str) -> bool {
+    // tracing's string fields are quoted; display fields are bare. Accept
+    // either spelling only when the entire value is a known token.
+    let value = value
+        .strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .unwrap_or(value);
+    ENUM_FIELDS
+        .iter()
+        .any(|(field, values)| *field == key && values.contains(&value))
 }
 
 /// A number, a boolean or `None` — never content.
@@ -899,6 +994,72 @@ mod tests {
         assert!(out.contains("prompt=<redacted>"), "{out}");
         // With the operator's own switch on, the line is what was written.
         assert_eq!(redact_log_line(line, true), line);
+    }
+
+    #[test]
+    fn known_enum_fields_keep_bare_and_quoted_tokens() {
+        for (key, values) in ENUM_FIELDS {
+            for value in *values {
+                for value in [value.to_string(), format!("\"{value}\"")] {
+                    let field = format!("{key}={value}");
+                    let line =
+                        format!("2026-12-09T02:00:40.123Z WARN deckd::audio::failure: {field}");
+                    let out = redact_log_line(&line, false);
+                    assert!(out.ends_with(&format!(" {field}")), "{out}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_enum_values_and_unlisted_fields_stay_redacted() {
+        for field in [
+            "code=nonsense",
+            "code=\"nonsense\"",
+            "code=apple",
+            "engine=unknown",
+            "why=model_absent",
+            "why=\"model_absent\"",
+        ] {
+            let line = format!("2026-12-09T02:00:40.123Z WARN deckd::audio::failure: {field}");
+            let out = redact_log_line(&line, false);
+            let key = field.split_once('=').unwrap().0;
+            assert!(out.ends_with(&format!(" {key}={REDACTED}")), "{out}");
+        }
+    }
+
+    #[test]
+    fn listed_enum_fields_do_not_admit_paths_or_sentences() {
+        for (key, _) in ENUM_FIELDS {
+            for value in [
+                "/Users/customer/private-model.bin",
+                "\"/Users/customer/private model.bin\"",
+                "\"the model large-v3-turbo is not downloaded\"",
+                "\"apple is the customer's device name\"",
+                "private transcript words",
+                "\"apple\"suffix",
+            ] {
+                let line =
+                    format!("2026-12-09T02:00:40.123Z WARN deckd::audio::failure: {key}={value}");
+                let out = redact_log_line(&line, false);
+                assert!(out.ends_with(&format!(" {key}={REDACTED}")), "{out}");
+            }
+        }
+    }
+
+    #[test]
+    fn stt_catalogue_and_idle_tokens_are_allowlisted() {
+        for model in crate::stt::MODELS {
+            assert!(is_enum_value("model", model.name), "{}", model.name);
+        }
+        let values = |key| {
+            ENUM_FIELDS
+                .iter()
+                .find(|(field, _)| *field == key)
+                .unwrap()
+                .1
+        };
+        assert_eq!(values("idle"), values("whisper_idle"));
     }
 
     #[test]

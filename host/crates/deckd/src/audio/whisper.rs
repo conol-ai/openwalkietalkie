@@ -317,7 +317,11 @@ impl SttEngine for WhisperStt {
         let settings = self.settings.load_full();
         if let Some(why) = self.idle_reason(&settings) {
             if !self.said_idle.swap(true, Ordering::SeqCst) {
-                tracing::info!(why, "whisper stt: Apple's recogniser takes the presses");
+                tracing::info!(
+                    why,
+                    idle = self.diagnostics().whisper_idle,
+                    "whisper stt: Apple's recogniser takes the presses"
+                );
             }
             return self.fallback.start(req);
         }

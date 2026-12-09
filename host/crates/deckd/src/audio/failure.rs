@@ -235,6 +235,97 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn every_emitted_enum_token_is_in_the_diagnostics_allowlist() {
+        use std::collections::BTreeSet;
+
+        // The mappings accept arbitrary strings. Probe with every literal in
+        // their production source, so adding a match arm also adds its input
+        // to this test without maintaining a second list of codes/locales.
+        // Non-literal fragments simply exercise the catch-all branches.
+        let source = include_str!("failure.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap();
+        let events = capture(|| {
+            for candidate in source.split('"').chain(["unrecognised input", "-1100"]) {
+                for input in [VoiceInput::Mac, VoiceInput::Deck] {
+                    for transport in [VoiceTransport::Ble, VoiceTransport::Coreaudio] {
+                        let message = format!("Apple speech error {candidate} 1100: private text");
+                        warn(
+                            candidate,
+                            Engines {
+                                selected: candidate,
+                                actual: candidate,
+                                whisper_idle: candidate,
+                            },
+                            candidate,
+                            false,
+                            input,
+                            transport,
+                            Some(&message),
+                        );
+                    }
+                }
+            }
+        });
+        assert!(!events.is_empty());
+        let mut emitted = BTreeSet::new();
+        for fields in events {
+            for (field, value) in fields {
+                if matches!(
+                    field.as_str(),
+                    "message" | "allow_server" | "timed_out" | "timeout_ms" | "engine_error_code"
+                ) {
+                    continue;
+                }
+                let allowed = crate::diagnostics::ENUM_FIELDS
+                    .iter()
+                    .find(|(key, _)| *key == field)
+                    .unwrap_or_else(|| panic!("missing enum field {field}"))
+                    .1;
+                assert!(
+                    allowed.contains(&value.as_str()),
+                    "not allowlisted: {field}={value}"
+                );
+                emitted.insert((field, value));
+            }
+        }
+        // Also require every literal match result to have been reached. A
+        // new input/transport arm must extend the exercised variants above;
+        // it cannot silently pass merely because no old input reached it.
+        for (field, start, end) in [
+            ("code", "fn code(", "\n}"),
+            ("selected_engine", "pub fn engine(", "\n}"),
+            ("actual_engine", "pub fn engine(", "\n}"),
+            ("locale", "fn locale(", "\n}"),
+            ("input_kind", "let input_kind = match ", "\n    };"),
+            ("whisper_idle", "let whisper_idle = match ", "\n    };"),
+            (
+                "engine_error_domain",
+                "let engine_error_domain = match ",
+                "\n    };",
+            ),
+        ] {
+            let mapping = source
+                .split_once(start)
+                .unwrap()
+                .1
+                .split_once(end)
+                .unwrap()
+                .0;
+            for arm in mapping.split("=>").skip(1) {
+                if let Some(result) = arm.trim_start().strip_prefix('"') {
+                    let token = result.split('"').next().unwrap();
+                    assert!(
+                        emitted.contains(&(field.to_string(), token.to_string())),
+                        "unexercised match result: {field}={token}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn failure_warn_contains_only_closed_enums_and_booleans() {
         let events = Arc::new(Mutex::new(Vec::new()));
         let subscriber = tracing_subscriber::registry().with(Capture(events.clone()));
