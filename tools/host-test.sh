@@ -47,7 +47,7 @@ gui_crate=openwalkietalkie-app
 # when it equals the real count, so a run that finds more says so and
 # `deckd`'s gate_ratchet row keeps this number and the one docs/host-service.md
 # publishes in step.
-min_tests=${OWT_MIN_HOST_WS_TESTS:-988}
+min_tests=${OWT_MIN_HOST_WS_TESTS:-991}
 
 failures=0
 step() {
