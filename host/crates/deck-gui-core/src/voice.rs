@@ -68,6 +68,7 @@ pub struct Engine {
     /// Whether the engine runs on this machine rather than on a server.
     pub on_device: bool,
     pub locales: Vec<String>,
+    pub locale_support: Vec<(String, bool)>,
 }
 
 impl Engine {
@@ -80,6 +81,17 @@ impl Engine {
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
             locales: strings(value.get("locales")),
+            locale_support: value
+                .get("locale_support")
+                .and_then(Value::as_array)
+                .map(|rows| {
+                    rows.iter()
+                        .filter_map(|r| {
+                            Some((text(r.get("locale"))?, r.get("on_device")?.as_bool()?))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         })
     }
 
@@ -152,6 +164,7 @@ pub struct SttConfig {
     /// presses addressed to its agents, which sends that audio off this
     /// machine. False when the service does not say.
     pub companion: bool,
+    pub allow_server: bool,
 }
 
 impl SttConfig {
@@ -159,6 +172,10 @@ impl SttConfig {
         let voice = result.get("voice").unwrap_or(&Value::Null);
         SttConfig {
             engine: text(voice.get("stt.engine")).unwrap_or_default(),
+            allow_server: voice
+                .get("stt.allow_server")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             model: text(voice.get("stt.model")).unwrap_or_default(),
             language: text(voice.get("stt.language")).unwrap_or_default(),
             locale: text(voice.get("stt.locale")).unwrap_or_default(),

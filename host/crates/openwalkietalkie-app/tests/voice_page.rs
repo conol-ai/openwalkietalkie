@@ -14,7 +14,6 @@ use deck_gui_core::voice::{
 };
 use deck_gui_core::{ConfigValue, UiAction};
 use deck_model::{Permission, Snapshot, Tone};
-use openwalkietalkie_app::i18n;
 use openwalkietalkie_app::shots::Scene;
 use openwalkietalkie_app::voice::{
     ask_button_id, ask_on_choosing_apple, bluetooth_grant, dialog_provider, key_kept, key_tail,
@@ -28,6 +27,7 @@ use openwalkietalkie_app::voice::{
 use openwalkietalkie_app::voice_actions::{
     chime_complaint, refusal, write_failure, Prompts, Refusal,
 };
+use openwalkietalkie_app::{i18n, voice};
 use serde_json::json;
 
 const EN: Language = Language::English;
@@ -1270,4 +1270,22 @@ fn a_fresh_test_services_own_replies_draw_apple_on_both_cards_and_offer_both_dow
             offer: None
         }
     );
+}
+
+#[test]
+fn server_only_language_warns_before_a_press() {
+    let engines = deck_gui_core::voice::Engines::parse(&serde_json::json!({
+        "stt": [{"id":"apple", "locales":["zh-CN"],
+        "locale_support":[{"locale":"zh-CN", "on_device":false}]}]
+    }));
+    let mut config = stt("apple", "zh", "zh-CN", false);
+    assert!(voice::language_warning(Some(&config), Some(&engines))
+        .unwrap()
+        .contains("cannot recognise"));
+    assert!(voice::apple_needs_network(Some(&engines), "zh_CN"));
+    config.allow_server = true;
+    assert!(voice::language_warning(Some(&config), Some(&engines)).is_none());
+    config.allow_server = false;
+    config.locale = "en-US".into();
+    assert!(voice::language_warning(Some(&config), Some(&engines)).is_none());
 }

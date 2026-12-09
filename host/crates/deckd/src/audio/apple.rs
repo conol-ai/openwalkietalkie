@@ -310,24 +310,60 @@ fn recognizer_for(locale: &str) -> Option<Retained<SFSpeechRecognizer>> {
     }
 }
 
+// A single main-thread probe is shared by runtime recognition and discovery.
+fn on_device_on_main(locale: &str) -> OnDevice {
+    match recognizer_for(locale) {
+        Some(recognizer) => unsafe {
+            if !recognizer.isAvailable() {
+                OnDevice::Unsupported
+            } else if recognizer.supportsOnDeviceRecognition() {
+                OnDevice::Yes
+            } else {
+                OnDevice::ServerOnly
+            }
+        },
+        None => OnDevice::Unsupported,
+    }
+}
+
+/// Discovery is cached for this process; runtime still checks current availability.
+/// Do not cache a failed main-thread dispatch, so a later read can retry.
+static LOCALE_SUPPORT: std::sync::OnceLock<Vec<(String, bool)>> = std::sync::OnceLock::new();
+
+/// Core-thread reads never dispatch to main or wait for a framework query.
+pub fn cached_locale_support() -> Vec<(String, bool)> {
+    LOCALE_SUPPORT.get().cloned().unwrap_or_default()
+}
+
+fn locale_support() -> Vec<(String, bool)> {
+    if let Some(cached) = LOCALE_SUPPORT.get() {
+        return cached.clone();
+    }
+    if let Some(locales) = on_main(|| {
+        let set = unsafe { SFSpeechRecognizer::supportedLocales() };
+        let mut out: Vec<_> = set
+            .iter()
+            .map(|l| {
+                let locale = l.localeIdentifier().to_string();
+                let offline = on_device_on_main(&locale) == OnDevice::Yes;
+                (locale, offline)
+            })
+            .collect();
+        out.sort_unstable();
+        out
+    }) {
+        let _ = LOCALE_SUPPORT.set(locales);
+    }
+    LOCALE_SUPPORT.get().cloned().unwrap_or_default()
+}
+
 impl SttEngine for AppleStt {
     fn info(&self) -> EngineInfo {
-        let locales = on_main(|| {
-            // SAFETY: a read of the framework's own locale set, on main.
-            let set = unsafe { SFSpeechRecognizer::supportedLocales() };
-            let mut out: Vec<String> = set
-                .iter()
-                // SAFETY: each element is an `NSLocale`.
-                .map(|l| l.localeIdentifier().to_string())
-                .collect();
-            out.sort_unstable();
-            out
-        })
-        .unwrap_or_default();
+        let support = locale_support();
         EngineInfo {
             name: "apple".into(),
-            on_device: true,
-            locales,
+            on_device: support.iter().any(|(_, offline)| *offline),
+            locales: support.into_iter().map(|(locale, _)| locale).collect(),
         }
     }
 
@@ -336,20 +372,7 @@ impl SttEngine for AppleStt {
     /// language").
     fn on_device(&self, locale: &str) -> OnDevice {
         let locale = locale.to_string();
-        on_main(move || match recognizer_for(&locale) {
-            // SAFETY: on main, on a recogniser created there.
-            Some(recognizer) => unsafe {
-                if !recognizer.isAvailable() {
-                    OnDevice::Unsupported
-                } else if recognizer.supportsOnDeviceRecognition() {
-                    OnDevice::Yes
-                } else {
-                    OnDevice::ServerOnly
-                }
-            },
-            None => OnDevice::Unsupported,
-        })
-        .unwrap_or(OnDevice::Unsupported)
+        on_main(move || on_device_on_main(&locale)).unwrap_or(OnDevice::Unsupported)
     }
 
     fn start(&self, req: &SttStart) -> Result<Box<dyn SttSession>, AudioError> {

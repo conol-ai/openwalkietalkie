@@ -707,6 +707,28 @@ pub fn speech_locales(engines: Option<&Engines>, config: &SttConfig) -> Vec<Stri
     locales
 }
 
+/// Unknown capability from an older daemon is not treated as a refusal.
+pub fn apple_needs_network(engines: Option<&Engines>, locale: &str) -> bool {
+    engines
+        .and_then(|e| e.stt.iter().find(|e| e.id == "apple"))
+        .is_some_and(|e| {
+            e.locale_support.iter().any(|(code, offline)| {
+                code.replace('_', "-")
+                    .eq_ignore_ascii_case(&locale.replace('_', "-"))
+                    && !offline
+            })
+        })
+}
+
+pub fn language_warning(
+    config: Option<&SttConfig>,
+    engines: Option<&Engines>,
+) -> Option<&'static str> {
+    let config = config?;
+    (!config.allow_server && apple_needs_network(engines, &config.locale)).then_some(
+        "Apple's recogniser cannot recognise this language offline on this Mac. Use Whisper or choose an offline language. Server recognition is disabled; enabling it requires editing voice.stt.allow_server in config.toml and sends speech off this Mac.")
+}
+
 /// What choosing in the Speech language popup writes. Automatic is
 /// `voice.stt.language = "auto"`; a locale is its language and itself in one
 /// patch, so Whisper and Apple's recogniser change together or not at all.
@@ -873,14 +895,21 @@ pub fn staged(scene: Scene) -> Option<Staged> {
             false,
         ),
         Scene::VoiceDownloading => {
+            // Synthetic regression scene: the selected model is absent and
+            // Apple's zh-CN fallback needs a server on this fixture Mac.
+            let mut fallback = engines("apple");
+            fallback.selected_stt = Some("whisper".into());
+            fallback.stt[0].locale_support = WHISPER_LOCALES.iter()
+                .map(|locale| ((*locale).to_string(), *locale != "zh-CN")).collect();
             let mut whisper = model("whisper", WHISPER, false, false);
+            whisper["idle_reason"] = json!("the model large-v3-turbo is not downloaded");
             whisper["download"] = json!({
                 "model": WHISPER.0, "total": WHISPER.1, "bytes": 682_400_000,
                 "running": true, "done": false, "error": null,
             });
             (
                 (
-                    engines("whisper"),
+                    fallback,
                     config(
                         json!({"stt.engine": "whisper", "stt.language": "zh",
                                "stt.locale": "zh-CN", "stt.companion": true}),
@@ -1237,7 +1266,24 @@ impl Shell {
                 "Whisper detects the language, or keeps to the one chosen here.",
             )))
             .right(self.speech_language_popup(dim, cx));
-        ui::card(vec![row.into_any_element()], p)
+        let mut rows = vec![row.into_any_element()];
+        if let Some(warning) =
+            language_warning(self.voice.stt_config.as_ref(), self.voice.engines.as_ref())
+        {
+            rows.push(
+                Row::new()
+                    .title(warning)
+                    .right(
+                        Btn::new("voice-language-whisper", "Use Whisper")
+                            .disabled(dim)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.select_stt("whisper", window, cx)
+                            })),
+                    )
+                    .into_any_element(),
+            );
+        }
+        ui::card(rows, p)
     }
 
     /// Automatic, then the locales the recogniser in use reports, by name
@@ -1250,6 +1296,7 @@ impl Shell {
         };
         let chosen = speech_choice(config);
         let locales = speech_locales(self.voice.engines.as_ref(), config);
+        let engines = self.voice.engines.clone();
         let shell = cx.entity();
         PopupButton::new(ID, chosen.word(language))
             .disabled(dim)
@@ -1272,6 +1319,11 @@ impl Shell {
                     let shell = shell.clone();
                     let name: SharedString = locale_name(code, language)
                         .map_or_else(|| code.clone().into(), SharedString::from);
+                    let name: SharedString = if apple_needs_network(engines.as_ref(), code) {
+                        format!("{name} — Requires network").into()
+                    } else {
+                        name
+                    };
                     let checked = chosen == SpeechChoice::Locale(code.clone());
                     let code = code.clone();
                     let item =

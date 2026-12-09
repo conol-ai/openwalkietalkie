@@ -1192,9 +1192,14 @@ impl Core {
         // selected and on disk.
         let kokoro_present = crate::kokoro::present(&self.paths.kokoro, &config.voice.tts.model);
         let tts = crate::audio::tts_info(&config.voice.tts, kokoro_present, tts);
+        let apple = engine_json(stt);
         let stt = self.stt_info(stt);
+        let mut recognisers = vec![engine_json(&stt)];
+        if stt.name != "apple" && apple["id"] == "apple" {
+            recognisers.push(apple);
+        }
         Reply::ok(serde_json::json!({
-            "stt": [engine_json(&stt)],
+            "stt": recognisers,
             "tts": [engine_json(&tts)],
             // Which of them `[voice]` selects, so a badge can say "apple"
             // without the GUI re-reading `config.get` to find out.
@@ -1870,11 +1875,56 @@ fn key_of<'a>(config: &'a serde_json::Value, key: &str) -> Option<&'a serde_json
 
 /// One [`crate::audio::traits::EngineInfo`] in §4.9's shape.
 fn engine_json(info: &crate::audio::traits::EngineInfo) -> serde_json::Value {
-    serde_json::json!({
+    #[cfg(target_os = "macos")]
+    let support = if info.name == "apple" {
+        crate::audio::apple::cached_locale_support()
+    } else {
+        Vec::new()
+    };
+    #[cfg(not(target_os = "macos"))]
+    let support = Vec::new();
+    engine_json_with_support(info, support)
+}
+
+fn engine_json_with_support(
+    info: &crate::audio::traits::EngineInfo,
+    support: Vec<(String, bool)>,
+) -> serde_json::Value {
+    let mut value = serde_json::json!({
         "id": info.name,
         "on_device": info.on_device,
         "locales": info.locales,
-    })
+    });
+    if info.name == "apple" {
+        value["locale_support"] = serde_json::Value::Array(support.into_iter().map(|(locale, on_device)|
+            serde_json::json!({"locale": locale, "on_device": on_device})).collect());
+    }
+    value
+}
+
+#[test]
+fn server_only_locale_is_reported_as_not_on_device() {
+    let apple = crate::audio::traits::EngineInfo {
+        name: "apple".into(),
+        on_device: true,
+        locales: vec!["en-US".into(), "zh-CN".into()],
+    };
+    let result = engine_json_with_support(
+        &apple,
+        vec![("en-US".into(), true), ("zh-CN".into(), false)],
+    );
+    assert_eq!(
+        result["locale_support"][0],
+        serde_json::json!({"locale":"en-US", "on_device":true})
+    );
+    assert_eq!(
+        result["locale_support"][1],
+        serde_json::json!({"locale":"zh-CN", "on_device":false})
+    );
+    assert_eq!(
+        result["locales"].as_array().unwrap().len(),
+        result["locale_support"].as_array().unwrap().len()
+    );
 }
 
 /// `params.agent` as an id.
