@@ -358,6 +358,14 @@ fn locale_support() -> Vec<(String, bool)> {
 }
 
 impl SttEngine for AppleStt {
+    fn diagnostics(&self) -> super::failure::Engines {
+        super::failure::Engines {
+            selected: "apple",
+            actual: "apple",
+            whisper_idle: "not_selected",
+        }
+    }
+
     fn info(&self) -> EngineInfo {
         let support = locale_support();
         EngineInfo {

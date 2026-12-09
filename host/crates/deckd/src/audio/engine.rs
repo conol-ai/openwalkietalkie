@@ -69,6 +69,7 @@ struct PendingFinal {
     future: BoxFuture<'static, Result<String, AudioError>>,
     started: Instant,
     deadline: Instant,
+    failure_context: super::failure::Context,
 }
 
 /// How long the lanes must have been quiet before `mic_warm` opens the
@@ -310,6 +311,7 @@ pub struct Engine {
     /// Press → first **non-zero** sample (V2, not the first callback),
     /// above which the engine reports `voice.route{slow_sco_ms}`.
     slow_sco_ms: u32,
+    failure_context: super::failure::Context,
     locale: String,
     allow_server: bool,
     /// `[voice] transport`, fixed when the engine is built
@@ -374,6 +376,13 @@ impl Engine {
             mic_warm: "card_pending".into(),
             speak_over_sco: true,
             slow_sco_ms: 1500,
+            failure_context: super::failure::Context {
+                engines: Default::default(),
+                locale: "en-US".into(),
+                allow_server: false,
+                input: VoiceInput::Deck,
+                transport: VoiceTransport::Coreaudio,
+            },
             locale: "en-US".into(),
             allow_server: false,
             transport: VoiceTransport::Coreaudio,
@@ -461,6 +470,9 @@ impl Engine {
     }
 
     fn report(&self, voice: VoiceIn) {
+        if let VoiceIn::Error { code, .. } | VoiceIn::FinalFailed { code, .. } = &voice {
+            self.failure_context.warn(code);
+        }
         let _ = self.to_core.send(FromAudio::Voice(voice));
     }
 
@@ -658,6 +670,16 @@ impl Engine {
         now: Instant,
     ) {
         self.poll_finals(Instant::now());
+        self.failure_context = super::failure::Context {
+            engines: self
+                .stt
+                .as_ref()
+                .map_or_else(super::failure::Engines::default, |stt| stt.diagnostics()),
+            locale: locale.to_string(),
+            allow_server: self.allow_server,
+            input,
+            transport: self.transport,
+        };
         if self.finals.len() >= MAX_FINALS {
             self.report(VoiceIn::Error { code: "audio_busy".into(), message: Some("Speech recognition is still finishing previous recordings".into()) });
             return;
@@ -828,6 +850,7 @@ impl Engine {
         let started = Instant::now();
         self.finals.push_back(PendingFinal {
             future: session.finish(), started, deadline: started + budget,
+            failure_context: self.failure_context.clone(),
         });
         self.poll_finals(Instant::now());
     }
@@ -851,8 +874,11 @@ impl Engine {
                     self.report(VoiceIn::Final { text });
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "stt: final decode failed; nothing sent");
-                    self.report(VoiceIn::FinalFailed { code: error.code().into(), message: error.to_string() });
+                    pending.failure_context.warn(error.code());
+                    let _ = self.to_core.send(FromAudio::Voice(VoiceIn::FinalFailed {
+                        code: error.code().into(),
+                        message: error.to_string(),
+                    }));
                 }
             }
         }
@@ -1328,6 +1354,25 @@ mod tests {
         stt: crate::audio::fakes::FakeSttHandle,
         from_core: Receiver<FromAudio>,
         reports: Receiver<TtsReport>,
+    }
+
+    #[test]
+    fn a_microphone_start_failure_emits_one_content_free_warning() {
+        let mut rig = rig();
+        rig.capture
+            .refuse_with(AudioError::NoDevice("private device name".into()));
+        let events = super::super::failure::tests::capture(|| {
+            rig.engine.on_cmd(listen(), Instant::now());
+        });
+        assert_eq!(events.len(), 1);
+        assert!(events[0].contains(&("code".into(), "no_device".into())));
+        assert!(events[0].contains(&("locale".into(), "en_us".into())));
+        assert!(!format!("{events:?}").contains("private device name"));
+        assert!(rig
+            .from_core
+            .try_iter()
+            .filter_map(FromAudio::voice)
+            .any(|v| matches!(v, VoiceIn::Error { code, .. } if code == "no_device")));
     }
 
     #[test]
