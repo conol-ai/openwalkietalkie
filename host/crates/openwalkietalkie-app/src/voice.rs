@@ -1699,11 +1699,6 @@ impl Shell {
             self.language(),
         )
         .is_some();
-        let busy = self
-            .voice
-            .whisper
-            .as_ref()
-            .is_some_and(|s| s.downloading() || s.loading);
         ui::Group::new("voice-recognition", Layout::Column)
             .card(p)
             .selected(at)
@@ -1713,30 +1708,13 @@ impl Shell {
                     v_flex()
                         .gap(px(8.))
                         .p(px(12.))
+                        // The Whisper row just above carries the one action
+                        // (Download · size, or Retry), as Kokoro's row does.
                         .child(
                             div()
                                 .when(blocked, |text| text.text_color(p.bad_text))
                                 .child(ui::para(notice)),
-                        )
-                        .when(blocked && !busy, |row| {
-                            row.child(
-                                Btn::new(
-                                    "voice-fallback-download",
-                                    self.tr("Download Whisper model"),
-                                )
-                                .disabled(!enabled)
-                                .on_click(cx.listener(
-                                    |this, _, window, cx| {
-                                        let load = this
-                                            .voice
-                                            .whisper
-                                            .as_ref()
-                                            .is_some_and(|s| s.load_error.is_some());
-                                        this.retry_stt(load, window, cx);
-                                    },
-                                )),
-                            )
-                        }),
+                        ),
                 )
             })
             .after(conol)

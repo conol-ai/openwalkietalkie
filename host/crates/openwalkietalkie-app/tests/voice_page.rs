@@ -1164,7 +1164,9 @@ fn every_word_the_page_says_has_a_row() {
     // not read: `the_windows_words_have_rows` holds their Windows forms;
     // 116 with the Microphone row's turned-off line and its note.)
     // 129 includes the recognition guidance, network label, actions and removal notices.
-    assert_eq!(i18n::literals(source).len(), 129);
+    // 128: the notice's own "Download Whisper model" button went; the
+    // Whisper row's Download · size / Retry is the one action.
+    assert_eq!(i18n::literals(source).len(), 128);
 }
 
 /// A fresh test service's own replies (`deck-gui-core`'s recorded fixtures,
