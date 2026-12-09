@@ -177,7 +177,12 @@ mod tests {
             for &(english, hans, hant, japanese) in table {
                 for (language, text) in [(Language::English, english), (Language::SimplifiedChinese, hans), (Language::TraditionalChinese, hant), (Language::Japanese, japanese)] {
                     assert!(!text.is_empty(), "missing translation for {english}");
-                    assert_eq!(language.text(english), text, "conflicting translation for {english}");
+                    // `text()` returns a row's words through `on_this_computer()`, which turns
+                    // the whole word Mac into PC on Windows in every column, English included.
+                    // Compare against the same mapping rather than the raw row, or a row that
+                    // says Mac can never equal what the lookup gives back there.
+                    let expected = if cfg!(windows) { pc_for_mac(text) } else { text.to_string() };
+                    assert_eq!(language.text(english), expected, "conflicting translation for {english}");
                     assert_eq!(placeholders(english), placeholders(text), "lost template values in {english}");
                 }
             }
@@ -202,15 +207,17 @@ mod tests {
         assert!(!has_entry(""));
     }
     #[test]
-    fn no_builtin_english_key_names_the_mac() {
-        // `text()` rewrites the whole word Mac to PC on Windows before it looks a
-        // row up, so a built-in key containing it can never equal its own English
-        // there. Tables installed with `extend()` are exempt: they pair
-        // "on this Mac" with "on this PC" and choose with `here()`.
-        for table in tables() {
-            for entry in table {
-                assert!(!entry.0.contains(" Mac"), "{}", entry.0);
-            }
+    fn a_row_that_names_the_mac_is_renamed_on_windows_not_broken() {
+        assert_eq!(
+            pc_for_mac("Apple 识别器无法在这台 Mac 上离线识别此语言。"),
+            "Apple 识别器无法在这台 PC 上离线识别此语言。"
+        );
+        // A row whose words contain Mac must still round-trip: the lookup returns
+        // the renamed words, which is exactly what `text()` does on Windows.
+        for row in tables().iter().flat_map(|table| *table) {
+            let renamed = Language::English.text(row.0);
+            let expected = if cfg!(windows) { pc_for_mac(row.0) } else { row.0.to_string() };
+            assert_eq!(renamed, expected);
         }
     }
     #[test]

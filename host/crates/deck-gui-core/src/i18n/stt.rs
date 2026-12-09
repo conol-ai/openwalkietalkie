@@ -2,7 +2,7 @@
 use super::Entry;
 pub const STRINGS: &[Entry] = &[
 
-    ("Apple's recogniser cannot recognise this language offline on this computer.", "Apple 识别器无法在这台 Mac 上离线识别此语言。", "Apple 辨識器無法在這台 Mac 上離線辨識此語言。", "この Mac では Apple の認識でこの言語をオフライン認識できません。"),
+    ("Apple's recogniser cannot recognise this language offline on this Mac.", "Apple 识别器无法在这台 Mac 上离线识别此语言。", "Apple 辨識器無法在這台 Mac 上離線辨識此語言。", "この Mac では Apple の認識でこの言語をオフライン認識できません。"),
     ("Use Whisper or choose a language that supports offline recognition.", "使用 Whisper，或选择支持离线识别的语言。", "使用 Whisper，或選擇支援離線辨識的語言。", "Whisper を使うか、オフライン認識に対応する言語を選んでください。"),
     ("No microphone is available.", "没有可用的麦克风。", "沒有可用的麥克風。", "使用できるマイクがありません。"),
     ("Reconnect the deck or select an available microphone, then try again.", "重新连接设备或选择可用的麦克风，然后重试。", "重新連接裝置或選擇可用的麥克風，然後重試。", "デバイスを再接続するか、使用できるマイクを選んで再試行してください。"),
@@ -44,7 +44,7 @@ pub const STRINGS: &[Entry] = &[
     ("Whisper is selected but is not ready. Check the model status.", "已选择 Whisper，但尚未就绪。请检查模型状态。", "已選擇 Whisper，但尚未就緒。請檢查模型狀態。", "Whisper が選択されていますが、準備ができていません。モデルの状態を確認してください。"),
     ("Agent-directed presses will fail while Whisper is not ready: Apple cannot recognise this language offline. Wait for Whisper to finish, or choose an offline language. Conol chats may still use Conol's recogniser.", "Whisper 就绪前，发给助手的按键会失败，因为 Apple 无法离线识别此语言。请等待 Whisper 完成，或选择可离线识别的语言。Conol 聊天仍可能由 Conol 识别。", "Whisper 就緒前，發給助理的按鍵會失敗，因為 Apple 無法離線辨識此語言。請等待 Whisper 完成，或選擇可離線辨識的語言。Conol 聊天仍可能由 Conol 辨識。", "Whisper の準備ができるまで、エージェント宛ての操作は失敗します。Apple はこの言語をオフライン認識できません。Whisper の完了を待つか、対応言語を選んでください。Conol チャットは Conol の認識を使える場合があります。"),
     ("Agent-directed presses will fail: Apple cannot recognise this language offline. Download or retry the Whisper model, or choose an offline language. Conol chats may still use Conol's recogniser.", "发给助手的按键会失败，因为 Apple 无法离线识别此语言。请下载或重试 Whisper 模型，或选择可离线识别的语言。Conol 聊天仍可能由 Conol 识别。", "發給助理的按鍵會失敗，因為 Apple 無法離線辨識此語言。請下載或重試 Whisper 模型，或選擇可離線辨識的語言。Conol 聊天仍可能由 Conol 辨識。", "エージェント宛ての操作は失敗します。Apple はこの言語をオフライン認識できません。Whisper モデルをダウンロードし直すか、対応言語を選んでください。Conol チャットは Conol の認識を使える場合があります。"),
-    ("Apple cannot recognise this language offline on this computer. Use Whisper or choose an offline language. Server recognition can only be enabled in config.toml and sends speech off this computer.", "Apple 无法在这台 Mac 上离线识别此语言。请使用 Whisper 或选择可离线识别的语言。联网识别只能在 config.toml 中启用，启用后会将语音发送到此 Mac 之外。", "Apple 無法在這台 Mac 上離線辨識此語言。請使用 Whisper 或選擇可離線辨識的語言。連網辨識只能在 config.toml 中啟用，啟用後會將語音傳送到此 Mac 之外。", "この Mac では Apple はこの言語をオフライン認識できません。Whisper または対応言語を使ってください。サーバー認識は config.toml でのみ有効にでき、音声がこの Mac の外部に送信されます。"),
+    ("Apple cannot recognise this language offline on this Mac. Use Whisper or choose an offline language. Server recognition can only be enabled in config.toml and sends speech off this Mac.", "Apple 无法在这台 Mac 上离线识别此语言。请使用 Whisper 或选择可离线识别的语言。联网识别只能在 config.toml 中启用，启用后会将语音发送到此 Mac 之外。", "Apple 無法在這台 Mac 上離線辨識此語言。請使用 Whisper 或選擇可離線辨識的語言。連網辨識只能在 config.toml 中啟用，啟用後會將語音傳送到此 Mac 之外。", "この Mac では Apple はこの言語をオフライン認識できません。Whisper または対応言語を使ってください。サーバー認識は config.toml でのみ有効にでき、音声がこの Mac の外部に送信されます。"),
     ("Use Whisper", "使用 Whisper", "使用 Whisper", "Whisper を使う"),
     ("{0} — Requires network", "{0} — 需要联网", "{0} — 需要連網", "{0} — ネット接続が必要"),
     ("Model removed. Apple's recogniser remains selected.", "模型已移除。仍选用 Apple 识别器。", "模型已移除。仍選用 Apple 辨識器。", "モデルを削除しました。Apple の認識が引き続き選択されています。"),

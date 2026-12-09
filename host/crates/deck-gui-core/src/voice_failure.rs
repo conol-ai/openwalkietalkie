@@ -70,7 +70,7 @@ impl FailureReason {
     pub const fn guidance(self) -> (&'static str, &'static str) {
         match self {
             Self::OfflineLanguage => (
-                "Apple's recogniser cannot recognise this language offline on this computer.",
+                "Apple's recogniser cannot recognise this language offline on this Mac.",
                 "Use Whisper or choose a language that supports offline recognition.",
             ),
             Self::NoMicrophone => (
