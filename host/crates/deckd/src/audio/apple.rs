@@ -449,7 +449,11 @@ impl SttEngine for AppleStt {
                             // not at the end, and §7.4's dead-mic path is
                             // waiting for it.
                             let code = error.code().to_string();
-                            let message = error.localizedDescription().to_string();
+                            let message = format!(
+                                "Apple speech error {}: {}",
+                                error.code(),
+                                error.localizedDescription()
+                            );
                             let _ = final_tx.try_send(Err(AudioError::Engine(message.clone())));
                             let _ = events_tx.send(SttEvent::Error { code, message });
                         }

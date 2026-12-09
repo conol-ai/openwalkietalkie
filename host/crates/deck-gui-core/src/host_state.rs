@@ -582,6 +582,8 @@ pub struct HostState {
     /// Events folded (a duplicate or a hole is not one).
     folded: u64,
     level: Option<Level>,
+    last_voice_failure: Option<crate::voice_failure::VoiceFailure>,
+    voice_failure_toast: Option<(String, crate::voice_failure::FailureReason, Ts)>,
 }
 
 impl std::fmt::Debug for HostState {
@@ -619,12 +621,18 @@ impl HostState {
             gaps: 0,
             folded: 0,
             level: None,
+            last_voice_failure: None,
+            voice_failure_toast: None,
         }
     }
 
     /// The daemon's state as the GUI last saw it. `&` only: see `send`.
     pub fn mirror(&self) -> &Snapshot {
         &self.mirror
+    }
+
+    pub fn last_voice_failure(&self) -> Option<&crate::voice_failure::VoiceFailure> {
+        self.last_voice_failure.as_ref()
     }
 
     /// The socket is up. False → the yellow "Service not running" bar and
@@ -804,7 +812,41 @@ impl HostState {
                     });
                 }
             }
-            EventKind::VoiceState => self.fold_voice_state(event),
+            EventKind::VoiceState => {
+                self.fold_voice_state(event);
+                if data["state"] == "aborted" {
+                    if let Some(code) = data.get("error").and_then(Value::as_str) {
+                        let reason = crate::voice_failure::FailureReason::classify(
+                            code,
+                            data.get("message").and_then(Value::as_str),
+                        );
+                        let failure = crate::voice_failure::VoiceFailure {
+                            code: code.to_string(),
+                            at: event.ts,
+                            reason,
+                            engine: string_of(data, "selected_engine")
+                                .unwrap_or_else(|| "unknown".into()),
+                            locale: string_of(data, "locale").unwrap_or_else(|| "unknown".into()),
+                            language: string_of(data, "language")
+                                .unwrap_or_else(|| "unknown".into()),
+                        };
+                        let repeat =
+                            self.voice_failure_toast
+                                .as_ref()
+                                .is_some_and(|(last, why, at)| {
+                                    last == code
+                                        && *why == reason
+                                        && event.ts.millis().saturating_sub(at.millis()) < 30_000
+                                });
+                        let notice = failure.notice();
+                        self.last_voice_failure = Some(failure);
+                        if !repeat {
+                            self.voice_failure_toast = Some((code.to_string(), reason, event.ts));
+                            return vec![HostEffect::Toast(notice)];
+                        }
+                    }
+                }
+            }
             EventKind::VoiceRoute => {
                 let voice = &mut self.mirror.voice;
                 if let Ok(route) = serde_json::from_value::<Route>(

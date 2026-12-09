@@ -335,7 +335,21 @@ impl Future for CompanionFinal {
             return Poll::Pending;
         }
         match this.local_result.take() {
-            Some(result) => Poll::Ready(result),
+            Some(Err(error)) => {
+                // Preserve the stable error code; only add context to the final's
+                // diagnostic message after both routes have finished failing.
+                let detail = format!("Conol and local recognition failed: {error}");
+                Poll::Ready(Err(match error {
+                    AudioError::NoDevice(_) => AudioError::NoDevice(detail),
+                    AudioError::Refused(_) => AudioError::Refused(detail),
+                    AudioError::NoOnDevice(_) => AudioError::NoOnDevice(detail),
+                    AudioError::Engine(_) => AudioError::Engine(detail),
+                    AudioError::NoEngine(_) => {
+                        AudioError::NoEngine("Conol and local recognition failed")
+                    }
+                }))
+            }
+            Some(Ok(text)) => Poll::Ready(Ok(text)),
             None if this.local.is_none() => Poll::Ready(Err(AudioError::Engine(
                 "the companion did not transcribe this and there is no local recogniser".into(),
             ))),

@@ -2201,7 +2201,23 @@ impl Core {
         self.note_deliveries(events, now);
         self.settle_tests(events, now);
         self.forget_inboxes(events);
-        self.pending.extend(events.iter().cloned());
+        // Attach configuration at the failure, before a later config change.
+        // This is local diagnostic metadata; no transcript or device protocol changes.
+        let stt = &self.config().voice.stt;
+        let engine = stt.engine.clone();
+        let locale = stt.locale.clone();
+        let language = stt.language.clone();
+        self.pending.extend(events.iter().cloned().map(|mut event| {
+            if event.kind == EventKind::VoiceState
+                && event.data["state"] == "aborted"
+                && event.data["error"].is_string()
+            {
+                event.data["selected_engine"] = serde_json::json!(engine);
+                event.data["locale"] = serde_json::json!(locale);
+                event.data["language"] = serde_json::json!(language);
+            }
+            event
+        }));
     }
 
     /// One API request from the demo client, like a dispatcher would run it.
@@ -3934,6 +3950,34 @@ mod tests {
 
     fn ops_of(rx: &Receiver<DeviceOp>) -> Vec<DeviceOp> {
         rx.try_iter().collect()
+    }
+
+    #[test]
+    fn failed_voice_events_include_configuration_at_the_failure() {
+        let dir = temp("voice-failure-metadata");
+        let (mut core, _, _, _) = detached(&dir);
+        let mut config = core.config().clone();
+        config.voice.stt.engine = "whisper".into();
+        config.voice.stt.locale = "zh-CN".into();
+        config.voice.stt.language = "zh".into();
+        core.set_config(Arc::new(config));
+        core.step(
+            Command::Voice(VoiceIn::Error {
+                code: "no_on_device".into(),
+                message: None,
+            }),
+            Instant::now(),
+        );
+        core.publish();
+        let events = core.bus.replay(0, 1000, None).0;
+        let failure = events
+            .iter()
+            .find(|e| e.kind == EventKind::VoiceState && e.data["state"] == "aborted")
+            .unwrap();
+        assert_eq!(failure.data["selected_engine"], "whisper");
+        assert_eq!(failure.data["locale"], "zh-CN");
+        assert_eq!(failure.data["language"], "zh");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

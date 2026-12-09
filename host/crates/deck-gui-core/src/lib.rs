@@ -39,6 +39,7 @@ pub mod i18n;
 pub mod menu;
 pub mod tokio_bridge;
 pub mod voice;
+pub mod voice_failure;
 
 pub use admin::{
     method_missing, ApiConfig, Change, Detected, Hijack, Info, Plan, Report, Secret, Status, Tail,

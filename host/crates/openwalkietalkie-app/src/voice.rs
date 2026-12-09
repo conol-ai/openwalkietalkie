@@ -1190,6 +1190,22 @@ impl Shell {
         } else {
             v_flex()
                 .gap(px(GAP))
+                .when_some(self.state.last_voice_failure(), |content, failure| {
+                    content.child(ui::card(
+                        vec![Row::new()
+                            .title(failure.notice())
+                            .sub(format!(
+                                "{} · {} · {} · {} ({})",
+                                failure.at,
+                                failure.code,
+                                failure.engine,
+                                failure.locale,
+                                failure.language
+                            ))
+                            .into_any_element()],
+                        &p,
+                    ))
+                })
                 .child(self.speech_language_card(dim, &p, cx))
                 .child(self.voice_engine_cards(dim, true, &p, cx))
                 .child(self.signal_path_section(dim, &p, cx))
