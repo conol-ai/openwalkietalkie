@@ -321,7 +321,7 @@ fn main() {
                 "the engines report `audio::spawn` posts reaches the core's channel",
                 stt.name == "apple"
                     && tts.name == "apple"
-                    && !stt.locales.is_empty()
+                    // STT capability discovery is asynchronous and checked below.
                     && !tts.locales.is_empty(),
                 &mut failures,
             );
@@ -333,6 +333,28 @@ fn main() {
     // this machine; zh-CN is supported but server-only ("No Assistant asset
     // for language").
     let stt = AppleStt::new();
+    // Discovery and the press-time refusal must agree on this Mac. The
+    // cached read itself must work on a worker without a main-thread hop.
+    pump_until(|| !deckd::audio::apple::cached_locale_support().is_empty());
+    let support = deckd::audio::apple::cached_locale_support();
+    row(
+        "cached locale support agrees with the runtime recogniser",
+        !support.is_empty()
+            && support
+                .iter()
+                .all(|(locale, offline)| *offline == (stt.on_device(locale) == OnDevice::Yes)),
+        &mut failures,
+    );
+    let expected = support.clone();
+    let cached = std::thread::spawn(deckd::audio::apple::cached_locale_support)
+        .join()
+        .unwrap();
+    row(
+        "locale capability reads need no main-thread dispatch",
+        cached == expected,
+        &mut failures,
+    );
+
     let en = stt.on_device("en-US");
     let zh = stt.on_device("zh-CN");
     println!("      on_device(en-US) = {en:?}, on_device(zh-CN) = {zh:?}");

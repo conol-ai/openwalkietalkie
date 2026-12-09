@@ -101,6 +101,14 @@ pub fn chime_complaint(report: &TestReport, language: Language) -> Option<String
     (report.played != Some(true)).then(|| present::test_headline_localized(report, language))
 }
 
+pub fn removed_stt_notice(status: &SttStatus, language: Language) -> &'static str {
+    if status.engine == "whisper" {
+        language.text("Model removed. Whisper remains selected; Apple's recogniser handles presses until the model is ready.")
+    } else {
+        language.text("Model removed. Apple's recogniser remains selected.")
+    }
+}
+
 impl Shell {
     // ---- reading -----------------------------------------------------------------
 
@@ -133,6 +141,7 @@ impl Shell {
                         this.took_context_config(&value, window, cx);
                         this.voice.config_missing = false;
                         this.voice.asked = true;
+                        this.reconcile_voice_failure();
                     }
                     Err(e) => match refusal(&e) {
                         Refusal::Missing => this.voice.config_missing = true,
@@ -150,15 +159,33 @@ impl Shell {
         // with no audio engine (`--no-device`) answers `-32013`, which is a
         // state and not a failure: the popup offers Automatic and the locale
         // the settings name.
-        self.ask(UiAction::VoiceEngines, window, cx, |this, result, _, _| {
-            if let Ok(value) = result {
-                this.voice.engines = Some(Engines::parse(&value));
-            }
-        });
+        self.refresh_voice_engines(window, cx);
         self.refresh_stt(window, cx);
         self.refresh_tts_status(window, cx);
         self.voice.test_failed = false;
         self.refresh_voice_test(window, cx);
+    }
+
+    fn reconcile_voice_failure(&mut self) {
+        if self.state.last_voice_failure().is_some_and(|failure| {
+            super::voice::failure_resolved(
+                failure,
+                self.voice.stt_config.as_ref(),
+                self.voice.whisper.as_ref(),
+                self.voice.engines.as_ref(),
+            )
+        }) {
+            self.state.clear_voice_failure();
+        }
+    }
+
+    pub(crate) fn refresh_voice_engines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask(UiAction::VoiceEngines, window, cx, |this, result, _, _| {
+            if let Ok(value) = result {
+                this.voice.engines = Some(Engines::parse(&value));
+                this.reconcile_voice_failure();
+            }
+        });
     }
 
     /// `stt.status`, and again every second while the Whisper model
@@ -173,6 +200,7 @@ impl Shell {
                     let status = SttStatus::parse(&value);
                     let busy = status.downloading() || status.loading;
                     this.voice.whisper = Some(status);
+                    this.reconcile_voice_failure();
                     if busy {
                         this.schedule_stt_poll(window, cx);
                     }
@@ -379,6 +407,7 @@ impl Shell {
                         cx,
                     );
                     this.voice.whisper = Some(status);
+                    this.reconcile_voice_failure();
                     this.schedule_stt_poll(window, cx);
                     this.refresh_voice(true, window, cx);
                 }
@@ -406,7 +435,7 @@ impl Shell {
                 Ok(value) => {
                     this.voice.whisper = Some(SttStatus::parse(&value));
                     this.toast(
-                        this.tr("Model removed. Apple's recogniser from the next press."),
+                        removed_stt_notice(this.voice.whisper.as_ref().unwrap(), this.language()),
                         window,
                         cx,
                     );

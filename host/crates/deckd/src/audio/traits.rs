@@ -413,6 +413,10 @@ pub struct EngineInfo {
 
 /// The recogniser, behind a seam.
 pub trait SttEngine: Send + Sync {
+    /// Content-free diagnostic context; never calls platform frameworks.
+    fn diagnostics(&self) -> super::failure::Engines {
+        super::failure::Engines::default()
+    }
     fn info(&self) -> EngineInfo;
 
     /// §7.6's `-32009`, answerable **before** anything is opened.

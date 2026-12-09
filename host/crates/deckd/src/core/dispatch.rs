@@ -1192,9 +1192,16 @@ impl Core {
         // selected and on disk.
         let kokoro_present = crate::kokoro::present(&self.paths.kokoro, &config.voice.tts.model);
         let tts = crate::audio::tts_info(&config.voice.tts, kokoro_present, tts);
+        #[cfg(target_os = "macos")]
+        crate::audio::apple::refresh_locale_support();
         let stt = self.stt_info(stt);
+        #[cfg(target_os = "macos")]
+        let support = crate::audio::apple::cached_locale_support();
+        #[cfg(not(target_os = "macos"))]
+        let support = Vec::new();
+        let recognisers = vec![engine_json_with_support(&stt, support)];
         Reply::ok(serde_json::json!({
-            "stt": [engine_json(&stt)],
+            "stt": recognisers,
             "tts": [engine_json(&tts)],
             // Which of them `[voice]` selects, so a badge can say "apple"
             // without the GUI re-reading `config.get` to find out.
@@ -1213,6 +1220,15 @@ impl Core {
         let present = crate::stt::present(&self.paths.stt, &settings.model);
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         {
+            // Report the runtime fallback while a present model is loading or
+            // has failed to load; this changes discovery only, not recognition.
+            if self
+                .whisper
+                .as_ref()
+                .is_some_and(|whisper| whisper.idle_reason(&settings).is_some())
+            {
+                return apple.clone();
+            }
             crate::audio::whisper::engine_info(&settings, present, apple)
         }
         #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
@@ -1248,6 +1264,13 @@ impl Core {
                 (false, false, Some("no local recogniser in this build".to_string()))
             }
         };
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+        let idle_reason = self.whisper.as_ref().map_or_else(
+            || Some("no local recogniser in this build".to_string()),
+            |whisper| whisper.idle_reason(&settings),
+        );
+        #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+        let idle_reason = Some("no local recogniser in this build");
         let catalogue: Vec<serde_json::Value> = crate::stt::MODELS
             .iter()
             .map(|m| serde_json::json!({"name": m.name, "bytes": m.bytes, "about": m.about}))
@@ -1260,6 +1283,7 @@ impl Core {
             "total": crate::stt::model(&settings.model).map_or(0, |m| m.bytes),
             "present": present,
             "loaded": loaded,
+            "idle_reason": idle_reason,
             "loading": loading,
             "load_error": load_error,
             "download": self.stt_install.status().map(|p| p.json()),
@@ -1870,11 +1894,84 @@ fn key_of<'a>(config: &'a serde_json::Value, key: &str) -> Option<&'a serde_json
 
 /// One [`crate::audio::traits::EngineInfo`] in §4.9's shape.
 fn engine_json(info: &crate::audio::traits::EngineInfo) -> serde_json::Value {
-    serde_json::json!({
+    serde_json::json!({"id":info.name, "on_device":info.on_device, "locales":info.locales})
+}
+
+fn engine_json_with_support(
+    info: &crate::audio::traits::EngineInfo,
+    support: Vec<(String, bool)>,
+) -> serde_json::Value {
+    let mut value = serde_json::json!({
         "id": info.name,
         "on_device": info.on_device,
         "locales": info.locales,
-    })
+    });
+    if info.name == "apple" {
+        value["detecting"] = serde_json::json!(support.is_empty());
+        if !support.is_empty() {
+            value["locales"] =
+                serde_json::json!(support.iter().map(|(locale, _)| locale).collect::<Vec<_>>());
+            value["on_device"] = serde_json::json!(support.iter().any(|(_, offline)| *offline));
+        }
+        value["locale_support"] = serde_json::Value::Array(support.into_iter().map(|(locale, on_device)|
+            serde_json::json!({"locale": locale, "on_device": on_device})).collect());
+    }
+    value
+}
+
+#[test]
+fn server_only_locale_is_reported_as_not_on_device() {
+    let apple = crate::audio::traits::EngineInfo {
+        name: "apple".into(),
+        on_device: true,
+        locales: vec!["en-US".into(), "zh-CN".into()],
+    };
+    let result = engine_json_with_support(
+        &apple,
+        vec![("en-US".into(), true), ("zh-CN".into(), false)],
+    );
+    assert_eq!(
+        result["locale_support"][0],
+        serde_json::json!({"locale":"en-US", "on_device":true})
+    );
+    assert_eq!(
+        result["locale_support"][1],
+        serde_json::json!({"locale":"zh-CN", "on_device":false})
+    );
+    assert_eq!(
+        result["locales"].as_array().unwrap().len(),
+        result["locale_support"].as_array().unwrap().len()
+    );
+}
+
+#[test]
+fn voice_engine_reply_changes_after_a_background_capability_refresh() {
+    use std::sync::Arc;
+    let cache = Arc::new(crate::audio::locale_cache::LocaleCache::default());
+    let apple = crate::audio::traits::EngineInfo {
+        name: "apple".into(),
+        on_device: true,
+        locales: vec!["zh-CN".into()],
+    };
+    cache
+        .refresh(|| Some(vec![("zh-CN".into(), false)]))
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(
+        engine_json_with_support(&apple, cache.read())["locale_support"][0]["on_device"],
+        false
+    );
+    cache.invalidate();
+    cache
+        .refresh(|| Some(vec![("zh-CN".into(), true)]))
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(
+        engine_json_with_support(&apple, cache.read())["locale_support"][0]["on_device"],
+        true
+    );
 }
 
 /// `params.agent` as an id.
@@ -4788,4 +4885,19 @@ mod tests {
         assert!(c.config().providers.is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+
+#[test]
+fn initial_apple_capability_reply_is_detecting_not_a_refusal() {
+    let apple = crate::audio::traits::EngineInfo {
+        name: "apple".into(),
+        on_device: false,
+        locales: vec![],
+    };
+    let result = engine_json_with_support(&apple, vec![]);
+    assert_eq!(result["detecting"], true);
+    assert_eq!(
+        engine_json_with_support(&apple, vec![("zh-CN".into(), false)])["detecting"],
+        false
+    );
 }

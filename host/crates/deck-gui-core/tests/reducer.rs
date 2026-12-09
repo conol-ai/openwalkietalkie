@@ -1750,3 +1750,91 @@ fn the_whole_script_of_a_days_work_folds_to_the_daemons_own_snapshot() {
     assert_eq!(state.gaps(), 0);
     assert_eq!(state.folded(), count);
 }
+
+#[test]
+fn voice_failures_keep_only_metadata_and_coalesce_toasts_for_thirty_seconds() {
+    let mut state = live(10);
+    assert!(state.last_voice_failure().is_none());
+    let failure = |rev, ms, code: &str| {
+        let mut e = event(
+            rev,
+            EventKind::VoiceState,
+            json!({
+                "state":"aborted", "error":code, "message":"private transcript must not be kept",
+                "selected_engine":"whisper", "locale":"zh-CN", "language":"zh"
+            }),
+        );
+        if let AppEvent::Api(ApiEvent::Event(ref mut e)) = e {
+            e.ts = Ts(TS.0 + ms);
+        }
+        e
+    };
+    let first = state.handle_event(failure(11, 0, "no_on_device"));
+    assert!(
+        matches!(&first[..], [HostEffect::Toast(line)] if line.contains("cannot recognise") && line.contains("Whisper"))
+    );
+    assert!(state
+        .handle_event(failure(12, 29_999, "no_on_device"))
+        .is_empty());
+    let kept = state.last_voice_failure().unwrap();
+    assert_eq!(kept.at, Ts(TS.0 + 29_999));
+    assert_eq!(
+        (&*kept.code, &*kept.engine, &*kept.locale),
+        ("no_on_device", "whisper", "zh-CN")
+    );
+    assert_eq!(kept.language, "zh");
+    assert!(!format!("{kept:?}").contains("private transcript"));
+    assert_eq!(
+        state
+            .handle_event(failure(13, 30_000, "no_on_device"))
+            .len(),
+        1
+    );
+    assert_eq!(
+        state.handle_event(failure(14, 30_001, "no_device")).len(),
+        1
+    );
+    // A different concrete cause is never swallowed by an earlier engine error.
+    let e = event(
+        15,
+        EventKind::VoiceState,
+        json!({"state":"aborted", "error":"engine", "message":"Apple speech error kAFAssistantErrorDomain 1110: private"}),
+    );
+    let effects = state.handle_event(e);
+    assert!(
+        matches!(&effects[..], [HostEffect::Toast(line)] if line.contains("1110") && !line.contains("private"))
+    );
+}
+
+#[test]
+fn resolved_voice_failure_can_be_cleared_without_resetting_toast_coalescing() {
+    let mut state = HostState::detached();
+    // Reuse the event helper; clearing history must not create another toast.
+    let failure = event(
+        1,
+        EventKind::VoiceState,
+        json!({"state":"aborted", "error":"no_device"}),
+    );
+    state.handle_event(failure);
+    assert!(state.last_voice_failure().is_some());
+    state.handle_event(event(
+        2,
+        EventKind::VoiceState,
+        json!({"state":"ended", "empty":false}),
+    ));
+    assert!(state.last_voice_failure().is_none());
+    state.handle_event(event(
+        3,
+        EventKind::VoiceState,
+        json!({"state":"aborted", "error":"no_device"}),
+    ));
+    assert!(state.last_voice_failure().is_some());
+    state.clear_voice_failure();
+    assert!(state.last_voice_failure().is_none());
+    let effects = state.handle_event(event(
+        4,
+        EventKind::VoiceState,
+        json!({"state":"aborted", "error":"no_device"}),
+    ));
+    assert!(!effects.iter().any(|e| matches!(e, HostEffect::Toast(_))));
+}

@@ -8,14 +8,21 @@ mod app;
 mod auxiliary;
 mod common;
 mod platform;
+pub mod stt;
 
 use std::sync::OnceLock;
 
 /// English source template, Simplified Chinese, Traditional Chinese, Japanese.
 pub type Entry = (&'static str, &'static str, &'static str, &'static str);
 
-fn tables() -> [&'static [Entry]; 4] {
-    [common::STRINGS, app::STRINGS, auxiliary::STRINGS, platform::STRINGS]
+fn tables() -> [&'static [Entry]; 5] {
+    [
+        common::STRINGS,
+        app::STRINGS,
+        auxiliary::STRINGS,
+        platform::STRINGS,
+        stt::STRINGS,
+    ]
 }
 
 /// The app's own tables, installed once by [`extend`].
@@ -170,7 +177,12 @@ mod tests {
             for &(english, hans, hant, japanese) in table {
                 for (language, text) in [(Language::English, english), (Language::SimplifiedChinese, hans), (Language::TraditionalChinese, hant), (Language::Japanese, japanese)] {
                     assert!(!text.is_empty(), "missing translation for {english}");
-                    assert_eq!(language.text(english), text, "conflicting translation for {english}");
+                    // `text()` returns a row's words through `on_this_computer()`, which turns
+                    // the whole word Mac into PC on Windows in every column, English included.
+                    // Compare against the same mapping rather than the raw row, or a row that
+                    // says Mac can never equal what the lookup gives back there.
+                    let expected = if cfg!(windows) { pc_for_mac(text) } else { text.to_string() };
+                    assert_eq!(language.text(english), expected, "conflicting translation for {english}");
                     assert_eq!(placeholders(english), placeholders(text), "lost template values in {english}");
                 }
             }
@@ -193,6 +205,20 @@ mod tests {
         assert!(has_entry("Not linked"));
         assert!(!has_entry("A sentence no table has"));
         assert!(!has_entry(""));
+    }
+    #[test]
+    fn a_row_that_names_the_mac_is_renamed_on_windows_not_broken() {
+        assert_eq!(
+            pc_for_mac("Apple 识别器无法在这台 Mac 上离线识别此语言。"),
+            "Apple 识别器无法在这台 PC 上离线识别此语言。"
+        );
+        // A row whose words contain Mac must still round-trip: the lookup returns
+        // the renamed words, which is exactly what `text()` does on Windows.
+        for row in tables().iter().flat_map(|table| *table) {
+            let renamed = Language::English.text(row.0);
+            let expected = if cfg!(windows) { pc_for_mac(row.0) } else { row.0.to_string() };
+            assert_eq!(renamed, expected);
+        }
     }
     #[test]
     fn interpolation_preserves_host_text_and_unknown_keys() {

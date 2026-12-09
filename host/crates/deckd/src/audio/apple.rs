@@ -310,50 +310,86 @@ fn recognizer_for(locale: &str) -> Option<Retained<SFSpeechRecognizer>> {
     }
 }
 
-impl SttEngine for AppleStt {
-    fn info(&self) -> EngineInfo {
+// A single main-thread probe is shared by runtime recognition and discovery.
+fn on_device_on_main(locale: &str) -> OnDevice {
+    match recognizer_for(locale) {
+        Some(recognizer) => unsafe {
+            if !recognizer.isAvailable() {
+                OnDevice::Unsupported
+            } else if recognizer.supportsOnDeviceRecognition() {
+                OnDevice::Yes
+            } else {
+                OnDevice::ServerOnly
+            }
+        },
+        None => OnDevice::Unsupported,
+    }
+}
+
+fn locale_cache() -> &'static Arc<super::locale_cache::LocaleCache> {
+    static CACHE: std::sync::OnceLock<Arc<super::locale_cache::LocaleCache>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| Arc::new(super::locale_cache::LocaleCache::default()))
+}
+
+pub fn cached_locale_support() -> Vec<(String, bool)> {
+    locale_cache().read()
+}
+
+pub fn refresh_locale_support() {
+    // Coordinate discovery on a worker, yielding main between individual framework
+    // calls. ObjC recognisers must be created/read on main; no thread waits there.
+    let _ = locale_cache().refresh(|| {
         let locales = on_main(|| {
-            // SAFETY: a read of the framework's own locale set, on main.
-            let set = unsafe { SFSpeechRecognizer::supportedLocales() };
-            let mut out: Vec<String> = set
+            unsafe { SFSpeechRecognizer::supportedLocales() }
                 .iter()
-                // SAFETY: each element is an `NSLocale`.
                 .map(|l| l.localeIdentifier().to_string())
-                .collect();
-            out.sort_unstable();
-            out
-        })
-        .unwrap_or_default();
-        EngineInfo {
-            name: "apple".into(),
-            on_device: true,
-            locales,
+                .collect::<Vec<_>>()
+        })?;
+        let mut support = Vec::new();
+        for locale in locales {
+            let query = locale.clone();
+            let offline = on_main(move || on_device_on_main(&query) == OnDevice::Yes)?;
+            support.push((locale, offline));
+        }
+        support.sort_unstable();
+        Some(support)
+    });
+}
+
+pub fn invalidate_locale_support() {
+    locale_cache().invalidate();
+    refresh_locale_support();
+}
+
+impl SttEngine for AppleStt {
+    fn diagnostics(&self) -> super::failure::Engines {
+        super::failure::Engines {
+            selected: "apple",
+            actual: "apple",
+            whisper_idle: "not_selected",
         }
     }
 
-    /// §7.6's `-32009`, answered before anything opens. en-US is on-device
-    /// on this machine; zh-CN and en-GB are not ("No Assistant asset for
-    /// language").
+    fn info(&self) -> EngineInfo {
+        refresh_locale_support();
+        let support = cached_locale_support();
+        EngineInfo {
+            name: "apple".into(),
+            on_device: support.iter().any(|(_, offline)| *offline),
+            locales: support.into_iter().map(|(locale, _)| locale).collect(),
+        }
+    }
+
+    /// §7.6's capability check, shared by discovery and `start`.
+    /// Availability and installed on-device resources depend on this Mac.
     fn on_device(&self, locale: &str) -> OnDevice {
         let locale = locale.to_string();
-        on_main(move || match recognizer_for(&locale) {
-            // SAFETY: on main, on a recogniser created there.
-            Some(recognizer) => unsafe {
-                if !recognizer.isAvailable() {
-                    OnDevice::Unsupported
-                } else if recognizer.supportsOnDeviceRecognition() {
-                    OnDevice::Yes
-                } else {
-                    OnDevice::ServerOnly
-                }
-            },
-            None => OnDevice::Unsupported,
-        })
-        .unwrap_or(OnDevice::Unsupported)
+        on_main(move || on_device_on_main(&locale)).unwrap_or(OnDevice::Unsupported)
     }
 
     fn start(&self, req: &SttStart) -> Result<Box<dyn SttSession>, AudioError> {
-        // The refusal happens here, before a microphone is opened (§7.6).
+        // The audio engine has already opened the microphone; reject here before starting recognition (§7.6).
         if !req.allow_server && self.on_device(&req.locale) != OnDevice::Yes {
             return Err(AudioError::NoOnDevice(req.locale.clone()));
         }
@@ -426,7 +462,12 @@ impl SttEngine for AppleStt {
                             // not at the end, and §7.4's dead-mic path is
                             // waiting for it.
                             let code = error.code().to_string();
-                            let message = error.localizedDescription().to_string();
+                            let message = format!(
+                                "Apple speech error {} {}: {}",
+                                error.domain(),
+                                error.code(),
+                                error.localizedDescription()
+                            );
                             let _ = final_tx.try_send(Err(AudioError::Engine(message.clone())));
                             let _ = events_tx.send(SttEvent::Error { code, message });
                         }

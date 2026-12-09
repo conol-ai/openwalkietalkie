@@ -245,7 +245,7 @@ impl WhisperStt {
     }
 
     /// Why Apple's recogniser takes the next press, if it does.
-    fn idle_reason(&self, settings: &Settings) -> Option<String> {
+    pub(crate) fn idle_reason(&self, settings: &Settings) -> Option<String> {
         if !settings.enabled {
             return Some("[voice.stt] engine is not \"whisper\"".into());
         }
@@ -266,6 +266,30 @@ impl WhisperStt {
 }
 
 impl SttEngine for WhisperStt {
+    fn diagnostics(&self) -> super::failure::Engines {
+        let settings = self.settings.load();
+        let idle = if !settings.enabled {
+            "not_selected"
+        } else if !self.present() {
+            "model_absent"
+        } else if self.error.lock().unwrap().is_some() {
+            "load_failed"
+        } else if self.context().is_none() {
+            "loading"
+        } else {
+            "none"
+        };
+        super::failure::Engines {
+            selected: if settings.enabled { "whisper" } else { "apple" },
+            actual: if idle == "none" {
+                "whisper"
+            } else {
+                self.fallback.diagnostics().actual
+            },
+            whisper_idle: idle,
+        }
+    }
+
     fn info(&self) -> EngineInfo {
         if self.active() {
             EngineInfo {

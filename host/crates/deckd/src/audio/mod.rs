@@ -51,6 +51,8 @@ mod apple_transcript;
 pub mod coreaudio;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod engine;
+pub mod failure;
+pub mod locale_cache;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod lanes;
 #[cfg(target_os = "macos")]
