@@ -157,6 +157,11 @@ fn contains_all_phrases(text: &str) -> bool {
 
 #[cfg(target_os = "macos")]
 fn main() {
+    // This custom harness has no libtest entries. Listing must not run the
+    // framework checks or render speech while host-test counts the suites.
+    if std::env::args().any(|arg| arg == "--list") {
+        return;
+    }
     let mut failures = 0usize;
 
     // The premise. If this is false every row below is meaningless, so it is
