@@ -1798,7 +1798,7 @@ fn voice_failures_keep_only_metadata_and_coalesce_toasts_for_thirty_seconds() {
     let e = event(
         15,
         EventKind::VoiceState,
-        json!({"state":"aborted", "error":"engine", "message":"Apple speech error 1110: private"}),
+        json!({"state":"aborted", "error":"engine", "message":"Apple speech error kAFAssistantErrorDomain 1110: private"}),
     );
     let effects = state.handle_event(e);
     assert!(

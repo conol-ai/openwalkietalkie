@@ -1163,9 +1163,8 @@ fn every_word_the_page_says_has_a_row() {
     // lines one of two by platform, `voice::here`, which the scanner does
     // not read: `the_windows_words_have_rows` holds their Windows forms;
     // 116 with the Microphone row's turned-off line and its note.)
-    // The removal notice is now an English diagnostic chosen from the actual
-    // engine status, alongside the new failure guidance, rather than a lookup.
-    assert_eq!(i18n::literals(source).len(), 115);
+    // 125 includes the recognition guidance, network label, actions and removal notices.
+    assert_eq!(i18n::literals(source).len(), 125);
 }
 
 /// A fresh test service's own replies (`deck-gui-core`'s recorded fixtures,
@@ -1281,15 +1280,22 @@ fn server_only_language_warns_before_a_press() {
         "locale_support":[{"locale":"zh-CN", "on_device":false}]}]
     }));
     let mut config = stt("apple", "zh", "zh-CN", false);
-    assert!(voice::language_warning(Some(&config), Some(&engines))
-        .unwrap()
-        .contains("cannot recognise"));
-    assert!(voice::apple_needs_network(Some(&engines), "zh_CN"));
+    assert!(
+        voice::language_warning(Some(&config), None, Some(&engines), EN)
+            .unwrap()
+            .contains("cannot recognise")
+    );
+    assert!(voice::apple_needs_network(
+        Some(&engines),
+        "zh_CN",
+        &config,
+        None
+    ));
     config.allow_server = true;
-    assert!(voice::language_warning(Some(&config), Some(&engines)).is_none());
+    assert!(voice::language_warning(Some(&config), None, Some(&engines), EN).is_none());
     config.allow_server = false;
     config.locale = "en-US".into();
-    assert!(voice::language_warning(Some(&config), Some(&engines)).is_none());
+    assert!(voice::language_warning(Some(&config), None, Some(&engines), EN).is_none());
 }
 
 #[test]
@@ -1300,39 +1306,121 @@ fn selected_whisper_shows_runtime_readiness_and_blocked_fallback() {
     );
     for (reason, category) in [
         ("the model is not downloaded", "not downloaded"),
-        ("the model did not load: invalid model", "loading failed"),
+        ("the model did not load: invalid model", "could not load"),
         ("the model is still loading", "loading"),
-        ("unavailable", "other"),
+        ("unavailable", "not ready"),
     ] {
         let status = SttStatus::parse(&json!({"idle_reason":reason}));
-        let line = voice::whisper_not_ready(Some(&config), Some(&status)).unwrap();
-        assert!(line.contains("Whisper is selected but not ready"));
+        let line = voice::whisper_not_ready(Some(&config), Some(&status), EN).unwrap();
+        assert!(line.contains("Whisper is selected"));
         assert!(line.contains(category));
-        assert!(line.contains(reason));
+        assert!(!line.contains("invalid model"));
         assert!(
-            voice::fallback_failure_warning(Some(&config), Some(&status), Some(&engines))
+            voice::fallback_failure_warning(Some(&config), Some(&status), Some(&engines), EN)
                 .unwrap()
-                .contains("Presses will fail")
+                .contains("Agent-directed presses will fail")
         );
     }
     let ready = whisper_here();
-    assert!(voice::whisper_not_ready(Some(&config), Some(&ready)).is_none());
-    assert!(voice::fallback_failure_warning(Some(&config), Some(&ready), Some(&engines)).is_none());
+    assert!(voice::whisper_not_ready(Some(&config), Some(&ready), EN).is_none());
+    assert!(
+        voice::fallback_failure_warning(Some(&config), Some(&ready), Some(&engines), EN).is_none()
+    );
 }
 
 #[test]
 fn removing_a_model_describes_the_engine_that_remains_selected() {
     use openwalkietalkie_app::voice_actions::removed_stt_notice;
     let whisper = SttStatus::parse(&json!({"engine":"whisper", "present":false}));
-    assert!(removed_stt_notice(&whisper).contains("Whisper remains selected"));
-    assert!(removed_stt_notice(&whisper).contains("until the model is ready"));
+    assert!(removed_stt_notice(&whisper, EN).contains("Whisper remains selected"));
+    assert!(removed_stt_notice(&whisper, EN).contains("until the model is ready"));
     let apple = SttStatus::parse(&json!({"engine":"apple", "present":false}));
-    assert!(removed_stt_notice(&apple).contains("Apple's recogniser remains selected"));
+    assert!(removed_stt_notice(&apple, EN).contains("Apple's recogniser remains selected"));
 }
 
 #[test]
 fn the_download_screenshot_fixture_exposes_the_blocked_apple_fallback() {
     let scene = staged(Scene::VoiceDownloading).unwrap();
-    assert!(voice::language_warning(Some(&scene.stt_config), Some(&scene.engines)).is_some());
-    assert!(voice::fallback_failure_warning(Some(&scene.stt_config), Some(&scene.whisper), Some(&scene.engines)).is_some());
+    assert!(voice::language_warning(
+        Some(&scene.stt_config),
+        Some(&scene.whisper),
+        Some(&scene.engines),
+        EN
+    )
+    .is_none());
+    assert!(voice::fallback_failure_warning(
+        Some(&scene.stt_config),
+        Some(&scene.whisper),
+        Some(&scene.engines),
+        EN
+    )
+    .is_some());
+}
+
+#[test]
+fn ready_whisper_never_shows_apple_network_controls_for_chinese() {
+    let config = stt("whisper", "zh", "zh-CN", false);
+    let status = whisper_here();
+    let engines = Engines::parse(
+        &json!({"stt":[{"id":"whisper"},{"id":"apple","locale_support":[{"locale":"zh-CN","on_device":false}]}]}),
+    );
+    assert_eq!(
+        recognises(&config, Some(&status)),
+        Some(Recogniser::Whisper)
+    );
+    assert!(voice::language_warning(Some(&config), Some(&status), Some(&engines), EN).is_none());
+    assert!(!voice::offer_whisper(
+        Some(&config),
+        Some(&status),
+        Some(&engines)
+    ));
+    assert!(!voice::apple_needs_network(
+        Some(&engines),
+        "zh-CN",
+        &config,
+        Some(&status)
+    ));
+    assert_eq!(
+        voice::speech_locale_label(
+            "Chinese",
+            "zh-CN",
+            Some(&engines),
+            &config,
+            Some(&status),
+            EN
+        ),
+        "Chinese"
+    );
+}
+
+#[test]
+fn an_active_download_has_one_explanation_and_no_download_request() {
+    let scene = staged(Scene::VoiceDownloading).unwrap();
+    let notice = voice::recognition_notice(
+        Some(&scene.stt_config),
+        Some(&scene.whisper),
+        Some(&scene.engines),
+        EN,
+    )
+    .unwrap();
+    assert!(notice.contains("downloading (42%)"));
+    assert!(!notice.contains("not downloaded"));
+    assert!(!notice.contains("Download or retry"));
+    assert!(notice.contains("Wait for Whisper"));
+    assert!(!voice::offer_whisper(
+        Some(&scene.stt_config),
+        Some(&scene.whisper),
+        Some(&scene.engines)
+    ));
+    for language in [ZH, Language::TraditionalChinese, Language::Japanese] {
+        let translated = voice::recognition_notice(
+            Some(&scene.stt_config),
+            Some(&scene.whisper),
+            Some(&scene.engines),
+            language,
+        )
+        .unwrap();
+        assert_ne!(translated, notice);
+        assert!(!translated.contains("Whisper is downloading"));
+    }
 }

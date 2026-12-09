@@ -253,6 +253,8 @@ pub enum Scene {
     IntegrationsPlan,
     IntegrationsBots,
     VoiceDownloading,
+    VoiceReadyChinese,
+    VoiceFailed,
     VoiceKey,
     ServiceStop,
     ServiceFirmware,
@@ -301,9 +303,12 @@ impl Scene {
             | Scene::IntegrationsPlan
             | Scene::IntegrationsBots
             | Scene::LiveIntegrations => Screen::Integrations,
-            Scene::Voice | Scene::VoiceDownloading | Scene::VoiceKey | Scene::LiveVoice => {
-                Screen::Voice
-            }
+            Scene::Voice
+            | Scene::VoiceReadyChinese
+            | Scene::VoiceFailed
+            | Scene::VoiceDownloading
+            | Scene::VoiceKey
+            | Scene::LiveVoice => Screen::Voice,
             Scene::Service | Scene::ServiceStop | Scene::ServiceFirmware | Scene::LiveService => {
                 Screen::Service
             }
@@ -420,7 +425,7 @@ pub struct Fixture {
 }
 
 /// Every scene, with the name its file gets.
-pub const SCENES: [(Scene, &str); 41] = [
+pub const SCENES: [(Scene, &str); 43] = [
     (Scene::Main, "main"),
     (Scene::DeckQuiet, "deck-quiet"),
     (Scene::DeckZh, "deck-zh"),
@@ -447,7 +452,9 @@ pub const SCENES: [(Scene, &str); 41] = [
     (Scene::IntegrationsRepair, "integrations-repair"),
     (Scene::IntegrationsPlan, "integrations-plan"),
     (Scene::IntegrationsBots, "integrations-bots"),
+    (Scene::VoiceReadyChinese, "voice-ready-zh"),
     (Scene::VoiceDownloading, "voice-downloading"),
+    (Scene::VoiceFailed, "voice-failed"),
     (Scene::VoiceKey, "voice-key"),
     (Scene::ServiceStop, "service-stop"),
     (Scene::ServiceFirmware, "service-firmware"),
@@ -1024,7 +1031,9 @@ mod tests {
                 "integrations-repair",
                 "integrations-plan",
                 "integrations-bots",
+                "voice-ready-zh",
                 "voice-downloading",
+                "voice-failed",
                 "voice-key",
                 "service-stop",
                 "service-firmware",
@@ -1115,7 +1124,7 @@ mod tests {
     #[test]
     fn a_walk_takes_every_scene_it_draws_or_the_ones_named_and_says_why_it_left_one_out() {
         let (boards, refused) = Walk::Boards.scenes(None);
-        assert_eq!(boards.len(), 34);
+        assert_eq!(boards.len(), 36);
         assert!(refused.is_empty());
         assert!(boards.iter().all(|(scene, _)| scene.fixture().is_some()));
         let (live, refused) = Walk::Live.scenes(None);

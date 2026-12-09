@@ -457,7 +457,8 @@ impl SttEngine for AppleStt {
                             // waiting for it.
                             let code = error.code().to_string();
                             let message = format!(
-                                "Apple speech error {}: {}",
+                                "Apple speech error {} {}: {}",
+                                error.domain(),
                                 error.code(),
                                 error.localizedDescription()
                             );

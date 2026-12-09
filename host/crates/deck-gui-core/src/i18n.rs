@@ -8,14 +8,21 @@ mod app;
 mod auxiliary;
 mod common;
 mod platform;
+pub mod stt;
 
 use std::sync::OnceLock;
 
 /// English source template, Simplified Chinese, Traditional Chinese, Japanese.
 pub type Entry = (&'static str, &'static str, &'static str, &'static str);
 
-fn tables() -> [&'static [Entry]; 4] {
-    [common::STRINGS, app::STRINGS, auxiliary::STRINGS, platform::STRINGS]
+fn tables() -> [&'static [Entry]; 5] {
+    [
+        common::STRINGS,
+        app::STRINGS,
+        auxiliary::STRINGS,
+        platform::STRINGS,
+        stt::STRINGS,
+    ]
 }
 
 /// The app's own tables, installed once by [`extend`].

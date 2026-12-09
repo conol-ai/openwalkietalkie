@@ -45,7 +45,7 @@ pub const STRINGS: &[Entry] = &[
     ("Voice removed. Apple's synthesiser from the next announcement.", "语音已移除，下一条播报将使用 Apple 语音合成器。", "語音已移除，下一則播報將使用 Apple 語音合成器。", "音声を削除しました。次の読み上げから Apple の音声合成を使います。"),
     ("Whisper recognises from the next press.", "下次按下说话键时将使用 Whisper 识别。", "下次按下說話鍵時將使用 Whisper 辨識。", "次に話すときから Whisper で認識します。"),
     ("Apple's recogniser from the next press.", "下次按下说话键时将使用 Apple 识别器。", "下次按下說話鍵時將使用 Apple 辨識器。", "次に話すときから Apple の認識を使います。"),
-    ("Model removed. Apple's recogniser from the next press.", "模型已移除，下次说话将使用 Apple 识别器。", "模型已移除，下次說話將使用 Apple 辨識器。", "モデルを削除しました。次に話すときから Apple の認識を使います。"),
+    ("Model removed. Whisper remains selected; Apple's recogniser handles presses until the model is ready.", "模型已移除。Whisper 仍是所选引擎；模型就绪前，按键由 Apple 识别器处理。", "模型已移除。Whisper 仍是所選引擎；模型就緒前，按鍵由 Apple 辨識器處理。", "モデルを削除しました。Whisper が引き続き選択されています。モデルの準備ができるまで Apple が認識します。"),
     ("Could not write {0}: {1}", "无法写入 {0}：{1}", "無法寫入 {0}：{1}", "{0} を書き込めません: {1}"),
     ("Provider set to {0}.", "服务提供商已设为 {0}。", "服務供應商已設為 {0}。", "プロバイダーを {0} に設定しました。"),
     ("Key saved. Announcements are spoken by {0} from the next one.", "密钥已保存，下一条播报开始由 {0} 合成语音。", "金鑰已儲存，下一則播報開始由 {0} 合成語音。", "キーを保存しました。次の読み上げから {0} を使います。"),

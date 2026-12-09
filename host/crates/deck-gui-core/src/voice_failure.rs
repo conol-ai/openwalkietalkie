@@ -1,4 +1,5 @@
 //! Content-free failure history. Raw engine messages are classified and discarded.
+use crate::i18n::Language;
 use deck_model::Ts;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,26 +33,26 @@ impl FailureReason {
         if message.contains("timed out") || message.contains("timeout") {
             return Self::Timeout;
         }
-        // Apple's numeric codes may arrive directly mid-session, or inside an
-        // `engine` final. Only recognise our numeric prefix, never retain prose.
-        let apple = if code == "engine" {
-            message
-                .strip_prefix("apple speech error ")
-                .and_then(|s| s.split(':').next())
-                .unwrap_or("")
-        } else {
-            code
-        };
+        // Numeric codes are meaningful only together with Apple's error domain.
+        let apple = message
+            .strip_prefix("apple speech error ")
+            .and_then(|s| s.split(':').next())
+            .and_then(|s| s.split_once(' '));
         match apple {
-            "1110" => return Self::NoSpeech,
-            "102" => return Self::AssetsMissing,
-            "201" => return Self::SpeechDisabled,
-            "1700" => return Self::SpeechUnauthorized,
-            "1100" => return Self::Busy,
-            "1101" | "1107" => return Self::SpeechConnection,
-            "301" => return Self::Cancelled,
-            "300" | "203" => return Self::Engine,
+            Some(("kafassistanterrordomain", "1110")) => return Self::NoSpeech,
+            Some(("klsrerrordomain", "102")) => return Self::AssetsMissing,
+            Some(("klsrerrordomain", "201")) => return Self::SpeechDisabled,
+            Some(("kafassistanterrordomain", "1700")) => return Self::SpeechUnauthorized,
+            Some(("kafassistanterrordomain", "1100")) => return Self::Busy,
+            Some(("kafassistanterrordomain", "1101" | "1107")) => return Self::SpeechConnection,
+            Some(("klsrerrordomain", "301")) => return Self::Cancelled,
+            Some(("klsrerrordomain", "300")) | Some(("kafassistanterrordomain", "203")) => {
+                return Self::Engine
+            }
             _ => {}
+        }
+        if code.parse::<i64>().is_ok() {
+            return Self::Engine;
         }
         match code {
             "no_on_device" => Self::OfflineLanguage,
@@ -82,7 +83,7 @@ impl FailureReason {
             ),
             Self::NoEngine => (
                 "No speech recognition engine is available.",
-                "Download the Whisper model in Recognition, then try again.",
+                "Install a build that includes speech recognition, then try again.",
             ),
             Self::Busy => (
                 "Speech recognition is still in progress.",
@@ -147,9 +148,12 @@ pub struct VoiceFailure {
 }
 
 impl VoiceFailure {
-    pub fn notice(&self) -> String {
+    pub fn notice(&self, language: Language) -> String {
         let (reason, remedy) = self.reason.guidance();
-        format!("Last press failed: {reason} {remedy}")
+        language.format(
+            "Last press failed: {0} {1}",
+            &[language.text(reason), language.text(remedy)],
+        )
     }
 }
 
@@ -186,7 +190,10 @@ mod tests {
             assert!(!why.is_empty() && !fix.is_empty(), "{code}");
         }
         assert_eq!(
-            FailureReason::classify("engine", Some("Apple speech error 1110: private text")),
+            FailureReason::classify(
+                "engine",
+                Some("Apple speech error kAFAssistantErrorDomain 1110: private text")
+            ),
             FailureReason::NoSpeech
         );
         assert_eq!(
@@ -202,4 +209,62 @@ mod tests {
             FailureReason::Unknown
         );
     }
+}
+
+#[test]
+fn apple_errors_require_a_matching_domain() {
+    assert_eq!(
+        FailureReason::classify("1110", Some("Apple speech error OtherDomain 1110: error")),
+        FailureReason::Engine
+    );
+    assert_eq!(FailureReason::classify("1110", None), FailureReason::Engine);
+    assert_eq!(
+        FailureReason::classify(
+            "engine",
+            Some("Apple speech error kLSRErrorDomain 102: error")
+        ),
+        FailureReason::AssetsMissing
+    );
+    assert_eq!(
+        FailureReason::classify(
+            "engine",
+            Some("Apple speech error kAFAssistantErrorDomain 102: error")
+        ),
+        FailureReason::Engine
+    );
+}
+
+#[test]
+fn every_failure_guidance_has_all_supported_translations() {
+    for reason in [
+        FailureReason::OfflineLanguage,
+        FailureReason::NoMicrophone,
+        FailureReason::MicrophoneRefused,
+        FailureReason::NoEngine,
+        FailureReason::Busy,
+        FailureReason::NoAudio,
+        FailureReason::Timeout,
+        FailureReason::BothFailed,
+        FailureReason::NoSpeech,
+        FailureReason::AssetsMissing,
+        FailureReason::SpeechDisabled,
+        FailureReason::SpeechUnauthorized,
+        FailureReason::SpeechConnection,
+        FailureReason::Cancelled,
+        FailureReason::Engine,
+        FailureReason::Unknown,
+    ] {
+        let (why, remedy) = reason.guidance();
+        for key in [why, remedy] {
+            assert!(crate::i18n::has_entry(key), "{key}");
+            for language in [
+                Language::SimplifiedChinese,
+                Language::TraditionalChinese,
+                Language::Japanese,
+            ] {
+                assert_ne!(language.text(key), key, "{key}");
+            }
+        }
+    }
+    assert!(!FailureReason::NoEngine.guidance().1.contains("Download"));
 }

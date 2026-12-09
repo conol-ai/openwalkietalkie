@@ -101,11 +101,11 @@ pub fn chime_complaint(report: &TestReport, language: Language) -> Option<String
     (report.played != Some(true)).then(|| present::test_headline_localized(report, language))
 }
 
-pub fn removed_stt_notice(status: &SttStatus) -> &'static str {
+pub fn removed_stt_notice(status: &SttStatus, language: Language) -> &'static str {
     if status.engine == "whisper" {
-        "Model removed. Whisper remains selected; Apple's recogniser handles presses until the model is ready."
+        language.text("Model removed. Whisper remains selected; Apple's recogniser handles presses until the model is ready.")
     } else {
-        "Model removed. Apple's recogniser remains selected."
+        language.text("Model removed. Apple's recogniser remains selected.")
     }
 }
 
@@ -158,15 +158,19 @@ impl Shell {
         // with no audio engine (`--no-device`) answers `-32013`, which is a
         // state and not a failure: the popup offers Automatic and the locale
         // the settings name.
+        self.refresh_voice_engines(window, cx);
+        self.refresh_stt(window, cx);
+        self.refresh_tts_status(window, cx);
+        self.voice.test_failed = false;
+        self.refresh_voice_test(window, cx);
+    }
+
+    pub(crate) fn refresh_voice_engines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ask(UiAction::VoiceEngines, window, cx, |this, result, _, _| {
             if let Ok(value) = result {
                 this.voice.engines = Some(Engines::parse(&value));
             }
         });
-        self.refresh_stt(window, cx);
-        self.refresh_tts_status(window, cx);
-        self.voice.test_failed = false;
-        self.refresh_voice_test(window, cx);
     }
 
     /// `stt.status`, and again every second while the Whisper model
@@ -414,7 +418,7 @@ impl Shell {
                 Ok(value) => {
                     this.voice.whisper = Some(SttStatus::parse(&value));
                     this.toast(
-                        removed_stt_notice(this.voice.whisper.as_ref().unwrap()),
+                        removed_stt_notice(this.voice.whisper.as_ref().unwrap(), this.language()),
                         window,
                         cx,
                     );

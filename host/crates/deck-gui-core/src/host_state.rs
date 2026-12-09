@@ -838,7 +838,7 @@ impl HostState {
                                         && *why == reason
                                         && event.ts.millis().saturating_sub(at.millis()) < 30_000
                                 });
-                        let notice = failure.notice();
+                        let notice = failure.notice(self.ui_language());
                         self.last_voice_failure = Some(failure);
                         if !repeat {
                             self.voice_failure_toast = Some((code.to_string(), reason, event.ts));

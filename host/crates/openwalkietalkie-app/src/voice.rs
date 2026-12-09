@@ -285,36 +285,88 @@ pub fn recognises(config: &SttConfig, status: Option<&SttStatus>) -> Option<Reco
     }
 }
 
-/// The runtime's prose is classified for display, without inventing new wire codes.
-pub fn whisper_not_ready(config: Option<&SttConfig>, status: Option<&SttStatus>) -> Option<String> {
+/// User-facing model state; never display the runtime's CLI-oriented prose.
+pub fn whisper_not_ready(
+    config: Option<&SttConfig>,
+    status: Option<&SttStatus>,
+    language: Language,
+) -> Option<String> {
     if !config?.whisper_selected() {
         return None;
     }
     let Some(status) = status else {
-        return Some("Whisper is selected but not ready: waiting for model status. Apple's recogniser handles presses until Whisper is ready.".into());
+        return Some(
+            language
+                .text("Whisper is selected. Waiting for model status.")
+                .into(),
+        );
     };
-    let reason = status.idle_reason.as_deref();
-    let category = match reason {
-        Some(r) if r.contains("not downloaded") => "not downloaded",
-        Some(r) if r.contains("did not load") => "loading failed",
-        Some(r) if r.contains("still loading") => "loading",
-        Some(_) => "other",
-        None if !status.present => "not downloaded",
-        None if status.load_error.is_some() => "loading failed",
-        None if status.loading || !status.loaded => "loading",
-        None => return None,
+    if status.downloading() {
+        return Some(match status.fraction() {
+            Some(fraction) => language.format(
+                "Whisper is downloading ({0}%).",
+                &[&format!("{:.0}", fraction * 100.)],
+            ),
+            None => language.text("Whisper is downloading.").into(),
+        });
+    }
+    let reason = status.idle_reason.as_deref().unwrap_or("");
+    let key = if reason.contains("did not load") || status.load_error.is_some() {
+        "Whisper is selected but could not load."
+    } else if reason.contains("still loading") || status.loading {
+        "Whisper is selected and loading."
+    } else if reason.contains("not downloaded") || (reason.is_empty() && !status.present) {
+        "Whisper is selected but its model is not downloaded."
+    } else if status.loaded && status.idle_reason.is_none() {
+        return None;
+    } else {
+        "Whisper is selected but is not ready. Check the model status."
     };
-    let detail = reason.unwrap_or(category);
-    Some(format!("Whisper is selected but not ready ({category}): {detail}. Apple's recogniser handles presses until Whisper is ready."))
+    Some(language.text(key).into())
 }
 
 pub fn fallback_failure_warning(
     config: Option<&SttConfig>,
     status: Option<&SttStatus>,
     engines: Option<&Engines>,
+    language: Language,
 ) -> Option<&'static str> {
-    (whisper_not_ready(config, status).is_some() && language_warning(config, engines).is_some()).then_some(
-        "Presses will fail: Whisper is not ready and Apple's recogniser cannot recognise this language offline on this Mac. Download the Whisper model or choose an offline language. Server recognition is disabled.")
+    let config = config?;
+    if !config.whisper_selected()
+        || config.allow_server
+        || !apple_needs_network(engines, &config.locale, config, status)
+    {
+        return None;
+    }
+    let key = if status.is_some_and(|s| s.downloading() || s.loading) {
+        "Agent-directed presses will fail while Whisper is not ready: Apple cannot recognise this language offline. Wait for Whisper to finish, or choose an offline language. Conol chats may still use Conol's recogniser."
+    } else {
+        "Agent-directed presses will fail: Apple cannot recognise this language offline. Download or retry the Whisper model, or choose an offline language. Conol chats may still use Conol's recogniser."
+    };
+    Some(language.text(key))
+}
+
+pub fn recognition_notice(
+    config: Option<&SttConfig>,
+    status: Option<&SttStatus>,
+    engines: Option<&Engines>,
+    language: Language,
+) -> Option<String> {
+    let readiness = whisper_not_ready(config, status, language)?;
+    Some(
+        match fallback_failure_warning(config, status, engines, language) {
+            Some(warning) => format!("{readiness} {warning}"),
+            None if config
+                .is_some_and(|config| recognises(config, status) == Some(Recogniser::Apple)) =>
+            {
+                language.format(
+                    "{0} Apple's recogniser handles agent-directed presses until Whisper is ready.",
+                    &[&readiness],
+                )
+            }
+            None => readiness,
+        },
+    )
 }
 
 /// A provider's name as it calls itself, or its id when this window does not
@@ -742,7 +794,15 @@ pub fn speech_locales(engines: Option<&Engines>, config: &SttConfig) -> Vec<Stri
 }
 
 /// Unknown capability from an older daemon is not treated as a refusal.
-pub fn apple_needs_network(engines: Option<&Engines>, locale: &str) -> bool {
+pub fn apple_needs_network(
+    engines: Option<&Engines>,
+    locale: &str,
+    config: &SttConfig,
+    status: Option<&SttStatus>,
+) -> bool {
+    if recognises(config, status) != Some(Recogniser::Apple) {
+        return false;
+    }
     engines
         .and_then(|e| e.stt.iter().find(|e| e.id == "apple"))
         .is_some_and(|e| {
@@ -756,11 +816,37 @@ pub fn apple_needs_network(engines: Option<&Engines>, locale: &str) -> bool {
 
 pub fn language_warning(
     config: Option<&SttConfig>,
+    status: Option<&SttStatus>,
     engines: Option<&Engines>,
+    language: Language,
 ) -> Option<&'static str> {
     let config = config?;
-    (!config.allow_server && apple_needs_network(engines, &config.locale)).then_some(
-        "Apple's recogniser cannot recognise this language offline on this Mac. Use Whisper or choose an offline language. Server recognition is disabled; enabling it requires editing voice.stt.allow_server in config.toml and sends speech off this Mac.")
+    // A selected Whisper model has one combined explanation in Recognition.
+    (!config.whisper_selected() && !config.allow_server && apple_needs_network(engines, &config.locale, config, status)).then(|| language.text(
+        "Apple cannot recognise this language offline on this Mac. Use Whisper or choose an offline language. Server recognition can only be enabled in config.toml and sends speech off this Mac."))
+}
+
+pub fn offer_whisper(
+    config: Option<&SttConfig>,
+    status: Option<&SttStatus>,
+    engines: Option<&Engines>,
+) -> bool {
+    language_warning(config, status, engines, Language::English).is_some()
+}
+
+pub fn speech_locale_label(
+    name: &str,
+    locale: &str,
+    engines: Option<&Engines>,
+    config: &SttConfig,
+    status: Option<&SttStatus>,
+    language: Language,
+) -> String {
+    if apple_needs_network(engines, locale, config, status) {
+        language.format("{0} — Requires network", &[name])
+    } else {
+        name.to_string()
+    }
 }
 
 /// What choosing in the Speech language popup writes. Automatic is
@@ -913,7 +999,7 @@ pub fn staged(scene: Scene) -> Option<Staged> {
         })
     };
     let (staged, add_key) = match scene {
-        Scene::Voice => (
+        Scene::Voice | Scene::VoiceReadyChinese | Scene::VoiceFailed => (
             (
                 engines("whisper"),
                 config(
@@ -933,8 +1019,10 @@ pub fn staged(scene: Scene) -> Option<Staged> {
             // Apple's zh-CN fallback needs a server on this fixture Mac.
             let mut fallback = engines("apple");
             fallback.selected_stt = Some("whisper".into());
-            fallback.stt[0].locale_support = WHISPER_LOCALES.iter()
-                .map(|locale| ((*locale).to_string(), *locale != "zh-CN")).collect();
+            fallback.stt[0].locale_support = WHISPER_LOCALES
+                .iter()
+                .map(|locale| ((*locale).to_string(), *locale != "zh-CN"))
+                .collect();
             let mut whisper = model("whisper", WHISPER, false, false);
             whisper["idle_reason"] = json!("the model large-v3-turbo is not downloaded");
             whisper["download"] = json!({
@@ -999,7 +1087,7 @@ pub fn staged(scene: Scene) -> Option<Staged> {
         _ => return None,
     };
     let (engines, config, whisper, kokoro, test) = staged;
-    Some(Staged {
+    let mut result = Staged {
         engines,
         stt_config: SttConfig::parse(&config),
         tts: TtsConfig::parse(&config),
@@ -1007,7 +1095,19 @@ pub fn staged(scene: Scene) -> Option<Staged> {
         kokoro: TtsStatus::parse(&kokoro),
         test: TestStatus::parse(&test),
         add_key,
-    })
+    };
+    if matches!(scene, Scene::VoiceReadyChinese | Scene::VoiceFailed) {
+        result.stt_config.locale = "zh-CN".into();
+        result.stt_config.language = "zh".into();
+        // Also model an older daemon that reports Apple's fallback alongside Whisper.
+        result.engines.stt.push(
+            deck_gui_core::voice::Engine::parse(&json!({
+                "id":"apple", "locale_support":[{"locale":"zh-CN", "on_device":false}]
+            }))
+            .unwrap(),
+        );
+    }
+    Some(result)
 }
 
 // ---- the pane ----------------------------------------------------------------
@@ -1193,14 +1293,11 @@ impl Shell {
                 .when_some(self.state.last_voice_failure(), |content, failure| {
                     content.child(ui::card(
                         vec![Row::new()
-                            .title(failure.notice())
-                            .sub(format!(
-                                "{} · {} · {} · {} ({})",
+                            .title(failure.notice(self.language()))
+                            .sub(present::day_and_time(
                                 failure.at,
-                                failure.code,
-                                failure.engine,
-                                failure.locale,
-                                failure.language
+                                present::now(),
+                                self.language(),
                             ))
                             .into_any_element()],
                         &p,
@@ -1256,7 +1353,10 @@ impl Shell {
 
     /// Once a second: a key typed into a dialog that went without saving it
     /// is let go of, and a voice test that waits on the deck is read again.
-    pub(crate) fn tick_voice(&mut self, _beat: u64, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn tick_voice(&mut self, beat: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if self.screen == Screen::Voice && self.state.connected() && beat.is_multiple_of(5) {
+            self.refresh_voice_engines(window, cx);
+        }
         if !self.voice.key_open && !self.voice.key.read(cx).value().is_empty() {
             self.voice
                 .key
@@ -1291,6 +1391,19 @@ impl Shell {
             return false;
         }
         self.go(Screen::Voice, window, cx);
+        if scene == Scene::VoiceFailed {
+            let event = deck_model::Event {
+                rev: self.state.mirror().rev + 1,
+                ts: present::now(),
+                kind: deck_model::EventKind::VoiceState,
+                principal: deck_model::Principal::Device,
+                data: json!({"state":"aborted", "error":"no_on_device", "selected_engine":"whisper", "locale":"zh-CN", "language":"zh"}),
+            };
+            let _ = self.state.handle_event(deck_gui_core::AppEvent::Api(
+                deck_gui_core::ApiEvent::Event(event),
+            ));
+        }
+
         if add_key {
             self.open_add_key(window, cx);
         }
@@ -1317,14 +1430,17 @@ impl Shell {
             )))
             .right(self.speech_language_popup(dim, cx));
         let mut rows = vec![row.into_any_element()];
-        if let Some(warning) =
-            language_warning(self.voice.stt_config.as_ref(), self.voice.engines.as_ref())
-        {
+        if let Some(warning) = language_warning(
+            self.voice.stt_config.as_ref(),
+            self.voice.whisper.as_ref(),
+            self.voice.engines.as_ref(),
+            self.language(),
+        ) {
             rows.push(
                 Row::new()
-                    .title(warning)
+                    .title(self.tr(warning))
                     .right(
-                        Btn::new("voice-language-whisper", "Use Whisper")
+                        Btn::new("voice-language-whisper", self.tr("Use Whisper"))
                             .disabled(dim)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.select_stt("whisper", window, cx)
@@ -1347,6 +1463,8 @@ impl Shell {
         let chosen = speech_choice(config);
         let locales = speech_locales(self.voice.engines.as_ref(), config);
         let engines = self.voice.engines.clone();
+        let config = config.clone();
+        let status = self.voice.whisper.clone();
         let shell = cx.entity();
         PopupButton::new(ID, chosen.word(language))
             .disabled(dim)
@@ -1369,11 +1487,15 @@ impl Shell {
                     let shell = shell.clone();
                     let name: SharedString = locale_name(code, language)
                         .map_or_else(|| code.clone().into(), SharedString::from);
-                    let name: SharedString = if apple_needs_network(engines.as_ref(), code) {
-                        format!("{name} — Requires network").into()
-                    } else {
-                        name
-                    };
+                    let name: SharedString = speech_locale_label(
+                        &name,
+                        code,
+                        engines.as_ref(),
+                        &config,
+                        status.as_ref(),
+                        language,
+                    )
+                    .into();
                     let checked = chosen == SpeechChoice::Locale(code.clone());
                     let code = code.clone();
                     let item =
@@ -1515,40 +1637,57 @@ impl Shell {
             Recogniser::Apple => 0,
             Recogniser::Whisper => members.len() - 1,
         });
-        let readiness = whisper_not_ready(config, self.voice.whisper.as_ref());
-        let failure = fallback_failure_warning(
+        let notice = recognition_notice(
             config,
             self.voice.whisper.as_ref(),
             self.voice.engines.as_ref(),
+            self.language(),
         );
+        let blocked = fallback_failure_warning(
+            config,
+            self.voice.whisper.as_ref(),
+            self.voice.engines.as_ref(),
+            self.language(),
+        )
+        .is_some();
+        let busy = self
+            .voice
+            .whisper
+            .as_ref()
+            .is_some_and(|s| s.downloading() || s.loading);
         ui::Group::new("voice-recognition", Layout::Column)
             .card(p)
             .selected(at)
             .members(members)
-            .when_some(readiness, |card, line| card.after(Row::new().title(line)))
-            .when_some(failure, |card, warning| {
+            .when_some(notice, |card, notice| {
                 card.after(
                     v_flex()
                         .gap(px(8.))
                         .p(px(12.))
-                        .child(div().text_color(p.bad_text).child(ui::para(warning)))
                         .child(
-                            Btn::new("voice-fallback-download", "Download Whisper model")
-                                .disabled(
-                                    !enabled
-                                        || self
+                            div()
+                                .when(blocked, |text| text.text_color(p.bad_text))
+                                .child(ui::para(notice)),
+                        )
+                        .when(blocked && !busy, |row| {
+                            row.child(
+                                Btn::new(
+                                    "voice-fallback-download",
+                                    self.tr("Download Whisper model"),
+                                )
+                                .disabled(!enabled)
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        let load = this
                                             .voice
                                             .whisper
                                             .as_ref()
-                                            .is_some_and(|status| status.downloading() || status.loading),
-                                )
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        let load = this.voice.whisper.as_ref().is_some_and(|status| status.load_error.is_some());
+                                            .is_some_and(|s| s.load_error.is_some());
                                         this.retry_stt(load, window, cx);
-                                    }),
-                                ),
-                        ),
+                                    },
+                                )),
+                            )
+                        }),
                 )
             })
             .after(conol)
