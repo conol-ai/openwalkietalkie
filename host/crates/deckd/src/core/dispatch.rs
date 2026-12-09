@@ -1192,12 +1192,14 @@ impl Core {
         // selected and on disk.
         let kokoro_present = crate::kokoro::present(&self.paths.kokoro, &config.voice.tts.model);
         let tts = crate::audio::tts_info(&config.voice.tts, kokoro_present, tts);
-        let apple = engine_json(stt);
+        #[cfg(target_os = "macos")]
+        crate::audio::apple::refresh_locale_support();
         let stt = self.stt_info(stt);
-        let mut recognisers = vec![engine_json(&stt)];
-        if stt.name != "apple" && apple["id"] == "apple" {
-            recognisers.push(apple);
-        }
+        #[cfg(target_os = "macos")]
+        let support = crate::audio::apple::cached_locale_support();
+        #[cfg(not(target_os = "macos"))]
+        let support = Vec::new();
+        let recognisers = vec![engine_json_with_support(&stt, support)];
         Reply::ok(serde_json::json!({
             "stt": recognisers,
             "tts": [engine_json(&tts)],
@@ -1218,6 +1220,15 @@ impl Core {
         let present = crate::stt::present(&self.paths.stt, &settings.model);
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         {
+            // Report the runtime fallback while a present model is loading or
+            // has failed to load; this changes discovery only, not recognition.
+            if self
+                .whisper
+                .as_ref()
+                .is_some_and(|whisper| whisper.idle_reason(&settings).is_some())
+            {
+                return apple.clone();
+            }
             crate::audio::whisper::engine_info(&settings, present, apple)
         }
         #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
@@ -1883,15 +1894,7 @@ fn key_of<'a>(config: &'a serde_json::Value, key: &str) -> Option<&'a serde_json
 
 /// One [`crate::audio::traits::EngineInfo`] in §4.9's shape.
 fn engine_json(info: &crate::audio::traits::EngineInfo) -> serde_json::Value {
-    #[cfg(target_os = "macos")]
-    let support = if info.name == "apple" {
-        crate::audio::apple::cached_locale_support()
-    } else {
-        Vec::new()
-    };
-    #[cfg(not(target_os = "macos"))]
-    let support = Vec::new();
-    engine_json_with_support(info, support)
+    serde_json::json!({"id":info.name, "on_device":info.on_device, "locales":info.locales})
 }
 
 fn engine_json_with_support(
@@ -1904,6 +1907,11 @@ fn engine_json_with_support(
         "locales": info.locales,
     });
     if info.name == "apple" {
+        if !support.is_empty() {
+            value["locales"] =
+                serde_json::json!(support.iter().map(|(locale, _)| locale).collect::<Vec<_>>());
+            value["on_device"] = serde_json::json!(support.iter().any(|(_, offline)| *offline));
+        }
         value["locale_support"] = serde_json::Value::Array(support.into_iter().map(|(locale, on_device)|
             serde_json::json!({"locale": locale, "on_device": on_device})).collect());
     }
@@ -1932,6 +1940,36 @@ fn server_only_locale_is_reported_as_not_on_device() {
     assert_eq!(
         result["locales"].as_array().unwrap().len(),
         result["locale_support"].as_array().unwrap().len()
+    );
+}
+
+#[test]
+fn voice_engine_reply_changes_after_a_background_capability_refresh() {
+    use std::sync::Arc;
+    let cache = Arc::new(crate::audio::locale_cache::LocaleCache::default());
+    let apple = crate::audio::traits::EngineInfo {
+        name: "apple".into(),
+        on_device: true,
+        locales: vec!["zh-CN".into()],
+    };
+    cache
+        .refresh(|| Some(vec![("zh-CN".into(), false)]))
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(
+        engine_json_with_support(&apple, cache.read())["locale_support"][0]["on_device"],
+        false
+    );
+    cache.invalidate();
+    cache
+        .refresh(|| Some(vec![("zh-CN".into(), true)]))
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(
+        engine_json_with_support(&apple, cache.read())["locale_support"][0]["on_device"],
+        true
     );
 }
 

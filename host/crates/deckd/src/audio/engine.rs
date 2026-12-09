@@ -470,8 +470,15 @@ impl Engine {
     }
 
     fn report(&self, voice: VoiceIn) {
-        if let VoiceIn::Error { code, .. } | VoiceIn::FinalFailed { code, .. } = &voice {
-            self.failure_context.warn(code);
+        self.report_with_context(voice, &self.failure_context);
+    }
+
+    // The only production failure-log exit, for capture, live and final errors.
+    fn report_with_context(&self, voice: VoiceIn, context: &super::failure::Context) {
+        match &voice {
+            VoiceIn::Error { code, message } => context.warn(code, message.as_deref()),
+            VoiceIn::FinalFailed { code, message } => context.warn(code, Some(message)),
+            _ => {}
         }
         let _ = self.to_core.send(FromAudio::Voice(voice));
     }
@@ -874,11 +881,13 @@ impl Engine {
                     self.report(VoiceIn::Final { text });
                 }
                 Err(error) => {
-                    pending.failure_context.warn(error.code());
-                    let _ = self.to_core.send(FromAudio::Voice(VoiceIn::FinalFailed {
-                        code: error.code().into(),
-                        message: error.to_string(),
-                    }));
+                    self.report_with_context(
+                        VoiceIn::FinalFailed {
+                            code: error.code().into(),
+                            message: error.to_string(),
+                        },
+                        &pending.failure_context,
+                    );
                 }
             }
         }
@@ -1361,18 +1370,57 @@ mod tests {
         let mut rig = rig();
         rig.capture
             .refuse_with(AudioError::NoDevice("private device name".into()));
+        let dir = crate::core::testkit::temp("stt-log-once");
+        let (mut core, _, _, _) = crate::core::testkit::detached(&dir);
+        let mut reports = Vec::new();
         let events = super::super::failure::tests::capture(|| {
             rig.engine.on_cmd(listen(), Instant::now());
+            reports = rig.from_core.try_iter().collect();
+            for report in &reports {
+                core.on_from_audio(report.clone(), Instant::now());
+            }
         });
         assert_eq!(events.len(), 1);
         assert!(events[0].contains(&("code".into(), "no_device".into())));
         assert!(events[0].contains(&("locale".into(), "en_us".into())));
         assert!(!format!("{events:?}").contains("private device name"));
-        assert!(rig
-            .from_core
-            .try_iter()
+        assert!(reports
+            .into_iter()
             .filter_map(FromAudio::voice)
             .any(|v| matches!(v, VoiceIn::Error { code, .. } if code == "no_device")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn live_and_final_failures_each_log_once_across_audio_and_core() {
+        let dir = crate::core::testkit::temp("stt-failure-log-paths");
+        let (mut core, _, _, _) = crate::core::testkit::detached(&dir);
+        for voice in [
+            VoiceIn::Error {
+                code: "engine".into(),
+                message: Some("private engine error".into()),
+            },
+            VoiceIn::FinalFailed {
+                code: "engine".into(),
+                message: "speech recognition timed out after 30000 ms".into(),
+            },
+        ] {
+            let rig = rig();
+            let events = super::super::failure::tests::capture(|| {
+                rig.engine
+                    .report_with_context(voice.clone(), &rig.engine.failure_context);
+                for report in rig.from_core.try_iter() {
+                    core.on_from_audio(report, Instant::now());
+                }
+            });
+            assert_eq!(events.len(), 1);
+            assert!(!format!("{events:?}").contains("private engine error"));
+            if matches!(voice, VoiceIn::FinalFailed { .. }) {
+                assert!(events[0].contains(&("timed_out".into(), "true".into())));
+                assert!(events[0].contains(&("timeout_ms".into(), "30000".into())));
+            }
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

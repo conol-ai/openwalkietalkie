@@ -326,35 +326,40 @@ fn on_device_on_main(locale: &str) -> OnDevice {
     }
 }
 
-/// Discovery is cached for this process; runtime still checks current availability.
-/// Do not cache a failed main-thread dispatch, so a later read can retry.
-static LOCALE_SUPPORT: std::sync::OnceLock<Vec<(String, bool)>> = std::sync::OnceLock::new();
-
-/// Core-thread reads never dispatch to main or wait for a framework query.
-pub fn cached_locale_support() -> Vec<(String, bool)> {
-    LOCALE_SUPPORT.get().cloned().unwrap_or_default()
+fn locale_cache() -> &'static Arc<super::locale_cache::LocaleCache> {
+    static CACHE: std::sync::OnceLock<Arc<super::locale_cache::LocaleCache>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| Arc::new(super::locale_cache::LocaleCache::default()))
 }
 
-fn locale_support() -> Vec<(String, bool)> {
-    if let Some(cached) = LOCALE_SUPPORT.get() {
-        return cached.clone();
-    }
-    if let Some(locales) = on_main(|| {
-        let set = unsafe { SFSpeechRecognizer::supportedLocales() };
-        let mut out: Vec<_> = set
-            .iter()
-            .map(|l| {
-                let locale = l.localeIdentifier().to_string();
-                let offline = on_device_on_main(&locale) == OnDevice::Yes;
-                (locale, offline)
-            })
-            .collect();
-        out.sort_unstable();
-        out
-    }) {
-        let _ = LOCALE_SUPPORT.set(locales);
-    }
-    LOCALE_SUPPORT.get().cloned().unwrap_or_default()
+pub fn cached_locale_support() -> Vec<(String, bool)> {
+    locale_cache().read()
+}
+
+pub fn refresh_locale_support() {
+    // Coordinate discovery on a worker, yielding main between individual framework
+    // calls. ObjC recognisers must be created/read on main; no thread waits there.
+    let _ = locale_cache().refresh(|| {
+        let locales = on_main(|| {
+            unsafe { SFSpeechRecognizer::supportedLocales() }
+                .iter()
+                .map(|l| l.localeIdentifier().to_string())
+                .collect::<Vec<_>>()
+        })?;
+        let mut support = Vec::new();
+        for locale in locales {
+            let query = locale.clone();
+            let offline = on_main(move || on_device_on_main(&query) == OnDevice::Yes)?;
+            support.push((locale, offline));
+        }
+        support.sort_unstable();
+        Some(support)
+    });
+}
+
+pub fn invalidate_locale_support() {
+    locale_cache().invalidate();
+    refresh_locale_support();
 }
 
 impl SttEngine for AppleStt {
@@ -367,7 +372,8 @@ impl SttEngine for AppleStt {
     }
 
     fn info(&self) -> EngineInfo {
-        let support = locale_support();
+        refresh_locale_support();
+        let support = cached_locale_support();
         EngineInfo {
             name: "apple".into(),
             on_device: support.iter().any(|(_, offline)| *offline),

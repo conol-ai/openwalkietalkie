@@ -169,7 +169,6 @@ pub struct Core {
     /// an engine, which is exactly how this build ships: `Effect::Audio` is
     /// logged and forgotten, and the whole §7.4 machine still runs.
     pub audio: AudioHandle,
-    voice_log_input: deck_model::VoiceInput,
     /// `Stop`/`Finish` refused by a full audio queue, retried on the next
     /// tick — losing one strands a live capture with the mic open.
     audio_retry: VecDeque<deck_model::AudioCmd>,
@@ -392,7 +391,6 @@ impl Core {
             state,
             hid,
             audio: AudioHandle::none(),
-            voice_log_input: deck_model::VoiceInput::Deck,
             audio_retry: VecDeque::new(),
             audio_dropped: 0,
             device_channel_tip_target: None,
@@ -475,6 +473,8 @@ impl Core {
     /// cell, the voice pool, `voice.engines` and `config.get`'s hint read it
     /// from there as they always did.
     pub fn set_config(&mut self, config: Arc<Config>) {
+        #[cfg(target_os = "macos")]
+        crate::audio::apple::invalidate_locale_support();
         let config = self.voice_key.overlay(config);
         self.guard.require_trusted = config.trust.require_trusted_for_allow;
         // The rest of `[trust]` lives in the verifier, which the doors hold
@@ -2494,9 +2494,6 @@ impl Core {
     /// [`deck_model::AudioCmd::retry_when_refused`]) and this is where that
     /// policy is applied.
     fn send_audio(&mut self, cmd: deck_model::AudioCmd) {
-        if let deck_model::AudioCmd::Listen { input, .. } = &cmd {
-            self.voice_log_input = *input;
-        }
         if let deck_model::AudioCmd::Listen { agent, ctx, from_deck, .. } = &cmd {
             self.device_channel_tip_target = if *from_deck && *ctx == deck_model::PttCtx::Talk {
                 agent.as_ref().and_then(|id| {
@@ -2811,25 +2808,6 @@ impl Core {
     /// This is the point between the final transcript and the order
     /// dispatch (`Store::on_final` → `dispatch_order`), for every recogniser.
     fn on_voice_report(&mut self, v: VoiceIn, now: Instant) {
-        if let VoiceIn::Error { code, .. } | VoiceIn::FinalFailed { code, .. } = &v {
-            let config = self.config();
-            let mut engines = crate::audio::failure::Engines {
-                selected: crate::audio::failure::engine(&config.voice.stt.engine),
-                ..Default::default()
-            };
-            #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-            if let Some(whisper) = &self.whisper {
-                engines = crate::audio::traits::SttEngine::diagnostics(whisper.as_ref());
-            }
-            crate::audio::failure::warn(
-                code,
-                engines,
-                &config.voice.stt.locale,
-                config.voice.stt.allow_server,
-                self.voice_log_input,
-                config.voice.transport,
-            );
-        }
         if !matches!(v, VoiceIn::Final { .. } | VoiceIn::FinalFailed { .. }) {
             self.step(Command::Voice(v), now);
             return;

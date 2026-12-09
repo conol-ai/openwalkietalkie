@@ -28,7 +28,7 @@ pub struct Context {
 }
 
 impl Context {
-    pub fn warn(&self, code: &str) {
+    pub fn warn(&self, code: &str, message: Option<&str>) {
         warn(
             code,
             self.engines,
@@ -36,6 +36,7 @@ impl Context {
             self.allow_server,
             self.input,
             self.transport,
+            message,
         );
     }
 }
@@ -59,16 +60,7 @@ fn code(value: &str) -> &'static str {
         "engine" => "engine",
         "mic unavailable" => "no_audio",
         "device_gone" => "device_gone",
-        "102" => "apple_102",
-        "201" => "apple_201",
-        "300" => "apple_300",
-        "301" => "apple_301",
-        "203" => "apple_203",
-        "1100" => "apple_1100",
-        "1101" => "apple_1101",
-        "1107" => "apple_1107",
-        "1110" => "apple_1110",
-        "1700" => "apple_1700",
+        value if value.parse::<i64>().is_ok() => "engine",
         _ => "other",
     }
 }
@@ -142,6 +134,7 @@ pub fn warn(
     allow_server: bool,
     input: VoiceInput,
     transport: VoiceTransport,
+    message: Option<&str>,
 ) {
     let input_kind = match (input, transport) {
         (VoiceInput::Mac, _) => "system_microphone",
@@ -156,6 +149,26 @@ pub fn warn(
         "none" => "none",
         _ => "unavailable",
     };
+    let message = message.unwrap_or("");
+    let timed_out = message.to_ascii_lowercase().contains("timed out");
+    let timeout_ms = message
+        .strip_prefix("speech recognition timed out after ")
+        .and_then(|s| s.strip_suffix(" ms"))
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
+    let apple = message
+        .strip_prefix("Apple speech error ")
+        .and_then(|s| s.split(':').next())
+        .and_then(|s| s.split_once(' '));
+    let engine_error_domain = match apple.map(|(domain, _)| domain) {
+        Some("kAFAssistantErrorDomain") => "apple_assistant",
+        Some("kLSRErrorDomain") => "apple_lsr",
+        _ => "other",
+    };
+    let engine_error_code = apple
+        .and_then(|(_, code)| code.parse::<i64>().ok())
+        .or_else(|| code_value.parse().ok())
+        .unwrap_or(0);
     tracing::warn!(
         code = code(code_value),
         selected_engine = engine(engines.selected),
@@ -164,6 +177,10 @@ pub fn warn(
         allow_server,
         input_kind,
         whisper_idle,
+        timed_out,
+        timeout_ms,
+        engine_error_domain,
+        engine_error_code,
         "speech recognition failed"
     );
 }
@@ -233,6 +250,7 @@ pub(crate) mod tests {
                 false,
                 VoiceInput::Deck,
                 VoiceTransport::Ble,
+                Some("speech recognition timed out after 30000 ms"),
             );
             warn(
                 "private transcript",
@@ -245,12 +263,13 @@ pub(crate) mod tests {
                 true,
                 VoiceInput::Mac,
                 VoiceTransport::Coreaudio,
+                Some("private content"),
             );
         });
         let events = events.lock().unwrap();
         assert_eq!(events.len(), 2);
         for fields in events.iter() {
-            assert_eq!(fields.len(), 8);
+            assert_eq!(fields.len(), 12);
             for (field, value) in fields {
                 let allowed: &[&str] = match field.as_str() {
                     "message" => &["speech recognition failed"],
@@ -260,6 +279,10 @@ pub(crate) mod tests {
                     "locale" => &["zh_cn", "other"],
                     "allow_server" => &["false", "true"],
                     "input_kind" => &["deck_ble", "system_microphone"],
+                    "engine_error_domain" => &["other"],
+                    "engine_error_code" => &["0"],
+                    "timed_out" => &["true", "false"],
+                    "timeout_ms" => &["30000", "0"],
                     "whisper_idle" => &["model_absent", "unavailable"],
                     _ => panic!("unexpected field {field}"),
                 };
