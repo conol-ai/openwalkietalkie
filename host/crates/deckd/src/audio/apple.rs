@@ -375,16 +375,15 @@ impl SttEngine for AppleStt {
         }
     }
 
-    /// §7.6's `-32009`, answered before anything opens. en-US is on-device
-    /// on this machine; zh-CN and en-GB are not ("No Assistant asset for
-    /// language").
+    /// §7.6's capability check, shared by discovery and `start`.
+    /// Availability and installed on-device resources depend on this Mac.
     fn on_device(&self, locale: &str) -> OnDevice {
         let locale = locale.to_string();
         on_main(move || on_device_on_main(&locale)).unwrap_or(OnDevice::Unsupported)
     }
 
     fn start(&self, req: &SttStart) -> Result<Box<dyn SttSession>, AudioError> {
-        // The refusal happens here, before a microphone is opened (§7.6).
+        // The audio engine has already opened the microphone; reject here before starting recognition (§7.6).
         if !req.allow_server && self.on_device(&req.locale) != OnDevice::Yes {
             return Err(AudioError::NoOnDevice(req.locale.clone()));
         }
