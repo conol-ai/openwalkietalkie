@@ -6,6 +6,7 @@
 # `deckd ctl`, the Python virtual agent and websocat (HOST-CONTRACT-W2 §5).
 #
 #   tools/host-test.sh              the CI gate
+#   tools/host-test.sh --counts-only list the six crate suites and check the ratchet only
 #   tools/host-test.sh --hardware   adds the device checks against the real deck:
 #                                   `deckd run --demo` for 60 s (hello answered, barrier,
 #                                   synced, heartbeat, no link drop, no device err), then a
@@ -22,14 +23,20 @@ set -uo pipefail
 
 hardware=false
 gui=false
+counts_only=false
 for arg in "$@"; do
     case "$arg" in
         --hardware) hardware=true ;;
         --gui) gui=true ;;
-        -h | --help) sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 0 ;;
+        --counts-only) counts_only=true ;;
+        -h | --help) sed -n '2,18s/^# \{0,1\}//p' "$0"; exit 0 ;;
         *) echo "host-test: unknown argument '$arg'" >&2; exit 2 ;;
     esac
 done
+if [ "$counts_only" = true ] && { [ "$hardware" = true ] || [ "$gui" = true ]; }; then
+    echo "host-test: --counts-only cannot be combined with --hardware or --gui" >&2
+    exit 2
+fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root" || exit 2
@@ -43,11 +50,18 @@ crates=(deck-proto deck-wrap deck-model deck-client deckd deck-gui-core)
 # The gpui bin is excluded from the default clippy/test sweep: it drags ~500
 # crates in and carries no logic of its own (§8.1). `--gui` covers it.
 gui_crate=openwalkietalkie-app
-# Test-count ratchet: a merge may add tests, never lose them. It only bites
-# when it equals the real count, so a run that finds more says so and
-# `deckd`'s gate_ratchet row keeps this number and the one docs/host-service.md
-# publishes in step.
-min_tests=${OWT_MIN_HOST_WS_TESTS:-996}
+# Counts are measured on macOS: require equality there, report only elsewhere.
+# An explicit override is an exact expected count on every host. gate_ratchet
+# keeps this default and docs/host-service.md's total/breakdown in step.
+min_tests=${OWT_MIN_HOST_WS_TESTS:-1937}
+if [ "${OWT_MIN_HOST_WS_TESTS+x}" = x ]; then
+    min_tests=$OWT_MIN_HOST_WS_TESTS
+fi
+case "$min_tests" in
+    ''|*[!0-9]*)
+        echo "host-test: OWT_MIN_HOST_WS_TESTS override must be a non-negative integer" >&2
+        exit 2 ;;
+esac
 
 failures=0
 step() {
@@ -62,17 +76,90 @@ step() {
     fi
 }
 
-step "cargo fmt --check" cargo fmt --manifest-path "$manifest" --all -- --check
-step "cargo clippy -D warnings" cargo clippy "${common[@]}" --workspace --exclude "$gui_crate" --all-targets -- -D warnings
+if [ "$counts_only" = false ]; then
+    step "cargo fmt --check" cargo fmt --manifest-path "$manifest" --all -- --check
+    step "cargo clippy -D warnings" cargo clippy "${common[@]}" --workspace --exclude "$gui_crate" --all-targets -- -D warnings
+fi
+
+# Compare native-host counts with the macOS default or an explicit expected value.
+# Kept as a function so gate_ratchet can exercise all host/override branches.
+check_test_count() {
+    local total=$1 expected=$2 host=$3 override=$4
+    if [ "$override" = x ]; then
+        printf 'info  test ratchet override: OWT_MIN_HOST_WS_TESTS=%s is an exact expected count\n' "$expected"
+    elif [[ "$host" == *-darwin ]]; then
+        printf 'info  test ratchet: macOS baseline is an exact expected count (%s)\n' "$expected"
+    else
+        printf 'info  test ratchet: %d tests listed on %s; the documented %d is a macOS baseline\n' "$total" "$host" "$expected"
+        printf 'info  a different platform cfg set cannot be compared with it.\n'
+        printf 'info  set OWT_MIN_HOST_WS_TESTS=%d to require an exact match on this host.\n' "$total"
+        return 0
+    fi
+
+    if [ "$total" -eq "$expected" ]; then
+        printf 'ok    test ratchet: %d == OWT_MIN_HOST_WS_TESTS=%d\n' "$total" "$expected"
+        return 0
+    fi
+    if [ "$total" -gt "$expected" ]; then
+        printf 'FAIL  test ratchet: found more: %d > expected %d; raise min_tests to %d and update the total and per-crate counts in docs/host-service.md\n' \
+            "$total" "$expected" "$total"
+    else
+        printf 'FAIL  test ratchet: found fewer: %d < expected %d; tests were removed or cfg excluded tests -- investigate before changing any counts\n' \
+            "$total" "$expected"
+    fi
+    return 1
+}
+
+# List libtest entries across each crate's targets, including ignored tests.
+# Test execution is separate: a failing suite must not shrink the inventory.
+count_crate_tests() {
+    local crate=$1
+    local list_log="$logs/list-$crate.log"
+    local build_log="$logs/list-$crate-build.log"
+    if ! cargo test "${common[@]}" -p "$crate" -- --list >"$list_log" 2>"$build_log"; then
+        printf 'FAIL  count %s: cannot list tests (see %s and %s)\n' "$crate" "$list_log" "$build_log" >&2
+        tail -n 20 "$build_log" >&2
+        return 1
+    fi
+    awk '{ sub(/\r$/, ""); if ($0 ~ /: test$/) count++ } END { print count + 0 }' "$list_log"
+}
 
 total=0
+count_failures=0
+for crate in "${crates[@]}"; do
+    if count=$(count_crate_tests "$crate"); then
+        printf 'ok    count %-12s %4d tests listed (including ignored)\n' "$crate" "$count"
+        total=$((total + count))
+    else
+        count_failures=$((count_failures + 1))
+        failures=$((failures + 1))
+    fi
+done
+if [ "$count_failures" -ne 0 ]; then
+    printf 'FAIL  test ratchet: incomplete inventory (%d crate listings failed); fix listing errors before updating counts\n' "$count_failures"
+else
+    printf 'info  workspace test total: %d (%s; including ignored)\n' "$total" "$host"
+    if ! check_test_count "$total" "$min_tests" "$host" "${OWT_MIN_HOST_WS_TESTS+x}"; then
+        failures=$((failures + 1))
+    fi
+fi
+
+if [ "$counts_only" = true ]; then
+    if [ "$failures" -ne 0 ]; then
+        printf '%d step(s) failed (counts-only)\n' "$failures"
+        exit 1
+    fi
+    printf 'ok    counts-only: %d tests listed (including ignored); no tests executed\n' "$total"
+    exit 0
+fi
+
+# Execute tests separately. Failures affect the gate, never the inventory.
 for crate in "${crates[@]}"; do
     log="$logs/test-$crate.log"
     if cargo test "${common[@]}" -p "$crate" >"$log" 2>&1; then
         passed=$(grep -E '^test result: ok\.' "$log" | sed -E 's/.* ([0-9]+) passed.*/\1/' | paste -sd+ - | bc)
         passed=${passed:-0}
         printf 'ok    tests %-12s %4d passed\n' "$crate" "$passed"
-        total=$((total + passed))
     else
         printf 'FAIL  tests %s (see %s)\n' "$crate" "$log"
         grep -E '^(test .* FAILED|failures:|---- )' "$log" | head -n 20
@@ -80,15 +167,6 @@ for crate in "${crates[@]}"; do
         failures=$((failures + 1))
     fi
 done
-if [ "$total" -gt "$min_tests" ]; then
-    printf 'ok    test ratchet: %d > OWT_MIN_HOST_WS_TESTS=%d -- raise min_tests (and the count in docs/host-service.md) to %d\n' \
-        "$total" "$min_tests" "$total"
-elif [ "$total" -eq "$min_tests" ]; then
-    printf 'ok    test ratchet: %d == OWT_MIN_HOST_WS_TESTS=%d\n' "$total" "$min_tests"
-else
-    printf 'FAIL  test ratchet: %d < OWT_MIN_HOST_WS_TESTS=%d\n' "$total" "$min_tests"
-    failures=$((failures + 1))
-fi
 
 # Framing parity: deckd's framed reports must be byte-identical to the
 # reference host's for the same lines (sid and clock pinned on both sides).
@@ -1621,4 +1699,4 @@ if [ "$failures" -ne 0 ]; then
     printf '%d step(s) failed\n' "$failures"
     exit 1
 fi
-printf 'all green (%d workspace tests)\n' "$total"
+printf 'all green (%d workspace tests listed, including ignored)\n' "$total"

@@ -1,13 +1,11 @@
-//! The gate's test ratchet and the counts `docs/host-service.md` publishes are
-//! one fact written twice: `tools/host-test.sh` refuses a workspace that runs
-//! fewer than `OWT_MIN_HOST_WS_TESTS` tests, and the design's status line tells
-//! a reader what that number is made of. Nothing but this row keeps the two in
-//! step, and they have drifted apart before (the ratchet sat two tests below
-//! the real count, which is two tests that could have been deleted unnoticed).
+//! The macOS test inventory and docs are one fact written in two places.
+//! The gate lists libtest entries (including ignored tests), independently
+//! of execution results. It requires equality on darwin and for explicit
+//! overrides; other native hosts report inventory without comparing platforms.
 //!
-//! Raising the ratchet after adding tests therefore means editing both places,
-//! and this row says so by name when only one of them moved. The gate itself
-//! checks the third leg — that the workspace really runs that many.
+//! This row keeps the script default, published total and per-crate sum in
+//! step. It also exercises the gate's actual Bash comparator, so a stale
+//! but internally consistent table cannot silently make excess tests pass.
 
 use std::path::PathBuf;
 
@@ -47,6 +45,94 @@ fn number_before(text: &str, what: &str, marker: &str) -> u32 {
     head[start..]
         .parse()
         .unwrap_or_else(|_| panic!("{what}: {marker:?} is not preceded by a number"))
+}
+
+/// Exercise the real Bash comparator without compiling another host's crates.
+#[cfg(unix)]
+fn check_count_policy(script: &str) {
+    let start = script
+        .find("check_test_count() {\n")
+        .expect("the ratchet comparator exists");
+    let tail = &script[start..];
+    let end = tail
+        .find("\n}\n")
+        .expect("the comparator has a closing brace")
+        + 3;
+    let program = format!("{}\ncheck_test_count \"$@\"\n", &tail[..end]);
+    let darwin = "aarch64-apple-darwin";
+    let linux = "x86_64-unknown-linux-gnu";
+    let windows = "x86_64-pc-windows-msvc";
+    for (total, host, override_flag, exit_code, message) in [
+        ("10", darwin, "", 0, "10 =="),
+        ("11", darwin, "", 1, "found more"),
+        ("9", darwin, "", 1, "found fewer"),
+        ("11", linux, "", 0, "cannot be compared"),
+        ("9", linux, "", 0, "cannot be compared"),
+        ("10", linux, "", 0, "cannot be compared"),
+        ("11", windows, "", 0, "cannot be compared"),
+        ("9", windows, "", 0, "cannot be compared"),
+        ("11", linux, "x", 1, "found more"),
+        ("9", linux, "x", 1, "found fewer"),
+        ("10", linux, "x", 0, "10 =="),
+        ("11", darwin, "x", 1, "found more"),
+        ("9", darwin, "x", 1, "found fewer"),
+    ] {
+        let output = std::process::Command::new("bash")
+            .args([
+                "-c",
+                &program,
+                "ratchet-policy",
+                total,
+                "10",
+                host,
+                override_flag,
+            ])
+            .output()
+            .expect("run the gate's Bash comparator");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            output.status.code(),
+            Some(exit_code),
+            "total={total} host={host} override={override_flag}: {stdout}{stderr}"
+        );
+        assert!(
+            stdout.contains(message),
+            "missing {message:?}: {stdout}{stderr}"
+        );
+        if message == "found more" {
+            assert!(stdout.contains("raise min_tests to 11"), "{stdout}");
+            assert!(stdout.contains("docs/host-service.md"), "{stdout}");
+        }
+        if message == "found fewer" {
+            assert!(
+                stdout.contains("tests were removed or cfg excluded tests"),
+                "{stdout}"
+            );
+            assert!(
+                stdout.contains("investigate before changing any counts"),
+                "{stdout}"
+            );
+        }
+        if override_flag == "x" {
+            assert!(stdout.contains("override"), "{stdout}");
+            assert!(!stdout.contains("cannot be compared"), "{stdout}");
+        } else if host != darwin {
+            assert!(stdout.contains("macOS baseline"), "{stdout}");
+            assert!(stdout.contains("cannot be compared"), "{stdout}");
+            assert!(
+                stdout.contains(&format!("OWT_MIN_HOST_WS_TESTS={total}")),
+                "{stdout}"
+            );
+            assert!(!stdout.contains("found fewer"), "{stdout}");
+            assert!(!stdout.contains("found more"), "{stdout}");
+            assert!(!stdout.contains("ok    test ratchet:"), "{stdout}");
+            println!(
+                "non-darwin/no override: host={host}, total={total}, expected=10, exit={}",
+                output.status.code().unwrap_or(-1)
+            );
+        }
+    }
 }
 
 #[test]
@@ -94,4 +180,7 @@ fn the_test_ratchet_and_the_published_counts_are_the_same_number() {
         "the published per-crate counts {per_crate:?} add up to {sum}, not the \
          {published} tests the same sentence claims"
     );
+
+    #[cfg(unix)]
+    check_count_policy(&script);
 }
