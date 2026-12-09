@@ -355,7 +355,7 @@ pub fn recognition_notice(
     let readiness = whisper_not_ready(config, status, language)?;
     Some(
         match fallback_failure_warning(config, status, engines, language) {
-            Some(warning) => format!("{readiness} {warning}"),
+            Some(warning) => language.format("{0} {1}", &[&readiness, warning]),
             None if config
                 .is_some_and(|config| recognises(config, status) == Some(Recogniser::Apple)) =>
             {
@@ -806,11 +806,12 @@ pub fn apple_needs_network(
     engines
         .and_then(|e| e.stt.iter().find(|e| e.id == "apple"))
         .is_some_and(|e| {
-            e.locale_support.iter().any(|(code, offline)| {
-                code.replace('_', "-")
-                    .eq_ignore_ascii_case(&locale.replace('_', "-"))
-                    && !offline
-            })
+            !e.detecting
+                && e.locale_support.iter().any(|(code, offline)| {
+                    code.replace('_', "-")
+                        .eq_ignore_ascii_case(&locale.replace('_', "-"))
+                        && !offline
+                })
         })
 }
 
@@ -1290,19 +1291,34 @@ impl Shell {
         } else {
             v_flex()
                 .gap(px(GAP))
-                .when_some(self.state.last_voice_failure(), |content, failure| {
-                    content.child(ui::card(
-                        vec![Row::new()
-                            .title(failure.notice(self.language()))
-                            .sub(present::day_and_time(
-                                failure.at,
-                                present::now(),
-                                self.language(),
-                            ))
-                            .into_any_element()],
-                        &p,
-                    ))
-                })
+                .when_some(
+                    self.state.last_voice_failure().filter(|failure| {
+                        !failure_resolved(
+                            failure,
+                            self.voice.stt_config.as_ref(),
+                            self.voice.whisper.as_ref(),
+                            self.voice.engines.as_ref(),
+                        )
+                    }),
+                    |content, failure| {
+                        content.child(ui::card(
+                            vec![Row::new()
+                                .title(failure_notice(
+                                    failure,
+                                    self.voice.stt_config.as_ref(),
+                                    self.voice.whisper.as_ref(),
+                                    self.language(),
+                                ))
+                                .sub(present::day_and_time(
+                                    failure.at,
+                                    present::now(),
+                                    self.language(),
+                                ))
+                                .into_any_element()],
+                            &p,
+                        ))
+                    },
+                )
                 .child(self.speech_language_card(dim, &p, cx))
                 .child(self.voice_engine_cards(dim, true, &p, cx))
                 .child(self.signal_path_section(dim, &p, cx))
@@ -1397,7 +1413,7 @@ impl Shell {
                 ts: present::now(),
                 kind: deck_model::EventKind::VoiceState,
                 principal: deck_model::Principal::Device,
-                data: json!({"state":"aborted", "error":"no_on_device", "selected_engine":"whisper", "locale":"zh-CN", "language":"zh"}),
+                data: json!({"state":"aborted", "error":"no_device", "selected_engine":"whisper", "locale":"zh-CN", "language":"zh"}),
             };
             let _ = self.state.handle_event(deck_gui_core::AppEvent::Api(
                 deck_gui_core::ApiEvent::Event(event),
@@ -2202,4 +2218,72 @@ fn stop_mark(stop: &Stop, p: &Palette, language: Language) -> Div {
         .text_color(p.text2)
         .children(mark.map(|mark| ui::icon(mark, 15., p.text2)))
         .child(name)
+}
+
+/// Clear a historical restriction only after current capabilities positively resolve it.
+pub fn failure_resolved(
+    failure: &deck_gui_core::voice_failure::VoiceFailure,
+    config: Option<&SttConfig>,
+    status: Option<&SttStatus>,
+    engines: Option<&Engines>,
+) -> bool {
+    use deck_gui_core::voice_failure::FailureReason;
+    if !matches!(
+        failure.reason,
+        FailureReason::OfflineLanguage
+            | FailureReason::AssetsMissing
+            | FailureReason::SpeechDisabled
+            | FailureReason::SpeechUnauthorized
+            | FailureReason::SpeechConnection
+    ) {
+        return false;
+    }
+    let Some(config) = config else {
+        return false;
+    };
+    if config.whisper_selected()
+        && status.is_some_and(|s| s.loaded && s.idle_reason.is_none() && s.load_error.is_none())
+    {
+        return true;
+    }
+    if failure.reason != FailureReason::OfflineLanguage
+        || recognises(config, status) != Some(Recogniser::Apple)
+    {
+        return false;
+    }
+    config.allow_server
+        || engines
+            .and_then(|e| e.stt.iter().find(|e| e.id == "apple"))
+            .is_some_and(|engine| {
+                !engine.detecting
+                    && engine.locale_support.iter().any(|(locale, offline)| {
+                        *offline
+                            && locale
+                                .replace('_', "-")
+                                .eq_ignore_ascii_case(&config.locale.replace('_', "-"))
+                    })
+            })
+}
+
+/// A selected model needs model guidance, rather than advice to select it again.
+pub fn failure_notice(
+    failure: &deck_gui_core::voice_failure::VoiceFailure,
+    config: Option<&SttConfig>,
+    status: Option<&SttStatus>,
+    language: Language,
+) -> String {
+    if failure.reason == deck_gui_core::voice_failure::FailureReason::OfflineLanguage
+        && config.is_some_and(SttConfig::whisper_selected)
+    {
+        let remedy = if status.is_some_and(|s| s.downloading() || s.loading) {
+            language.text("Wait for it to finish, then try again.")
+        } else {
+            language.text("Check the recognition model and speech language, then try again.")
+        };
+        return language.format(
+            "Last press failed: {0} {1}",
+            &[language.text(failure.reason.guidance().0), remedy],
+        );
+    }
+    failure.notice(language)
 }

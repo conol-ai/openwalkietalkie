@@ -69,6 +69,8 @@ pub struct Engine {
     pub on_device: bool,
     pub locales: Vec<String>,
     pub locale_support: Vec<(String, bool)>,
+    /// Initial capability discovery has not completed; absence is not a refusal.
+    pub detecting: bool,
 }
 
 impl Engine {
@@ -81,6 +83,10 @@ impl Engine {
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
             locales: strings(value.get("locales")),
+            detecting: value
+                .get("detecting")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             locale_support: value
                 .get("locale_support")
                 .and_then(Value::as_array)

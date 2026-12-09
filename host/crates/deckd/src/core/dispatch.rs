@@ -1907,6 +1907,7 @@ fn engine_json_with_support(
         "locales": info.locales,
     });
     if info.name == "apple" {
+        value["detecting"] = serde_json::json!(support.is_empty());
         if !support.is_empty() {
             value["locales"] =
                 serde_json::json!(support.iter().map(|(locale, _)| locale).collect::<Vec<_>>());
@@ -4884,4 +4885,19 @@ mod tests {
         assert!(c.config().providers.is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+
+#[test]
+fn initial_apple_capability_reply_is_detecting_not_a_refusal() {
+    let apple = crate::audio::traits::EngineInfo {
+        name: "apple".into(),
+        on_device: false,
+        locales: vec![],
+    };
+    let result = engine_json_with_support(&apple, vec![]);
+    assert_eq!(result["detecting"], true);
+    assert_eq!(
+        engine_json_with_support(&apple, vec![("zh-CN".into(), false)])["detecting"],
+        false
+    );
 }

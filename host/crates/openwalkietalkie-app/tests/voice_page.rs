@@ -1163,8 +1163,8 @@ fn every_word_the_page_says_has_a_row() {
     // lines one of two by platform, `voice::here`, which the scanner does
     // not read: `the_windows_words_have_rows` holds their Windows forms;
     // 116 with the Microphone row's turned-off line and its note.)
-    // 125 includes the recognition guidance, network label, actions and removal notices.
-    assert_eq!(i18n::literals(source).len(), 125);
+    // 129 includes the recognition guidance, network label, actions and removal notices.
+    assert_eq!(i18n::literals(source).len(), 129);
 }
 
 /// A fresh test service's own replies (`deck-gui-core`'s recorded fixtures,
@@ -1423,4 +1423,172 @@ fn an_active_download_has_one_explanation_and_no_download_request() {
         assert_ne!(translated, notice);
         assert!(!translated.contains("Whisper is downloading"));
     }
+}
+
+#[test]
+fn detecting_apple_capabilities_never_label_a_language_as_network_only() {
+    let config = stt("apple", "zh", "zh-CN", false);
+    // A stale row must also be ignored while discovery is explicitly pending.
+    for support in [json!([]), json!([{"locale":"zh-CN", "on_device":false}])] {
+        let engines = Engines::parse(
+            &json!({"stt":[{"id":"apple", "on_device":false,"detecting":true,"locale_support":support}]}),
+        );
+        assert!(voice::language_warning(Some(&config), None, Some(&engines), ZH).is_none());
+        assert!(!voice::offer_whisper(Some(&config), None, Some(&engines)));
+        assert_eq!(
+            voice::speech_locale_label("中文", "zh-CN", Some(&engines), &config, None, ZH),
+            "中文"
+        );
+    }
+}
+
+#[test]
+fn chinese_notices_join_sentences_without_extra_spaces_and_use_local_terms() {
+    use deck_gui_core::voice_failure::{VoiceFailure, FailureReason};
+    let scene = staged(Scene::VoiceDownloading).unwrap();
+    let failure = VoiceFailure {
+        code: "no_on_device".into(),
+        reason: FailureReason::OfflineLanguage,
+        at: openwalkietalkie_app::present::now(),
+        engine: "apple".into(),
+        locale: "zh-CN".into(),
+        language: "zh".into(),
+    };
+    for language in [ZH, Language::TraditionalChinese] {
+        let notice = voice::recognition_notice(
+            Some(&scene.stt_config),
+            Some(&scene.whisper),
+            Some(&scene.engines),
+            language,
+        )
+        .unwrap();
+        assert!(!notice.contains("。 "));
+        assert!(!notice.contains("助手 的") && !notice.contains("助理 的"));
+        assert!(!failure.notice(language).contains("。 "));
+        let mut offline = scene.stt_config.clone();
+        offline.locale = "en-US".into();
+        let fallback = voice::recognition_notice(
+            Some(&offline),
+            Some(&scene.whisper),
+            Some(&scene.engines),
+            language,
+        )
+        .unwrap();
+        assert!(!fallback.contains("。 "));
+        if language == Language::TraditionalChinese {
+            assert!(notice.contains("助理"));
+            assert!(!notice.contains("助手"));
+        } else {
+            assert!(notice.contains("助手"));
+        }
+    }
+}
+
+#[test]
+fn a_resolved_offline_language_failure_is_removed_from_the_current_page() {
+    use deck_gui_core::voice_failure::{VoiceFailure, FailureReason};
+    let failure = VoiceFailure {
+        code: "no_on_device".into(),
+        reason: FailureReason::OfflineLanguage,
+        at: openwalkietalkie_app::present::now(),
+        engine: "apple".into(),
+        locale: "zh-CN".into(),
+        language: "zh".into(),
+    };
+    let config = stt("whisper", "zh", "zh-CN", false);
+    assert!(voice::failure_resolved(
+        &failure,
+        Some(&config),
+        Some(&whisper_here()),
+        None
+    ));
+    assert!(!voice::failure_resolved(
+        &failure,
+        Some(&config),
+        None,
+        None
+    ));
+    for reason in [
+        FailureReason::AssetsMissing,
+        FailureReason::SpeechDisabled,
+        FailureReason::SpeechUnauthorized,
+        FailureReason::SpeechConnection,
+    ] {
+        let mut old = failure.clone();
+        old.reason = reason;
+        assert!(voice::failure_resolved(
+            &old,
+            Some(&config),
+            Some(&whisper_here()),
+            None
+        ));
+    }
+    let mut unrelated = failure.clone();
+    unrelated.reason = FailureReason::NoMicrophone;
+    assert!(!voice::failure_resolved(
+        &unrelated,
+        Some(&config),
+        Some(&whisper_here()),
+        None
+    ));
+    let config = stt("apple", "zh", "zh-CN", false);
+    let engines = Engines::parse(
+        &json!({"stt":[{"id":"apple", "locale_support":[{"locale":"zh-CN","on_device":true}]}]}),
+    );
+    assert!(voice::failure_resolved(
+        &failure,
+        Some(&config),
+        None,
+        Some(&engines)
+    ));
+    let engines = Engines::parse(&json!({"stt":[{"id":"apple", "detecting":true}]}));
+    assert!(!voice::failure_resolved(
+        &failure,
+        Some(&config),
+        None,
+        Some(&engines)
+    ));
+    let mut allowed = config.clone();
+    allowed.allow_server = true;
+    assert!(voice::failure_resolved(
+        &failure,
+        Some(&allowed),
+        None,
+        None
+    ));
+}
+
+#[test]
+fn every_dynamic_readiness_branch_has_all_supported_translations() {
+    let config = stt("whisper", "zh", "zh-CN", false);
+    let cases = [
+        None,
+        Some(json!({"idle_reason":"not downloaded"})),
+        Some(json!({"idle_reason":"did not load"})),
+        Some(json!({"idle_reason":"still loading"})),
+        Some(json!({"idle_reason":"other"})),
+        Some(json!({"download":{"running":true,"bytes":42,"total":100}})),
+        Some(json!({"download":{"running":true,"bytes":0,"total":0}})),
+    ];
+    for value in cases {
+        let status = value.as_ref().map(SttStatus::parse);
+        let english = voice::whisper_not_ready(Some(&config), status.as_ref(), EN).unwrap();
+        for language in [ZH, Language::TraditionalChinese, Language::Japanese] {
+            let translated =
+                voice::whisper_not_ready(Some(&config), status.as_ref(), language).unwrap();
+            assert_ne!(translated, english, "{english}");
+        }
+    }
+    let scene = staged(Scene::VoiceDownloading).unwrap();
+    let failure = deck_gui_core::voice_failure::VoiceFailure {
+        code: "no_on_device".into(),
+        reason: deck_gui_core::voice_failure::FailureReason::OfflineLanguage,
+        at: openwalkietalkie_app::present::now(),
+        engine: "apple".into(),
+        locale: "zh-CN".into(),
+        language: "zh".into(),
+    };
+    let notice = voice::failure_notice(&failure, Some(&scene.stt_config), Some(&scene.whisper), EN);
+    assert!(notice.contains("Wait for it to finish"));
+    assert!(!notice.contains("Use Whisper"));
 }

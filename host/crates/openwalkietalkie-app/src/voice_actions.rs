@@ -141,6 +141,7 @@ impl Shell {
                         this.took_context_config(&value, window, cx);
                         this.voice.config_missing = false;
                         this.voice.asked = true;
+                        this.reconcile_voice_failure();
                     }
                     Err(e) => match refusal(&e) {
                         Refusal::Missing => this.voice.config_missing = true,
@@ -165,10 +166,24 @@ impl Shell {
         self.refresh_voice_test(window, cx);
     }
 
+    fn reconcile_voice_failure(&mut self) {
+        if self.state.last_voice_failure().is_some_and(|failure| {
+            super::voice::failure_resolved(
+                failure,
+                self.voice.stt_config.as_ref(),
+                self.voice.whisper.as_ref(),
+                self.voice.engines.as_ref(),
+            )
+        }) {
+            self.state.clear_voice_failure();
+        }
+    }
+
     pub(crate) fn refresh_voice_engines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ask(UiAction::VoiceEngines, window, cx, |this, result, _, _| {
             if let Ok(value) = result {
                 this.voice.engines = Some(Engines::parse(&value));
+                this.reconcile_voice_failure();
             }
         });
     }
@@ -185,6 +200,7 @@ impl Shell {
                     let status = SttStatus::parse(&value);
                     let busy = status.downloading() || status.loading;
                     this.voice.whisper = Some(status);
+                    this.reconcile_voice_failure();
                     if busy {
                         this.schedule_stt_poll(window, cx);
                     }
@@ -391,6 +407,7 @@ impl Shell {
                         cx,
                     );
                     this.voice.whisper = Some(status);
+                    this.reconcile_voice_failure();
                     this.schedule_stt_poll(window, cx);
                     this.refresh_voice(true, window, cx);
                 }

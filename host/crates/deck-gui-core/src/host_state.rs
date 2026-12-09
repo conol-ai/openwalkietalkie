@@ -631,6 +631,10 @@ impl HostState {
         &self.mirror
     }
 
+    pub fn clear_voice_failure(&mut self) {
+        self.last_voice_failure = None;
+    }
+
     pub fn last_voice_failure(&self) -> Option<&crate::voice_failure::VoiceFailure> {
         self.last_voice_failure.as_ref()
     }
@@ -814,6 +818,9 @@ impl HostState {
             }
             EventKind::VoiceState => {
                 self.fold_voice_state(event);
+                if data["state"] == "ended" && data["empty"] == false {
+                    self.clear_voice_failure();
+                }
                 if data["state"] == "aborted" {
                     if let Some(code) = data.get("error").and_then(Value::as_str) {
                         let reason = crate::voice_failure::FailureReason::classify(

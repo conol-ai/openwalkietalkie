@@ -1805,3 +1805,36 @@ fn voice_failures_keep_only_metadata_and_coalesce_toasts_for_thirty_seconds() {
         matches!(&effects[..], [HostEffect::Toast(line)] if line.contains("1110") && !line.contains("private"))
     );
 }
+
+#[test]
+fn resolved_voice_failure_can_be_cleared_without_resetting_toast_coalescing() {
+    let mut state = HostState::detached();
+    // Reuse the event helper; clearing history must not create another toast.
+    let failure = event(
+        1,
+        EventKind::VoiceState,
+        json!({"state":"aborted", "error":"no_device"}),
+    );
+    state.handle_event(failure);
+    assert!(state.last_voice_failure().is_some());
+    state.handle_event(event(
+        2,
+        EventKind::VoiceState,
+        json!({"state":"ended", "empty":false}),
+    ));
+    assert!(state.last_voice_failure().is_none());
+    state.handle_event(event(
+        3,
+        EventKind::VoiceState,
+        json!({"state":"aborted", "error":"no_device"}),
+    ));
+    assert!(state.last_voice_failure().is_some());
+    state.clear_voice_failure();
+    assert!(state.last_voice_failure().is_none());
+    let effects = state.handle_event(event(
+        4,
+        EventKind::VoiceState,
+        json!({"state":"aborted", "error":"no_device"}),
+    ));
+    assert!(!effects.iter().any(|e| matches!(e, HostEffect::Toast(_))));
+}

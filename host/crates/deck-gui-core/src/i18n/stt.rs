@@ -34,7 +34,7 @@ pub const STRINGS: &[Entry] = &[
     ("Check the recognition model and speech language, then try again.", "检查识别模型和语言，然后重试。", "檢查辨識模型和語言，然後重試。", "認識モデルと言語を確認して再試行してください。"),
     ("Speech recognition failed for an unknown reason.", "语音识别因未知原因失败。", "語音辨識因未知原因失敗。", "原因不明の音声認識エラーが発生しました。"),
     ("Check the microphone and recognition settings, then try again.", "检查麦克风和识别设置，然后重试。", "檢查麥克風和辨識設定，然後重試。", "マイクと認識設定を確認して再試行してください。"),
-    ("Last press failed: {0} {1}", "上次按键识别失败：{0} {1}", "上次按鍵辨識失敗：{0} {1}", "前回のボタン操作で認識に失敗しました: {0} {1}"),
+    ("Last press failed: {0} {1}", "上次按键识别失败：{0}{1}", "上次按鍵辨識失敗：{0}{1}", "前回のボタン操作で認識に失敗しました: {0} {1}"),
     ("Whisper is selected. Waiting for model status.", "已选择 Whisper，正在读取模型状态。", "已選擇 Whisper，正在讀取模型狀態。", "Whisper が選択されています。モデルの状態を確認しています。"),
     ("Whisper is downloading ({0}%).", "Whisper 正在下载（{0}%）。", "Whisper 正在下載（{0}%）。", "Whisper をダウンロード中です（{0}%）。"),
     ("Whisper is downloading.", "Whisper 正在下载。", "Whisper 正在下載。", "Whisper をダウンロード中です。"),
@@ -42,14 +42,15 @@ pub const STRINGS: &[Entry] = &[
     ("Whisper is selected and loading.", "已选择 Whisper，正在加载模型。", "已選擇 Whisper，正在載入模型。", "Whisper が選択され、読み込み中です。"),
     ("Whisper is selected but its model is not downloaded.", "已选择 Whisper，但尚未下载模型。", "已選擇 Whisper，但尚未下載模型。", "Whisper が選択されていますが、モデルが未ダウンロードです。"),
     ("Whisper is selected but is not ready. Check the model status.", "已选择 Whisper，但尚未就绪。请检查模型状态。", "已選擇 Whisper，但尚未就緒。請檢查模型狀態。", "Whisper が選択されていますが、準備ができていません。モデルの状態を確認してください。"),
-    ("Agent-directed presses will fail while Whisper is not ready: Apple cannot recognise this language offline. Wait for Whisper to finish, or choose an offline language. Conol chats may still use Conol's recogniser.", "Whisper 就绪前，发给助手 的按键会失败，因为 Apple 无法离线识别此语言。请等待 Whisper 完成，或选择可离线识别的语言。Conol 对话仍可能由 Conol 识别。", "Whisper 就緒前，發給助手 的按鍵會失敗，因為 Apple 無法離線辨識此語言。請等待 Whisper 完成，或選擇可離線辨識的語言。Conol 對話仍可能由 Conol 辨識。", "Whisper の準備ができるまで、エージェント宛ての操作は失敗します。Apple はこの言語をオフライン認識できません。Whisper の完了を待つか、対応言語を選んでください。Conol チャットは Conol の認識を使える場合があります。"),
-    ("Agent-directed presses will fail: Apple cannot recognise this language offline. Download or retry the Whisper model, or choose an offline language. Conol chats may still use Conol's recogniser.", "发给助手 的按键会失败，因为 Apple 无法离线识别此语言。请下载或重试 Whisper 模型，或选择可离线识别的语言。Conol 对话仍可能由 Conol 识别。", "發給助手 的按鍵會失敗，因為 Apple 無法離線辨識此語言。請下載或重試 Whisper 模型，或選擇可離線辨識的語言。Conol 對話仍可能由 Conol 辨識。", "エージェント宛ての操作は失敗します。Apple はこの言語をオフライン認識できません。Whisper モデルをダウンロードし直すか、対応言語を選んでください。Conol チャットは Conol の認識を使える場合があります。"),
+    ("Agent-directed presses will fail while Whisper is not ready: Apple cannot recognise this language offline. Wait for Whisper to finish, or choose an offline language. Conol chats may still use Conol's recogniser.", "Whisper 就绪前，发给助手的按键会失败，因为 Apple 无法离线识别此语言。请等待 Whisper 完成，或选择可离线识别的语言。Conol 对话仍可能由 Conol 识别。", "Whisper 就緒前，發給助理的按鍵會失敗，因為 Apple 無法離線辨識此語言。請等待 Whisper 完成，或選擇可離線辨識的語言。Conol 對話仍可能由 Conol 辨識。", "Whisper の準備ができるまで、エージェント宛ての操作は失敗します。Apple はこの言語をオフライン認識できません。Whisper の完了を待つか、対応言語を選んでください。Conol チャットは Conol の認識を使える場合があります。"),
+    ("Agent-directed presses will fail: Apple cannot recognise this language offline. Download or retry the Whisper model, or choose an offline language. Conol chats may still use Conol's recogniser.", "发给助手的按键会失败，因为 Apple 无法离线识别此语言。请下载或重试 Whisper 模型，或选择可离线识别的语言。Conol 对话仍可能由 Conol 识别。", "發給助理的按鍵會失敗，因為 Apple 無法離線辨識此語言。請下載或重試 Whisper 模型，或選擇可離線辨識的語言。Conol 對話仍可能由 Conol 辨識。", "エージェント宛ての操作は失敗します。Apple はこの言語をオフライン認識できません。Whisper モデルをダウンロードし直すか、対応言語を選んでください。Conol チャットは Conol の認識を使える場合があります。"),
     ("Apple cannot recognise this language offline on this Mac. Use Whisper or choose an offline language. Server recognition can only be enabled in config.toml and sends speech off this Mac.", "Apple 无法在这台 Mac 上离线识别此语言。请使用 Whisper 或选择可离线识别的语言。联网识别只能在 config.toml 中启用，启用后会将语音发送到此 Mac 之外。", "Apple 無法在這台 Mac 上離線辨識此語言。請使用 Whisper 或選擇可離線辨識的語言。連網辨識只能在 config.toml 中啟用，啟用後會將語音傳送到此 Mac 之外。", "この Mac では Apple はこの言語をオフライン認識できません。Whisper または対応言語を使ってください。サーバー認識は config.toml でのみ有効にでき、音声がこの Mac の外部に送信されます。"),
     ("Use Whisper", "使用 Whisper", "使用 Whisper", "Whisper を使う"),
     ("Download Whisper model", "下载 Whisper 模型", "下載 Whisper 模型", "Whisper モデルをダウンロード"),
     ("{0} — Requires network", "{0} — 需要联网", "{0} — 需要連網", "{0} — ネット接続が必要"),
     ("Model removed. Apple's recogniser remains selected.", "模型已移除。仍选用 Apple 识别器。", "模型已移除。仍選用 Apple 辨識器。", "モデルを削除しました。Apple の認識が引き続き選択されています。"),
-    ("{0} Apple's recogniser handles agent-directed presses until Whisper is ready.", "{0} Whisper 就绪前，发给助手的按键由 Apple 识别器处理。", "{0} Whisper 就緒前，發給助手的按鍵由 Apple 辨識器處理。", "{0} Whisper の準備ができるまで、エージェント宛ての操作は Apple が認識します。"),
+    ("{0} Apple's recogniser handles agent-directed presses until Whisper is ready.", "{0}Whisper 就绪前，发给助手的按键由 Apple 识别器处理。", "{0}Whisper 就緒前，發給助理的按鍵由 Apple 辨識器處理。", "{0} Whisper の準備ができるまで、エージェント宛ての操作は Apple が認識します。"),
+    ("{0} {1}", "{0}{1}", "{0}{1}", "{0}{1}"),
 ];
 
 #[test]
