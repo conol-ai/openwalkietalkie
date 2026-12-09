@@ -101,6 +101,14 @@ pub fn chime_complaint(report: &TestReport, language: Language) -> Option<String
     (report.played != Some(true)).then(|| present::test_headline_localized(report, language))
 }
 
+pub fn removed_stt_notice(status: &SttStatus) -> &'static str {
+    if status.engine == "whisper" {
+        "Model removed. Whisper remains selected; Apple's recogniser handles presses until the model is ready."
+    } else {
+        "Model removed. Apple's recogniser remains selected."
+    }
+}
+
 impl Shell {
     // ---- reading -----------------------------------------------------------------
 
@@ -406,7 +414,7 @@ impl Shell {
                 Ok(value) => {
                     this.voice.whisper = Some(SttStatus::parse(&value));
                     this.toast(
-                        this.tr("Model removed. Apple's recogniser from the next press."),
+                        removed_stt_notice(this.voice.whisper.as_ref().unwrap()),
                         window,
                         cx,
                     );

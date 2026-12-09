@@ -1253,6 +1253,13 @@ impl Core {
                 (false, false, Some("no local recogniser in this build".to_string()))
             }
         };
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+        let idle_reason = self.whisper.as_ref().map_or_else(
+            || Some("no local recogniser in this build".to_string()),
+            |whisper| whisper.idle_reason(&settings),
+        );
+        #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+        let idle_reason = Some("no local recogniser in this build");
         let catalogue: Vec<serde_json::Value> = crate::stt::MODELS
             .iter()
             .map(|m| serde_json::json!({"name": m.name, "bytes": m.bytes, "about": m.about}))
@@ -1265,6 +1272,7 @@ impl Core {
             "total": crate::stt::model(&settings.model).map_or(0, |m| m.bytes),
             "present": present,
             "loaded": loaded,
+            "idle_reason": idle_reason,
             "loading": loading,
             "load_error": load_error,
             "download": self.stt_install.status().map(|p| p.json()),

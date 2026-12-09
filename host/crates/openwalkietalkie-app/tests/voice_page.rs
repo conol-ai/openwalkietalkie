@@ -1163,7 +1163,9 @@ fn every_word_the_page_says_has_a_row() {
     // lines one of two by platform, `voice::here`, which the scanner does
     // not read: `the_windows_words_have_rows` holds their Windows forms;
     // 116 with the Microphone row's turned-off line and its note.)
-    assert_eq!(i18n::literals(source).len(), 116);
+    // The removal notice is now an English diagnostic chosen from the actual
+    // engine status, alongside the new failure guidance, rather than a lookup.
+    assert_eq!(i18n::literals(source).len(), 115);
 }
 
 /// A fresh test service's own replies (`deck-gui-core`'s recorded fixtures,
@@ -1288,4 +1290,49 @@ fn server_only_language_warns_before_a_press() {
     config.allow_server = false;
     config.locale = "en-US".into();
     assert!(voice::language_warning(Some(&config), Some(&engines)).is_none());
+}
+
+#[test]
+fn selected_whisper_shows_runtime_readiness_and_blocked_fallback() {
+    let config = stt("whisper", "zh", "zh-CN", false);
+    let engines = Engines::parse(
+        &json!({"stt":[{"id":"apple", "locale_support":[{"locale":"zh-CN", "on_device":false}]}]}),
+    );
+    for (reason, category) in [
+        ("the model is not downloaded", "not downloaded"),
+        ("the model did not load: invalid model", "loading failed"),
+        ("the model is still loading", "loading"),
+        ("unavailable", "other"),
+    ] {
+        let status = SttStatus::parse(&json!({"idle_reason":reason}));
+        let line = voice::whisper_not_ready(Some(&config), Some(&status)).unwrap();
+        assert!(line.contains("Whisper is selected but not ready"));
+        assert!(line.contains(category));
+        assert!(line.contains(reason));
+        assert!(
+            voice::fallback_failure_warning(Some(&config), Some(&status), Some(&engines))
+                .unwrap()
+                .contains("Presses will fail")
+        );
+    }
+    let ready = whisper_here();
+    assert!(voice::whisper_not_ready(Some(&config), Some(&ready)).is_none());
+    assert!(voice::fallback_failure_warning(Some(&config), Some(&ready), Some(&engines)).is_none());
+}
+
+#[test]
+fn removing_a_model_describes_the_engine_that_remains_selected() {
+    use openwalkietalkie_app::voice_actions::removed_stt_notice;
+    let whisper = SttStatus::parse(&json!({"engine":"whisper", "present":false}));
+    assert!(removed_stt_notice(&whisper).contains("Whisper remains selected"));
+    assert!(removed_stt_notice(&whisper).contains("until the model is ready"));
+    let apple = SttStatus::parse(&json!({"engine":"apple", "present":false}));
+    assert!(removed_stt_notice(&apple).contains("Apple's recogniser remains selected"));
+}
+
+#[test]
+fn the_download_screenshot_fixture_exposes_the_blocked_apple_fallback() {
+    let scene = staged(Scene::VoiceDownloading).unwrap();
+    assert!(voice::language_warning(Some(&scene.stt_config), Some(&scene.engines)).is_some());
+    assert!(voice::fallback_failure_warning(Some(&scene.stt_config), Some(&scene.whisper), Some(&scene.engines)).is_some());
 }

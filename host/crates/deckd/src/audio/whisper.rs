@@ -245,7 +245,7 @@ impl WhisperStt {
     }
 
     /// Why Apple's recogniser takes the next press, if it does.
-    fn idle_reason(&self, settings: &Settings) -> Option<String> {
+    pub(crate) fn idle_reason(&self, settings: &Settings) -> Option<String> {
         if !settings.enabled {
             return Some("[voice.stt] engine is not \"whisper\"".into());
         }

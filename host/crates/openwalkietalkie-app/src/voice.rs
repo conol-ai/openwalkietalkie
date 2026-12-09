@@ -275,12 +275,46 @@ fn usable(present: bool, load_error: Option<&str>) -> bool {
 pub fn recognises(config: &SttConfig, status: Option<&SttStatus>) -> Option<Recogniser> {
     match recogniser(config)? {
         Recogniser::Whisper
-            if status.is_some_and(|s| !usable(s.present, s.load_error.as_deref())) =>
+            if status.is_some_and(|s| {
+                s.idle_reason.is_some() || !usable(s.present, s.load_error.as_deref())
+            }) =>
         {
             Some(Recogniser::Apple)
         }
         chosen => Some(chosen),
     }
+}
+
+/// The runtime's prose is classified for display, without inventing new wire codes.
+pub fn whisper_not_ready(config: Option<&SttConfig>, status: Option<&SttStatus>) -> Option<String> {
+    if !config?.whisper_selected() {
+        return None;
+    }
+    let Some(status) = status else {
+        return Some("Whisper is selected but not ready: waiting for model status. Apple's recogniser handles presses until Whisper is ready.".into());
+    };
+    let reason = status.idle_reason.as_deref();
+    let category = match reason {
+        Some(r) if r.contains("not downloaded") => "not downloaded",
+        Some(r) if r.contains("did not load") => "loading failed",
+        Some(r) if r.contains("still loading") => "loading",
+        Some(_) => "other",
+        None if !status.present => "not downloaded",
+        None if status.load_error.is_some() => "loading failed",
+        None if status.loading || !status.loaded => "loading",
+        None => return None,
+    };
+    let detail = reason.unwrap_or(category);
+    Some(format!("Whisper is selected but not ready ({category}): {detail}. Apple's recogniser handles presses until Whisper is ready."))
+}
+
+pub fn fallback_failure_warning(
+    config: Option<&SttConfig>,
+    status: Option<&SttStatus>,
+    engines: Option<&Engines>,
+) -> Option<&'static str> {
+    (whisper_not_ready(config, status).is_some() && language_warning(config, engines).is_some()).then_some(
+        "Presses will fail: Whisper is not ready and Apple's recogniser cannot recognise this language offline on this Mac. Download the Whisper model or choose an offline language. Server recognition is disabled.")
 }
 
 /// A provider's name as it calls itself, or its id when this window does not
@@ -1465,10 +1499,42 @@ impl Shell {
             Recogniser::Apple => 0,
             Recogniser::Whisper => members.len() - 1,
         });
+        let readiness = whisper_not_ready(config, self.voice.whisper.as_ref());
+        let failure = fallback_failure_warning(
+            config,
+            self.voice.whisper.as_ref(),
+            self.voice.engines.as_ref(),
+        );
         ui::Group::new("voice-recognition", Layout::Column)
             .card(p)
             .selected(at)
             .members(members)
+            .when_some(readiness, |card, line| card.after(Row::new().title(line)))
+            .when_some(failure, |card, warning| {
+                card.after(
+                    v_flex()
+                        .gap(px(8.))
+                        .p(px(12.))
+                        .child(div().text_color(p.bad_text).child(ui::para(warning)))
+                        .child(
+                            Btn::new("voice-fallback-download", "Download Whisper model")
+                                .disabled(
+                                    !enabled
+                                        || self
+                                            .voice
+                                            .whisper
+                                            .as_ref()
+                                            .is_some_and(|status| status.downloading() || status.loading),
+                                )
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        let load = this.voice.whisper.as_ref().is_some_and(|status| status.load_error.is_some());
+                                        this.retry_stt(load, window, cx);
+                                    }),
+                                ),
+                        ),
+                )
+            })
             .after(conol)
     }
 
