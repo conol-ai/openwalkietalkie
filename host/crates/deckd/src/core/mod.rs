@@ -473,9 +473,11 @@ impl Core {
     /// cell, the voice pool, `voice.engines` and `config.get`'s hint read it
     /// from there as they always did.
     pub fn set_config(&mut self, config: Arc<Config>) {
-        #[cfg(target_os = "macos")]
-        crate::audio::apple::invalidate_locale_support();
         let config = self.voice_key.overlay(config);
+        #[cfg(target_os = "macos")]
+        if voice_capabilities_changed(&self.config, &config) {
+            crate::audio::apple::invalidate_locale_support();
+        }
         self.guard.require_trusted = config.trust.require_trusted_for_allow;
         // The rest of `[trust]` lives in the verifier, which the doors hold
         // behind an `Arc` — it re-reads its requirements rather than being
@@ -7500,4 +7502,19 @@ mod context_tests {
         assert_eq!(finals(&mut c), ["git status"]);
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn voice_capabilities_changed(before: &Config, after: &Config) -> bool {
+    before.voice != after.voice
+}
+
+#[test]
+fn only_voice_configuration_changes_invalidate_capabilities() {
+    let before = Config::default();
+    let mut after = before.clone();
+    after.privacy.log_content = !after.privacy.log_content;
+    assert!(!voice_capabilities_changed(&before, &after));
+    after.voice.stt.locale = "zh-CN".into();
+    assert!(voice_capabilities_changed(&before, &after));
 }
