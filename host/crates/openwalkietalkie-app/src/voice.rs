@@ -828,7 +828,7 @@ pub fn language_warning(
     let config = config?;
     // A selected Whisper model has one combined explanation in Recognition.
     (!config.whisper_selected() && !config.allow_server && apple_needs_network(engines, &config.locale, config, status)).then(|| language.text(
-        "Apple cannot recognise this language offline on this Mac. Use Whisper or choose an offline language. Server recognition can only be enabled in config.toml and sends speech off this Mac."))
+        "Apple cannot recognise this language offline on this computer. Use Whisper or choose an offline language. Server recognition can only be enabled in config.toml and sends speech off this computer."))
 }
 
 pub fn offer_whisper(

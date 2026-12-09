@@ -202,6 +202,18 @@ mod tests {
         assert!(!has_entry(""));
     }
     #[test]
+    fn no_builtin_english_key_names_the_mac() {
+        // `text()` rewrites the whole word Mac to PC on Windows before it looks a
+        // row up, so a built-in key containing it can never equal its own English
+        // there. Tables installed with `extend()` are exempt: they pair
+        // "on this Mac" with "on this PC" and choose with `here()`.
+        for table in tables() {
+            for entry in table {
+                assert!(!entry.0.contains(" Mac"), "{}", entry.0);
+            }
+        }
+    }
+    #[test]
     fn interpolation_preserves_host_text_and_unknown_keys() {
         for language in Language::ALL {
             assert_eq!(language.text("Untranslated user content"), "Untranslated user content");
