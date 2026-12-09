@@ -353,8 +353,12 @@ pub fn recognition_notice(
     language: Language,
 ) -> Option<String> {
     let readiness = whisper_not_ready(config, status, language)?;
+    // While Whisper is coming down or loading, its row already says so
+    // ("Downloading 42%", "Loading…"): the warning starts at the consequence.
+    let busy = status.is_some_and(|s| s.downloading() || s.loading);
     Some(
         match fallback_failure_warning(config, status, engines, language) {
+            Some(warning) if busy => warning.into(),
             Some(warning) => language.format("{0} {1}", &[&readiness, warning]),
             None if config
                 .is_some_and(|config| recognises(config, status) == Some(Recogniser::Apple)) =>
