@@ -1394,7 +1394,7 @@ fn ready_whisper_never_shows_apple_network_controls_for_chinese() {
 }
 
 #[test]
-fn an_active_download_has_one_explanation_and_no_download_request() {
+fn an_active_download_state_lives_on_the_row_and_not_in_the_notice() {
     let scene = staged(Scene::VoiceDownloading).unwrap();
     let notice = voice::recognition_notice(
         Some(&scene.stt_config),
@@ -1403,7 +1403,10 @@ fn an_active_download_has_one_explanation_and_no_download_request() {
         EN,
     )
     .unwrap();
-    assert!(notice.contains("downloading (42%)"));
+    // The Whisper row carries "Downloading 42%" and Cancel; the notice only
+    // gives the consequence and the next step.
+    assert!(!notice.contains("downloading (42%)"));
+    assert!(notice.starts_with("Agent-directed presses will fail while Whisper is not ready"));
     assert!(!notice.contains("not downloaded"));
     assert!(!notice.contains("Download or retry"));
     assert!(notice.contains("Wait for Whisper"));

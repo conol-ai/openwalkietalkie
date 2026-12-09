@@ -1051,6 +1051,35 @@ pub fn staged(scene: Scene) -> Option<Staged> {
                 false,
             )
         }
+        Scene::VoiceModelAbsent => {
+            // The customer's state: the selected model is absent, no download
+            // has started, and Apple's zh-CN fallback needs a server.
+            let mut fallback = engines("apple");
+            fallback.selected_stt = Some("whisper".into());
+            fallback.stt[0].locale_support = WHISPER_LOCALES
+                .iter()
+                .map(|locale| ((*locale).to_string(), *locale != "zh-CN"))
+                .collect();
+            let mut whisper = model("whisper", WHISPER, false, false);
+            whisper["idle_reason"] = json!("the model large-v3-turbo is not downloaded");
+            whisper["download"] = Value::Null;
+            (
+                (
+                    fallback,
+                    config(
+                        json!({"stt.engine": "whisper", "stt.language": "zh",
+                               "stt.locale": "zh-CN", "stt.companion": true}),
+                        json!({"tts.engine": "cloud", "tts.provider": "openai",
+                               "tts.api_key": "", "tts.model": ""}),
+                    ),
+                    whisper,
+                    model("cloud", KOKORO, false, false),
+                    json!({"question": null, "voice": {
+                        "state": "expired", "at": "2026-11-11T09:57:30.000Z", "heard": null}}),
+                ),
+                false,
+            )
+        }
         Scene::VoiceKey => {
             let mut kokoro = model("cloud", KOKORO, false, false);
             kokoro["download"] = json!({
