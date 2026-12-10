@@ -18,11 +18,10 @@ use openwalkietalkie_app::shots::Scene;
 use openwalkietalkie_app::voice::{
     ask_button_id, ask_on_choosing_apple, bluetooth_grant, dialog_provider, key_kept, key_tail,
     locale_language, locale_name, microphone_note, microphone_reported, microphone_row, percent,
-    provider_name, recogniser, recognises, save_key_action, signal_path,
-    speaks, speech_choice, speech_grant, speech_language_action, speech_locales, speech_note,
-    speech_reported, speech_row, speech_state, staged, stt_slot, synthesiser, test_line, tts_slot,
-    Grant, Offer, Recogniser, Route, Slot, SpeechChoice, Stop, Synthesiser, TestLine,
-    NAMED_LOCALES,
+    provider_name, recogniser, recognises, save_key_action, signal_path, speaks, speech_choice,
+    speech_grant, speech_language_action, speech_locales, speech_note, speech_reported, speech_row,
+    speech_state, staged, stt_slot, synthesiser, test_line, tts_slot, Grant, Offer, Recogniser,
+    Route, Slot, SpeechChoice, Stop, Synthesiser, TestLine, NAMED_LOCALES,
 };
 use openwalkietalkie_app::voice_actions::{
     chime_complaint, refusal, write_failure, Prompts, Refusal,
@@ -650,7 +649,10 @@ fn the_microphone_row_asks_only_when_pressed_and_says_what_to_do_when_denied() {
             _ => Permission::Denied,
         };
         assert_eq!(microphone_row(state, None, ZH).word, zh);
-        assert_eq!(microphone_row(state, None, Language::TraditionalChinese).word, hant);
+        assert_eq!(
+            microphone_row(state, None, Language::TraditionalChinese).word,
+            hant
+        );
         assert_eq!(microphone_row(state, None, Language::Japanese).word, ja);
     }
     assert_eq!(ZH.text("Microphone"), "麦克风");
@@ -658,7 +660,11 @@ fn the_microphone_row_asks_only_when_pressed_and_says_what_to_do_when_denied() {
     assert!(ZH
         .text(microphone_note(Permission::Denied))
         .contains("隐私与安全性 > 麦克风"));
-    for state in [Permission::Granted, Permission::NotDetermined, Permission::Unknown] {
+    for state in [
+        Permission::Granted,
+        Permission::NotDetermined,
+        Permission::Unknown,
+    ] {
         assert!(
             microphone_note(state).contains("the deck's does not need it"),
             "{state:?}"
@@ -1261,12 +1267,7 @@ fn a_fresh_test_services_own_replies_draw_apple_on_both_cards_and_offer_both_dow
     let apple = recogniser(&stt) == Some(Recogniser::Apple);
     let reported = speech_reported(&recorded(RECORDED_PERM));
     assert_eq!(
-        speech_grant(
-            speech_state(permissions.speech, reported),
-            apple,
-            false,
-            EN
-        ),
+        speech_grant(speech_state(permissions.speech, reported), apple, false, EN),
         Grant {
             word: "Not checked",
             tone: Tone::Gray,
@@ -1449,7 +1450,7 @@ fn detecting_apple_capabilities_never_label_a_language_as_network_only() {
 
 #[test]
 fn chinese_notices_join_sentences_without_extra_spaces_and_use_local_terms() {
-    use deck_gui_core::voice_failure::{VoiceFailure, FailureReason};
+    use deck_gui_core::voice_failure::{FailureReason, VoiceFailure};
     let scene = staged(Scene::VoiceDownloading).unwrap();
     let failure = VoiceFailure {
         code: "no_on_device".into(),
@@ -1491,7 +1492,7 @@ fn chinese_notices_join_sentences_without_extra_spaces_and_use_local_terms() {
 
 #[test]
 fn a_resolved_offline_language_failure_is_removed_from_the_current_page() {
-    use deck_gui_core::voice_failure::{VoiceFailure, FailureReason};
+    use deck_gui_core::voice_failure::{FailureReason, VoiceFailure};
     let failure = VoiceFailure {
         code: "no_on_device".into(),
         reason: FailureReason::OfflineLanguage,

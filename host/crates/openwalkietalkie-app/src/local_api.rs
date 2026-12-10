@@ -735,14 +735,25 @@ mod tests {
     #[test]
     fn the_scopes_that_read_or_steer_a_session_are_folded_and_none_is_left_out() {
         let words = scope_words();
-        assert_eq!(words.len(), Scope::ALL.len(), "every scope is still offered");
+        assert_eq!(
+            words.len(),
+            Scope::ALL.len(),
+            "every scope is still offered"
+        );
         let folded: Vec<&str> = words
             .iter()
             .filter(|word| advanced(word))
             .map(String::as_str)
             .collect();
         assert_eq!(folded, ["observe:content", "observe:raw", "operate"]);
-        for everyday in ["observe", "hooks:ingest", "agent", "voice", "device", "admin"] {
+        for everyday in [
+            "observe",
+            "hooks:ingest",
+            "agent",
+            "voice",
+            "device",
+            "admin",
+        ] {
             assert!(!advanced(everyday), "{everyday}");
         }
         assert!(!advanced("teleport"));

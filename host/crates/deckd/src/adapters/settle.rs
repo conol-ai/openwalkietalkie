@@ -65,7 +65,9 @@ fn signal(payload: &HookPayload) -> Option<Signal<'_>> {
     match payload.event() {
         "PostToolUse" | "PostToolUseFailure" | "PermissionDenied" => Some(Signal::Tool(
             payload.str("tool_name").unwrap_or_default(),
-            payload.get("tool_input").unwrap_or(&serde_json::Value::Null),
+            payload
+                .get("tool_input")
+                .unwrap_or(&serde_json::Value::Null),
         )),
         "Stop" | "StopFailure" | "UserPromptSubmit" | "SessionStart" | "SessionEnd" => {
             Some(Signal::Session(Outcome::Settled))
@@ -147,7 +149,9 @@ impl Settle {
 }
 
 fn digest(input: &serde_json::Value) -> String {
-    blake3::hash(input.to_string().as_bytes()).to_hex().to_string()
+    blake3::hash(input.to_string().as_bytes())
+        .to_hex()
+        .to_string()
 }
 
 /// What the window did with the asks it held, for the delivery record
@@ -205,15 +209,21 @@ mod tests {
         let (a, mut rx_bash) = settle.wait("s1", "Bash", &bash);
         let (b, mut rx_write) = settle.wait("s1", "Write", &serde_json::json!({"file_path": "x"}));
         // A parallel Read finishing settles nothing.
-        let read = payload(serde_json::json!({"session_id": "s1", "hook_event_name": "PostToolUse",
-            "tool_name": "Read", "tool_input": {"file_path": "y"}}));
+        let read = payload(
+            serde_json::json!({"session_id": "s1", "hook_event_name": "PostToolUse",
+            "tool_name": "Read", "tool_input": {"file_path": "y"}}),
+        );
         assert_eq!(settle.observe(&read), 0);
         // The same tool with another input is another call.
-        let other = payload(serde_json::json!({"session_id": "s1", "hook_event_name": "PostToolUse",
-            "tool_name": "Bash", "tool_input": {"command": "ls"}}));
+        let other = payload(
+            serde_json::json!({"session_id": "s1", "hook_event_name": "PostToolUse",
+            "tool_name": "Bash", "tool_input": {"command": "ls"}}),
+        );
         assert_eq!(settle.observe(&other), 0);
-        let ran = payload(serde_json::json!({"session_id": "s1", "hook_event_name": "PostToolUse",
-            "tool_name": "Bash", "tool_input": bash}));
+        let ran = payload(
+            serde_json::json!({"session_id": "s1", "hook_event_name": "PostToolUse",
+            "tool_name": "Bash", "tool_input": bash}),
+        );
         assert_eq!(settle.observe(&ran), 1);
         assert_eq!(rx_bash.try_recv(), Ok(Outcome::Settled));
         assert!(rx_write.try_recv().is_err(), "the Write ask still waits");
@@ -227,8 +237,10 @@ mod tests {
         let settle = Settle::default();
         let (_, mut asked) = settle.wait("s1", "Bash", &serde_json::json!({}));
         let (_, mut elsewhere) = settle.wait("s2", "Bash", &serde_json::json!({}));
-        let prompt = payload(serde_json::json!({"session_id": "s1", "hook_event_name": "Notification",
-            "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash"}));
+        let prompt = payload(
+            serde_json::json!({"session_id": "s1", "hook_event_name": "Notification",
+            "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash"}),
+        );
         assert_eq!(settle.observe(&prompt), 1);
         assert_eq!(asked.try_recv(), Ok(Outcome::Ask));
         for event in ["UserPromptSubmit", "Stop"] {
@@ -237,8 +249,10 @@ mod tests {
             assert_eq!(settle.observe(&moved), 1, "{event}");
             assert_eq!(rx.try_recv(), Ok(Outcome::Settled), "{event}");
         }
-        let idle = payload(serde_json::json!({"session_id": "s2", "hook_event_name": "Notification",
-            "notification_type": "idle_prompt"}));
+        let idle = payload(
+            serde_json::json!({"session_id": "s2", "hook_event_name": "Notification",
+            "notification_type": "idle_prompt"}),
+        );
         assert_eq!(settle.observe(&idle), 1);
         assert_eq!(elsewhere.try_recv(), Ok(Outcome::Settled));
     }

@@ -43,7 +43,12 @@ impl Store {
                 && deliver == Deliver::Hold
                 && matches!(status, CardStatus::Pending | CardStatus::Snoozed)
             {
-                if self.snapshot.agents.get(&id).is_some_and(|a| self.is_muted(a)) {
+                if self
+                    .snapshot
+                    .agents
+                    .get(&id)
+                    .is_some_and(|a| self.is_muted(a))
+                {
                     // Held while its agent was muted, with a deadline already
                     // due (`card_set`): the core has parked it by now, so it
                     // can go back to its tool.

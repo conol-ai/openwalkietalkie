@@ -54,7 +54,11 @@ fn agent(id: &str) -> Agent {
         card: None,
         reply: None,
         messages: Vec::new(),
-        workflow_runs: Vec::new(), task: None, task_source: None, subagents: 0, workflow: None,
+        workflow_runs: Vec::new(),
+        task: None,
+        task_source: None,
+        subagents: 0,
+        workflow: None,
         chat_rev: 0,
         reply_rev: 0,
         voice: None,
@@ -205,7 +209,11 @@ fn an_event_the_mirror_already_holds_is_ignored_as_a_replay() {
     }
     assert_eq!(state.mirror().rev, 10);
     assert_eq!(state.folded(), 0);
-    assert_eq!(state.mirror().device.face, None, "the replay changed nothing");
+    assert_eq!(
+        state.mirror().device.face,
+        None,
+        "the replay changed nothing"
+    );
 }
 
 #[test]
@@ -222,7 +230,10 @@ fn a_rev_gap_asks_for_state_get_instead_of_folding_onto_a_stale_mirror() {
     assert!(state.resyncing());
     assert_eq!(state.mirror().rev, 10, "the mirror did not move");
     assert_eq!(
-        (state.mirror().device.link, state.mirror().device.fw.as_deref()),
+        (
+            state.mirror().device.link,
+            state.mirror().device.fw.as_deref()
+        ),
         (Link::Connected, Some("0.1.0")),
         "the event was refused, not applied half-way"
     );
@@ -409,7 +420,11 @@ fn killing_the_daemon_and_reconnecting_makes_the_mirror_whole_again() {
         };
         waits.push(after.as_millis() as u64);
         assert!(!state.connected());
-        assert_eq!(state.mirror().device.face, Some(1), "the mirror is kept, greyed");
+        assert_eq!(
+            state.mirror().device.face,
+            Some(1),
+            "the mirror is kept, greyed"
+        );
     }
     assert_eq!(waits, vec![250, 500, 1000, 2000, 4000, 5000]);
 
@@ -432,7 +447,10 @@ fn killing_the_daemon_and_reconnecting_makes_the_mirror_whole_again() {
     // The mirror is the daemon's again, not a merge of what we had: the
     // face we folded before the kill is gone because the daemon says so,
     // and its sessions are not this window's.
-    assert_eq!(serde_json::to_value(state.mirror()).unwrap(), mirrored(fresh));
+    assert_eq!(
+        serde_json::to_value(state.mirror()).unwrap(),
+        mirrored(fresh)
+    );
     assert_eq!(state.mirror().device.face, None);
     // And it folds forward from the new rev without a gap.
     assert!(state
@@ -507,10 +525,11 @@ fn every_snapshot_arrives_without_its_sessions() {
     };
     let mut state = HostState::detached();
     // The hello.
-    state.handle_event(AppEvent::Api(ApiEvent::Connected {
-        snapshot: busy(10),
-    }));
-    assert_eq!(serde_json::to_value(state.mirror()).unwrap(), mirrored(busy(10)));
+    state.handle_event(AppEvent::Api(ApiEvent::Connected { snapshot: busy(10) }));
+    assert_eq!(
+        serde_json::to_value(state.mirror()).unwrap(),
+        mirrored(busy(10))
+    );
     assert!(state.mirror().agents.is_empty());
     assert_eq!(state.mirror().focus, Focus::default());
     // A `state.get` reply, closing a hole.
@@ -520,13 +539,17 @@ fn every_snapshot_arrives_without_its_sessions() {
     let installed = ApiEvent::snapshot_reply(&reply).expect("a snapshot reply");
     assert!(state.handle_event(AppEvent::Api(installed)).is_empty());
     assert!(!state.resyncing());
-    assert_eq!(serde_json::to_value(state.mirror()).unwrap(), mirrored(busy(30)));
+    assert_eq!(
+        serde_json::to_value(state.mirror()).unwrap(),
+        mirrored(busy(30))
+    );
     // A reconnection.
     state.handle_event(AppEvent::Api(ApiEvent::Disconnected));
-    state.handle_event(AppEvent::Api(ApiEvent::Connected {
-        snapshot: busy(40),
-    }));
-    assert_eq!(serde_json::to_value(state.mirror()).unwrap(), mirrored(busy(40)));
+    state.handle_event(AppEvent::Api(ApiEvent::Connected { snapshot: busy(40) }));
+    assert_eq!(
+        serde_json::to_value(state.mirror()).unwrap(),
+        mirrored(busy(40))
+    );
     // Nothing the window holds names a session or says what it was doing.
     let held = serde_json::to_string(state.mirror()).unwrap();
     for word in ["ag_1", "ag_2", "cohdl-api", "Compiling", "psql"] {
@@ -552,7 +575,10 @@ fn no_agent_card_reply_order_focus_or_transcript_event_reaches_the_mirror() {
                    "title": "Run migrations on staging?"}}),
         ),
         (EventKind::AgentSlot, json!({"agent": "ag_2", "slot": 1})),
-        (EventKind::CardSet, json!({"agent": "ag_2", "card": card(17)})),
+        (
+            EventKind::CardSet,
+            json!({"agent": "ag_2", "card": card(17)}),
+        ),
         (
             EventKind::FocusChanged,
             json!({"agent": "ag_2", "slot": 1, "seq": 41, "source": "device"}),
@@ -793,7 +819,10 @@ fn a_press_and_a_spoken_reply_are_kept_without_whom_they_are_for() {
     assert_eq!((&ptt.agent, &ptt.card, &ptt.session), (&None, &None, &None));
     assert_eq!((ptt.utterance.as_str(), ptt.live), ("ut_10", true));
     let speaking = voice.speaking.as_ref().unwrap();
-    assert_eq!((speaking.utterance.as_str(), &speaking.agent), ("ut_11", &None));
+    assert_eq!(
+        (speaking.utterance.as_str(), &speaking.agent),
+        ("ut_11", &None)
+    );
 }
 
 #[test]
@@ -864,7 +893,10 @@ fn only_speech_not_yet_asked_raises_a_sheet_and_nothing_opens_settings_unasked()
         json!({"microphone": "denied", "speech": "denied"}),
     ));
     assert_eq!(effects, vec![]);
-    assert_eq!(state.mirror().voice.permissions.microphone, Permission::Denied);
+    assert_eq!(
+        state.mirror().voice.permissions.microphone,
+        Permission::Denied
+    );
     assert_eq!(state.mirror().voice.permissions.speech, Permission::Denied);
     // Re-emitting the same permissions says nothing new either.
     assert!(state
@@ -895,7 +927,10 @@ fn only_speech_not_yet_asked_raises_a_sheet_and_nothing_opens_settings_unasked()
             json!({"microphone": "denied", "speech": "denied", "bluetooth": "denied"}),
         ))
         .is_empty());
-    assert_eq!(state.mirror().voice.permissions.bluetooth, Permission::Denied);
+    assert_eq!(
+        state.mirror().voice.permissions.bluetooth,
+        Permission::Denied
+    );
 }
 
 #[test]
@@ -1169,13 +1204,22 @@ fn a_deck_profile_replaces_the_strip_settings_and_keys_but_not_the_language() {
     assert_eq!(mirror.device.deck.as_deref(), Some("5d41402a"));
     assert_eq!(mirror.faces, strip);
     assert_eq!((mirror.settings.speaker, mirror.settings.textsize), (2, 2));
-    assert_eq!((mirror.device.settings.speaker, mirror.device.settings.textsize), (2, 2));
+    assert_eq!(
+        (
+            mirror.device.settings.speaker,
+            mirror.device.settings.textsize
+        ),
+        (2, 2)
+    );
     assert_eq!(
         (mirror.settings.language, mirror.settings.language_revision),
         (3, 4)
     );
     assert_eq!(
-        (mirror.device.settings.language, mirror.device.settings.language_revision),
+        (
+            mirror.device.settings.language,
+            mirror.device.settings.language_revision
+        ),
         (3, 4)
     );
     assert_eq!(mirror.macros.keys().copied().collect::<Vec<_>>(), vec![6]);
@@ -1228,17 +1272,38 @@ fn a_malformed_status_or_key_layout_advances_the_rev_and_changes_nothing() {
         (EventKind::DeviceStatus, json!({})),
         (EventKind::DeviceStatus, json!("usb")),
         (EventKind::DeviceStatus, no_drops),
-        (EventKind::DeviceStatus, spoiled("transport", json!("carrier pigeon"))),
+        (
+            EventKind::DeviceStatus,
+            spoiled("transport", json!("carrier pigeon")),
+        ),
         (EventKind::DeviceStatus, spoiled("battery", json!("full"))),
         (EventKind::DeviceStatus, spoiled("battery", json!(300))),
         (EventKind::DeviceStatus, spoiled("charging", json!(1))),
-        (EventKind::DeviceStatus, spoiled("last", json!({"at": "yesterday"}))),
-        (EventKind::DeviceStatus, spoiled("drops", json!([{"why": "read"}]))),
+        (
+            EventKind::DeviceStatus,
+            spoiled("last", json!({"at": "yesterday"})),
+        ),
+        (
+            EventKind::DeviceStatus,
+            spoiled("drops", json!([{"why": "read"}])),
+        ),
         (EventKind::DeviceMacros, json!({"src": null, "keys": []})),
-        (EventKind::DeviceMacros, json!({"f": 300, "src": null, "keys": []})),
-        (EventKind::DeviceMacros, json!({"f": 3, "src": null, "keys": "cmd+b"})),
-        (EventKind::DeviceMacros, json!({"f": 3, "src": 7, "keys": []})),
-        (EventKind::DeviceMacros, json!({"f": 3, "src": null, "keys": [{"binding": "left"}]})),
+        (
+            EventKind::DeviceMacros,
+            json!({"f": 300, "src": null, "keys": []}),
+        ),
+        (
+            EventKind::DeviceMacros,
+            json!({"f": 3, "src": null, "keys": "cmd+b"}),
+        ),
+        (
+            EventKind::DeviceMacros,
+            json!({"f": 3, "src": 7, "keys": []}),
+        ),
+        (
+            EventKind::DeviceMacros,
+            json!({"f": 3, "src": null, "keys": [{"binding": "left"}]}),
+        ),
         (EventKind::DeviceMacros, json!({"f": 3, "src": null})),
     ];
     let count = samples.len() as u64;
@@ -1272,7 +1337,10 @@ fn a_link_that_goes_offline_clears_what_described_the_deck_on_it() {
     ));
     let device = &state.mirror().device;
     assert_eq!(device.fw.as_deref(), Some("0.13.0-openwalkietalkie"));
-    assert_eq!((device.face, device.transport), (Some(1), Some(Transport::Bluetooth)));
+    assert_eq!(
+        (device.face, device.transport),
+        (Some(1), Some(Transport::Bluetooth))
+    );
     // The store says the link went down with the firmware it still held,
     // then clears it: the mirror ends where the store does.
     state.handle_event(event(
@@ -1287,7 +1355,12 @@ fn a_link_that_goes_offline_clears_what_described_the_deck_on_it() {
     assert_eq!(device.face, None);
     assert!(!device.language_supported);
     assert_eq!(
-        (device.transport, device.battery, device.charging, device.board.as_deref()),
+        (
+            device.transport,
+            device.battery,
+            device.charging,
+            device.board.as_deref()
+        ),
         (None, None, None, None)
     );
     // The remembered deck and the drops are the status's to change, and
@@ -1310,7 +1383,10 @@ fn seen_is_false_until_the_service_first_answers_and_true_for_good_after() {
     state.handle_event(connected(10));
     assert!(state.seen() && state.connected());
     state.handle_event(AppEvent::Api(ApiEvent::Disconnected));
-    assert!(state.seen(), "a service that went away was still there once");
+    assert!(
+        state.seen(),
+        "a service that went away was still there once"
+    );
     assert!(!state.connected());
 }
 
@@ -1527,7 +1603,10 @@ fn a_port_another_program_holds_is_toasted_as_the_local_api_closed_and_never_as_
                 .into()
         )]
     );
-    assert_eq!(state.mirror().service.degraded.as_deref(), Some("port_in_use"));
+    assert_eq!(
+        state.mirror().service.degraded.as_deref(),
+        Some("port_in_use")
+    );
     // The same program starts answering on it: news, said by name.
     let effects = state.handle_event(event(
         12,
@@ -1538,8 +1617,7 @@ fn a_port_another_program_holds_is_toasted_as_the_local_api_closed_and_never_as_
     assert_eq!(
         effects,
         vec![HostEffect::Toast(
-            "Port 47201 is held by node, so the local API is closed until the port is free."
-                .into()
+            "Port 47201 is held by node, so the local API is closed until the port is free.".into()
         )]
     );
     // In every language, and never a word about Claude or its hooks.
@@ -1613,16 +1691,28 @@ fn a_malformed_payload_is_ignored_and_still_advances_the_rev() {
     // could crash by adding a field.
     for (rev, kind, data) in [
         (11, EventKind::DeviceSet, json!({"k": "nope", "v": 1})),
-        (12, EventKind::DeviceSet, json!({"k": "brightness", "v": "dim"})),
+        (
+            12,
+            EventKind::DeviceSet,
+            json!({"k": "brightness", "v": "dim"}),
+        ),
         (13, EventKind::DeviceLink, json!({"link": 7})),
         (14, EventKind::DeviceFaces, json!({"list": "all of them"})),
         (15, EventKind::DeviceFace, json!({"f": "six"})),
         (16, EventKind::UsageUpdated, json!({"usage": "lots"})),
         (17, EventKind::VoiceState, json!({"state": "arming"})),
-        (18, EventKind::VoiceRoute, json!({"route": "carrier pigeon"})),
+        (
+            18,
+            EventKind::VoiceRoute,
+            json!({"route": "carrier pigeon"}),
+        ),
         (19, EventKind::VoiceUtterance, json!({"phase": 3})),
         (20, EventKind::PermChanged, json!({"microphone": "maybe"})),
-        (21, EventKind::ServiceDegraded, json!({"reason": 7, "port": "high"})),
+        (
+            21,
+            EventKind::ServiceDegraded,
+            json!({"reason": 7, "port": "high"}),
+        ),
     ] {
         assert!(
             state.handle_event(event(rev, kind, data)).is_empty(),
@@ -1746,7 +1836,10 @@ fn the_whole_script_of_a_days_work_folds_to_the_daemons_own_snapshot() {
     voice.output_uid = Some("ble:FAKE".into());
     voice.input_uid = Some("ble:FAKE".into());
     voice.transport = Some(VoiceTransport::Ble);
-    assert_eq!(serde_json::to_value(state.mirror()).unwrap(), mirrored(expected));
+    assert_eq!(
+        serde_json::to_value(state.mirror()).unwrap(),
+        mirrored(expected)
+    );
     assert_eq!(state.gaps(), 0);
     assert_eq!(state.folded(), count);
 }

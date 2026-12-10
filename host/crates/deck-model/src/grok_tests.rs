@@ -20,10 +20,12 @@ fn hello(kinds: Option<u8>) -> DeviceLine {
 
 /// The kind the deck is told for `slot`, in a full projection of `snapshot`.
 fn kind_sent(snapshot: &Snapshot, slot: Slot) -> Option<Kind> {
-    project(snapshot, Ts(0)).into_iter().find_map(|op| match op {
-        DeviceOp::Put(Key::AgentState(s), HostLine::Agent { kind, .. }) if s == slot => kind,
-        _ => None,
-    })
+    project(snapshot, Ts(0))
+        .into_iter()
+        .find_map(|op| match op {
+            DeviceOp::Put(Key::AgentState(s), HostLine::Agent { kind, .. }) if s == slot => kind,
+            _ => None,
+        })
 }
 
 #[test]
@@ -67,7 +69,11 @@ fn a_grok_session_that_runs_somewhere_keeps_its_own_project() {
     session.kind = Kind::Grok;
     session.cwd = Some("/Users/owner/projects/openmicrodial".into());
     let res = sim
-        .api(Principal::Uid(501), SessionId(3), Request::AgentRegister(session))
+        .api(
+            Principal::Uid(501),
+            SessionId(3),
+            Request::AgentRegister(session),
+        )
         .expect("register");
     let id = AgentId(res["agent"].as_str().unwrap().to_string());
     assert_eq!(

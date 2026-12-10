@@ -48,14 +48,13 @@ use deck_gui_core::care::{
 };
 use deck_gui_core::i18n::Language;
 use deck_gui_core::{ConfigValue, UiAction};
+use deck_model::grokbot;
 use deck_model::{Tone, Ts};
 use gpui::{
-    div, prelude::*, px, AnyElement, Context, Div, Entity, Hsla, SharedString, Subscription,
-    Window,
+    div, prelude::*, px, AnyElement, Context, Div, Entity, Hsla, SharedString, Subscription, Window,
 };
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{h_flex, v_flex};
-use deck_model::grokbot;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -477,18 +476,19 @@ fn grokbot_line(facts: &Facts, now: Ts, language: Language) -> Line {
         .as_ref()
         .map(|grokbot| grokbot.set_up().map(|bot| bot.name.as_str()).collect())
         .unwrap_or_default();
-    let keyless = facts
-        .grokbot
-        .as_ref()
-        .map_or(0, |grokbot| grokbot.set_up().filter(|bot| !bot.has_key).count());
-    let state = source.and_then(|source| source.state.as_ref()).map(|state| {
-        held(on, facts.all_paused(), language).unwrap_or_else(|| match state {
-            _ if keyless > 0 => State::new(language.text("A key is missing"), Tone::Amber),
-            SourceState::Ready => State::new(language.text("Set up"), Tone::Green),
-            SourceState::Setup => State::new(language.text("Not set up"), Tone::Gray),
-            other => source_state(other, language.text("Not set up"), language),
-        })
+    let keyless = facts.grokbot.as_ref().map_or(0, |grokbot| {
+        grokbot.set_up().filter(|bot| !bot.has_key).count()
     });
+    let state = source
+        .and_then(|source| source.state.as_ref())
+        .map(|state| {
+            held(on, facts.all_paused(), language).unwrap_or_else(|| match state {
+                _ if keyless > 0 => State::new(language.text("A key is missing"), Tone::Amber),
+                SourceState::Ready => State::new(language.text("Set up"), Tone::Green),
+                SourceState::Setup => State::new(language.text("Not set up"), Tone::Gray),
+                other => source_state(other, language.text("Not set up"), language),
+            })
+        });
     let mut sub = language.text("Through each bot's webhook.").to_string();
     sub.push('\n');
     if names.is_empty() {
@@ -1300,8 +1300,13 @@ impl Shell {
         if let Some(form) = &form {
             // The dialog's scene has a second bot half added: its name typed,
             // so **Copy Prompt** is live.
-            let typed = if scene == Scene::IntegrationsBots { "Travel Desk" } else { "" };
-            form.name.update(cx, |input, cx| input.set_value(typed, window, cx));
+            let typed = if scene == Scene::IntegrationsBots {
+                "Travel Desk"
+            } else {
+                ""
+            };
+            form.name
+                .update(cx, |input, cx| input.set_value(typed, window, cx));
         }
         self.integrations.bot_form = form;
         match scene {
@@ -1773,15 +1778,20 @@ impl Shell {
     /// `grokbot.status`, for the row's names and the dialog's bots. A
     /// service with no Grok Bot (`-32601`) has no row to say anything on.
     fn read_grokbot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.ask(UiAction::GrokbotStatus, window, cx, |this, result, _window, cx| {
-            let pane = &mut this.integrations;
-            match result {
-                Ok(value) => pane.facts.grokbot = Some(GrokBot::parse(&value)),
-                Err(e) if method_missing(&e) => pane.facts.grokbot = None,
-                Err(_) => {}
-            }
-            cx.notify();
-        });
+        self.ask(
+            UiAction::GrokbotStatus,
+            window,
+            cx,
+            |this, result, _window, cx| {
+                let pane = &mut this.integrations;
+                match result {
+                    Ok(value) => pane.facts.grokbot = Some(GrokBot::parse(&value)),
+                    Err(e) if method_missing(&e) => pane.facts.grokbot = None,
+                    Err(_) => {}
+                }
+                cx.notify();
+            },
+        );
     }
 
     fn open_bots(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1856,16 +1866,21 @@ impl Shell {
 
     fn remove_bot(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.integrations.bot_busy = true;
-        self.ask(UiAction::GrokbotRemove { bot: id }, window, cx, |this, result, window, cx| {
-            this.integrations.bot_busy = false;
-            this.integrations.bot_note = match result {
-                Ok(_) => None,
-                Err(e) => Some(e.to_string()),
-            };
-            this.read_grokbot(window, cx);
-            this.read_sources(true, window, cx);
-            cx.notify();
-        });
+        self.ask(
+            UiAction::GrokbotRemove { bot: id },
+            window,
+            cx,
+            |this, result, window, cx| {
+                this.integrations.bot_busy = false;
+                this.integrations.bot_note = match result {
+                    Ok(_) => None,
+                    Err(e) => Some(e.to_string()),
+                };
+                this.read_grokbot(window, cx);
+                this.read_sources(true, window, cx);
+                cx.notify();
+            },
+        );
         cx.notify();
     }
 
@@ -1873,22 +1888,26 @@ impl Shell {
     /// said to it, under the buttons.
     fn test_bot(&mut self, id: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
         self.integrations.bot_busy = true;
-        self.ask(UiAction::GrokbotTest { bot: id }, window, cx, move |this, result, window, cx| {
-            this.integrations.bot_busy = false;
-            let language = this.language();
-            this.integrations.bot_note = Some(match result {
-                Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => {
-                    language.format(
-                        "Grok Bot took the test for {0}. Its reply comes to the deck.",
-                        &[&name],
-                    )
-                }
-                Ok(value) => bot_refusal(&value, language),
-                Err(e) => e.to_string(),
-            });
-            this.read_grokbot(window, cx);
-            cx.notify();
-        });
+        self.ask(
+            UiAction::GrokbotTest { bot: id },
+            window,
+            cx,
+            move |this, result, window, cx| {
+                this.integrations.bot_busy = false;
+                let language = this.language();
+                this.integrations.bot_note = Some(match result {
+                    Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => language
+                        .format(
+                            "Grok Bot took the test for {0}. Its reply comes to the deck.",
+                            &[&name],
+                        ),
+                    Ok(value) => bot_refusal(&value, language),
+                    Err(e) => e.to_string(),
+                });
+                this.read_grokbot(window, cx);
+                cx.notify();
+            },
+        );
         cx.notify();
     }
 
@@ -2066,7 +2085,10 @@ impl Shell {
             let count = match &line.total {
                 Some(total) => count.child(
                     div()
-                        .id(SharedString::from(format!("integrations-{}-count", line.id)))
+                        .id(SharedString::from(format!(
+                            "integrations-{}-count",
+                            line.id
+                        )))
                         .tooltip(ui::tip(total.clone()))
                         .children(line.count.clone()),
                 ),
@@ -2462,15 +2484,21 @@ impl Shell {
                         )
                     }))
                     .child(
-                        Btn::new(SharedString::from(format!("grokbot-test-{i}")), self.tr("Test"))
-                            .disabled(busy || !bot.has_key)
-                            .on_click(test),
+                        Btn::new(
+                            SharedString::from(format!("grokbot-test-{i}")),
+                            self.tr("Test"),
+                        )
+                        .disabled(busy || !bot.has_key)
+                        .on_click(test),
                     )
                     .child(
-                        Btn::new(SharedString::from(format!("grokbot-remove-{i}")), self.tr("Remove"))
-                            .danger()
-                            .disabled(busy)
-                            .on_click(remove),
+                        Btn::new(
+                            SharedString::from(format!("grokbot-remove-{i}")),
+                            self.tr("Remove"),
+                        )
+                        .danger()
+                        .disabled(busy)
+                        .on_click(remove),
                     ),
             );
         }
@@ -2491,7 +2519,11 @@ impl Shell {
             };
             body = body
                 .child(div().mt(px(16.)).semibold().child(self.tr("Add a bot")))
-                .child(bot_step(1, self.tr("Name the bot as the deck should show it."), &p))
+                .child(bot_step(
+                    1,
+                    self.tr("Name the bot as the deck should show it."),
+                    &p,
+                ))
                 .child(ui::field(&form.name, &p).mt(px(6.)))
                 .child(bot_step(
                     2,
@@ -2678,12 +2710,13 @@ pub fn bot_prompt(
     if grokbot::name_problem(typed).is_some() {
         return None;
     }
-    let invocation = status
-        .and_then(|g| g.invocation.clone())
-        .or_else(|| {
-            let deckd = status.and_then(|g| g.deckd.clone()).map(PathBuf::from).or(beside)?;
-            Some(grokbot::invocation(&deckd, None))
-        })?;
+    let invocation = status.and_then(|g| g.invocation.clone()).or_else(|| {
+        let deckd = status
+            .and_then(|g| g.deckd.clone())
+            .map(PathBuf::from)
+            .or(beside)?;
+        Some(grokbot::invocation(&deckd, None))
+    })?;
     let (name, id) = status
         .and_then(|g| {
             g.bots
@@ -2704,7 +2737,13 @@ fn bot_step(n: u8, words: impl Into<SharedString>, p: &Palette) -> impl IntoElem
         .mt(px(12.))
         .gap(px(8.))
         .items_start()
-        .child(div().w(px(14.)).flex_none().text_color(p.text2).child(format!("{n}.")))
+        .child(
+            div()
+                .w(px(14.))
+                .flex_none()
+                .text_color(p.text2)
+                .child(format!("{n}.")),
+        )
         .child(div().flex_1().min_w_0().child(ui::para(words)))
 }
 

@@ -157,7 +157,11 @@ impl Settings {
     #[must_use]
     pub fn language_for(&self, locale: &str) -> Option<String> {
         let code = if self.language.is_empty() {
-            locale.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase()
+            locale
+                .split(['-', '_'])
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase()
         } else {
             self.language.clone()
         };
@@ -203,7 +207,10 @@ mod tests {
         assert_eq!(unique.len(), names.len());
         let job = job(Path::new("/tmp/m"), "");
         assert_eq!(job.name, DEFAULT_MODEL);
-        assert_eq!(job.part, PathBuf::from("/tmp/m/ggml-large-v3-turbo.bin.part"));
+        assert_eq!(
+            job.part,
+            PathBuf::from("/tmp/m/ggml-large-v3-turbo.bin.part")
+        );
         assert_eq!(job.path(), Path::new("/tmp/m/ggml-large-v3-turbo.bin"));
     }
 
@@ -241,6 +248,10 @@ mod tests {
         s.threads = 3;
         assert_eq!(s.thread_count(), 3);
         let apple = Settings::from_stt(&crate::config::Stt::default());
-        assert_eq!(apple.enabled, cfg!(windows), "Apple's recogniser, where there is one");
+        assert_eq!(
+            apple.enabled,
+            cfg!(windows),
+            "Apple's recogniser, where there is one"
+        );
     }
 }

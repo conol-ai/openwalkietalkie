@@ -198,7 +198,10 @@ impl ExeWatch {
         }
         #[link(name = "kernel32")]
         extern "system" {
-            fn GetFileInformationByHandle(file: *mut std::ffi::c_void, info: *mut ByHandleFileInformation) -> i32;
+            fn GetFileInformationByHandle(
+                file: *mut std::ffi::c_void,
+                info: *mut ByHandleFileInformation,
+            ) -> i32;
         }
         let file = std::fs::File::open(path).ok()?;
         let mut info = ByHandleFileInformation::default();
@@ -255,7 +258,11 @@ pub(super) fn run(data: &Path) -> Result<i32, String> {
         .ok_or("the Claude channel must be launched by Claude Code")?;
     let config = std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
-        .or_else(|| crate::integrations::home_dir().ok().map(|h| h.join(".claude")))
+        .or_else(|| {
+            crate::integrations::home_dir()
+                .ok()
+                .map(|h| h.join(".claude"))
+        })
         .ok_or("no Claude config directory")?;
     let (tx, mut stdin) = mpsc::channel(16);
     std::thread::Builder::new()
@@ -399,18 +406,24 @@ mod tests {
     #[test]
     fn refusals_retire_only_a_replaced_helper_and_only_when_consecutive() {
         let mut r = Refusals::default();
-        for _ in 0..RETIRE_AFTER { r.refused += 1; }
+        for _ in 0..RETIRE_AFTER {
+            r.refused += 1;
+        }
         assert!(r.retire(|| true));
         // Same path, nothing replaced (debug daemon, second copy): never exits.
         assert!(!r.retire(|| false));
-        for _ in 0..BACKOFF_AFTER { r.refused += 1; }
+        for _ in 0..BACKOFF_AFTER {
+            r.refused += 1;
+        }
         assert!(r.backed_off());
         assert!(!r.retire(|| false));
         // A daemon that is unreachable or accepts breaks the streak.
         r.reset();
         assert!(!r.backed_off() && !r.retire(|| true));
         // In-place update: the daemon drops the link at once, repeatedly.
-        for _ in 0..RETIRE_AFTER { r.link_ended(Duration::from_millis(50)); }
+        for _ in 0..RETIRE_AFTER {
+            r.link_ended(Duration::from_millis(50));
+        }
         assert!(r.retire(|| true));
         assert!(!r.retire(|| false));
         // One healthy link clears the streak.

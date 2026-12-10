@@ -223,7 +223,8 @@ async fn a_desktop_turn_finished_before_subscription_is_restored_from_history() 
     let daemon = Daemon::with(Options {
         codex_socket: Some(path),
         ..Options::default()
-    }).await;
+    })
+    .await;
     let (stop, stop_rx) = tokio::sync::watch::channel(false);
     let client = tokio::spawn(deckd::codexd::run(daemon.api.clone(), stop_rx));
     agent_with_key(&daemon, "codex:t1").await;
@@ -231,9 +232,11 @@ async fn a_desktop_turn_finished_before_subscription_is_restored_from_history() 
 
     // Desktop announces a new thread immediately, but other connections do
     // not receive its items until they resume/subscribe on the next poll.
-    fake.push.send(json!({"method":"thread/started", "params":{"thread":{
-        "id":"desktop-fast", "name":"Desktop link test", "cwd":"/test"
-    }}})).unwrap();
+    fake.push
+        .send(json!({"method":"thread/started", "params":{"thread":{
+            "id":"desktop-fast", "name":"Desktop link test", "cwd":"/test"
+        }}}))
+        .unwrap();
     let agent = agent_with_key(&daemon, "codex:desktop-fast").await;
     *fake.history.lock().unwrap() = vec![json!({"id":"fast-turn", "status":"completed", "items":[
         {"id":"test-prompt", "type":"userMessage", "content":[{"type":"text", "text":"Reply exactly DESKTOP-LINK-OK."}]},
@@ -242,12 +245,25 @@ async fn a_desktop_turn_finished_before_subscription_is_restored_from_history() 
     fake.loaded.lock().unwrap().push("desktop-fast".into());
     tokio::time::timeout(Duration::from_secs(deckd::codexd::ROSTER_S + 5), async {
         loop {
-            let restored = daemon.api.bus.snapshot().agents.get(&agent.id).is_some_and(|a|
-                a.messages.iter().any(|m| m.message.id == "test-reply" && m.text == "DESKTOP-LINK-OK"));
-            if restored { break; }
+            let restored = daemon
+                .api
+                .bus
+                .snapshot()
+                .agents
+                .get(&agent.id)
+                .is_some_and(|a| {
+                    a.messages
+                        .iter()
+                        .any(|m| m.message.id == "test-reply" && m.text == "DESKTOP-LINK-OK")
+                });
+            if restored {
+                break;
+            }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-    }).await.expect("the completed Desktop reply must survive the subscription gap");
+    })
+    .await
+    .expect("the completed Desktop reply must survive the subscription gap");
     stop.send(true).unwrap();
     client.await.unwrap();
     daemon.shutdown().await;
@@ -258,8 +274,10 @@ async fn async_pending_questions_restore_deliver_and_resolve_across_clients() {
     let path = socket_path("async-questions");
     let mut fake = fake_daemon(path.clone()).await;
     let key = json!(["request_user_input_async", "old-call", 0]).to_string();
-    let old_reply = format!("<send_user_message_question_reply>{}</send_user_message_question_reply>",
-        json!([{"answer":"Yes","question":"Already answered?","questionItemId":key}]));
+    let old_reply = format!(
+        "<send_user_message_question_reply>{}</send_user_message_question_reply>",
+        json!([{"answer":"Yes","question":"Already answered?","questionItemId":key}])
+    );
     *fake.history.lock().unwrap() = vec![json!({"id":"old-turn","status":"completed","items":[
         {"id":"old-call","type":"agentMessage","delivery":"async","text":"Questions","questions":[
             {"title":"Already answered?","options":["Yes","No"]}, {"title":"Project name?","options":null}]},
@@ -280,42 +298,99 @@ async fn async_pending_questions_restore_deliver_and_resolve_across_clients() {
     }
     let daemon = Daemon::with(Options {
         codex_socket: Some(path),
-        verifier: deckd::trust::FakeVerifier { trusted: true, capped: false },
+        verifier: deckd::trust::FakeVerifier {
+            trusted: true,
+            capped: false,
+        },
         ..Options::default()
-    }).await;
+    })
+    .await;
     let (stop, stop_rx) = tokio::sync::watch::channel(false);
     let client = tokio::spawn(deckd::codexd::run(daemon.api.clone(), stop_rx));
     let agent = agent_with_key(&daemon, "codex:t1").await;
-    daemon.until("restored unanswered question", |s| s.agents[&agent.id].card.as_ref()
-        .is_some_and(|c| c.text.as_deref() == Some("Project name?") && c.status == CardStatus::Pending)).await;
-    let card = daemon.api.bus.snapshot().agents[&agent.id].card.clone().unwrap();
+    daemon
+        .until("restored unanswered question", |s| {
+            s.agents[&agent.id].card.as_ref().is_some_and(|c| {
+                c.text.as_deref() == Some("Project name?") && c.status == CardStatus::Pending
+            })
+        })
+        .await;
+    let card = daemon.api.bus.snapshot().agents[&agent.id]
+        .card
+        .clone()
+        .unwrap();
     assert_eq!(card.origin.kind, OriginKind::Question);
     assert_eq!(card.expires, None);
     assert!(card.free_text && card.choices.is_empty());
-    daemon.until("readable restored answer", |s| s.agents[&agent.id].messages.iter()
-        .any(|m| m.message.id == "old-reply" && m.text.contains("Your answer"))).await;
+    daemon
+        .until("readable restored answer", |s| {
+            s.agents[&agent.id]
+                .messages
+                .iter()
+                .any(|m| m.message.id == "old-reply" && m.text.contains("Your answer"))
+        })
+        .await;
     let restored = daemon.api.bus.snapshot();
-    let answer = restored.agents[&agent.id].messages.iter().find(|m| m.message.id == "old-reply").unwrap();
+    let answer = restored.agents[&agent.id]
+        .messages
+        .iter()
+        .find(|m| m.message.id == "old-reply")
+        .unwrap();
     assert!(answer.text.contains("Already answered") && answer.text.contains("> Yes"));
-    assert!(!answer.text.contains("send_user_message_question_reply") && !answer.text.contains("questionItemId"));
+    assert!(
+        !answer.text.contains("send_user_message_question_reply")
+            && !answer.text.contains("questionItemId")
+    );
     let mut peer = daemon.connect().await;
-    peer.call("session.hello", json!({"client":{"name":"gui"},"scopes":["observe","operate"]})).await;
+    peer.call(
+        "session.hello",
+        json!({"client":{"name":"gui"},"scopes":["observe","operate"]}),
+    )
+    .await;
 
     // Failed delivery must offer the same question again, not lose it.
-    fake.reject_turns.store(true, std::sync::atomic::Ordering::SeqCst);
-    peer.call("op.answer", json!({"agent":agent.id,"card":card.id,"text":"Walkie"})).await;
+    fake.reject_turns
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    peer.call(
+        "op.answer",
+        json!({"agent":agent.id,"card":card.id,"text":"Walkie"}),
+    )
+    .await;
     fake.request("turn/start").await;
-    daemon.until("question restored after failed send", |s| s.agents[&agent.id].card.as_ref()
-        .is_some_and(|c| c.id != card.id && c.text.as_deref() == Some("Project name?") && c.status == CardStatus::Pending)).await;
-    fake.reject_turns.store(false, std::sync::atomic::Ordering::SeqCst);
-    let retry = daemon.api.bus.snapshot().agents[&agent.id].card.clone().unwrap();
-    peer.call("op.answer", json!({"agent":agent.id,"card":retry.id,"text":"Walkie"})).await;
+    daemon
+        .until("question restored after failed send", |s| {
+            s.agents[&agent.id].card.as_ref().is_some_and(|c| {
+                c.id != card.id
+                    && c.text.as_deref() == Some("Project name?")
+                    && c.status == CardStatus::Pending
+            })
+        })
+        .await;
+    fake.reject_turns
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    let retry = daemon.api.bus.snapshot().agents[&agent.id]
+        .card
+        .clone()
+        .unwrap();
+    peer.call(
+        "op.answer",
+        json!({"agent":agent.id,"card":retry.id,"text":"Walkie"}),
+    )
+    .await;
     let (_, params) = fake.request("turn/start").await;
     let text = params["input"][0]["text"].as_str().unwrap();
-    let body: Value = serde_json::from_str(text.strip_prefix("<send_user_message_question_reply>").unwrap()
-        .strip_suffix("</send_user_message_question_reply>").unwrap()).unwrap();
-    assert_eq!(body, json!([{"answer":"Walkie","question":"Project name?",
-        "questionItemId":json!(["request_user_input_async","old-call",1]).to_string()}]));
+    let body: Value = serde_json::from_str(
+        text.strip_prefix("<send_user_message_question_reply>")
+            .unwrap()
+            .strip_suffix("</send_user_message_question_reply>")
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        body,
+        json!([{"answer":"Walkie","question":"Project name?",
+        "questionItemId":json!(["request_user_input_async","old-call",1]).to_string()}])
+    );
 
     // Live async questions survive turn completion and status updates.
     fake.push.send(json!({"method":"item/completed","params":{"threadId":"t1","item":{
@@ -325,41 +400,96 @@ async fn async_pending_questions_restore_deliver_and_resolve_across_clients() {
     }}})).unwrap();
     fake.push.send(json!({"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"done","status":"completed"}}})).unwrap();
     fake.push.send(json!({"method":"thread/status/changed","params":{"threadId":"t1","status":{"type":"idle"}}})).unwrap();
-    daemon.until("live question after turn ends", |s| s.agents[&agent.id].card.as_ref()
-        .is_some_and(|c| c.text.as_deref() == Some("Which database?") && c.status == CardStatus::Pending)).await;
-    let live = daemon.api.bus.snapshot().agents[&agent.id].card.clone().unwrap();
+    daemon
+        .until("live question after turn ends", |s| {
+            s.agents[&agent.id].card.as_ref().is_some_and(|c| {
+                c.text.as_deref() == Some("Which database?") && c.status == CardStatus::Pending
+            })
+        })
+        .await;
+    let live = daemon.api.bus.snapshot().agents[&agent.id]
+        .card
+        .clone()
+        .unwrap();
     assert_eq!(live.expires, None);
-    fake.push.send(json!({"method":"turn/started","params":{"threadId":"t1","turn":{"id":"busy"}}})).unwrap();
+    fake.push
+        .send(json!({"method":"turn/started","params":{"threadId":"t1","turn":{"id":"busy"}}}))
+        .unwrap();
     // A harmless title update provides a barrier after turn/started.
     fake.push.send(json!({"method":"item/started","params":{"threadId":"t1","item":{
         "id":"busy-input","type":"userMessage","content":[{"type":"text","text":"Working in parallel"}]
     }}})).unwrap();
-    daemon.until("working turn with question still visible", |s| s.agents[&agent.id].state == AgentState::Question
-        && s.agents[&agent.id].title.as_deref() == Some("Working in parallel")).await;
-    fake.reject_steer.store(true, std::sync::atomic::Ordering::SeqCst);
-    peer.call("op.answer", json!({"agent":agent.id,"card":live.id,"choice":0})).await;
+    daemon
+        .until("working turn with question still visible", |s| {
+            s.agents[&agent.id].state == AgentState::Question
+                && s.agents[&agent.id].title.as_deref() == Some("Working in parallel")
+        })
+        .await;
+    fake.reject_steer
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    peer.call(
+        "op.answer",
+        json!({"agent":agent.id,"card":live.id,"choice":0}),
+    )
+    .await;
     let (_, steer) = fake.request("turn/steer").await;
     assert_eq!(steer["expectedTurnId"], "busy");
     let (_, start) = fake.request("turn/start").await;
     assert_eq!(start["input"], steer["input"]);
-    assert!(start["input"][0]["text"].as_str().unwrap().contains("Postgres (Recommended)"));
-    daemon.until("next queued question", |s| s.agents[&agent.id].card.as_ref()
-        .is_some_and(|c| c.text.as_deref() == Some("Anything else?") && c.status == CardStatus::Pending)).await;
+    assert!(start["input"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Postgres (Recommended)"));
+    daemon
+        .until("next queued question", |s| {
+            s.agents[&agent.id].card.as_ref().is_some_and(|c| {
+                c.text.as_deref() == Some("Anything else?") && c.status == CardStatus::Pending
+            })
+        })
+        .await;
 
-    let reply = format!("<send_user_message_question_reply>{}</send_user_message_question_reply>",
-        json!([{"answer":"No","question":"Anything else?","questionItemId":json!(["request_user_input_async","new-call",1]).to_string()}]));
-    fake.push.send(json!({"method":"item/completed","params":{"threadId":"t1","item":{
-        "id":"external-reply","type":"userMessage","content":[{"type":"text","text":reply}]
-    }}})).unwrap();
-    daemon.until("answer in Codex clears device question", |s| s.agents[&agent.id].card.as_ref()
-        .is_none_or(|c| c.status != CardStatus::Pending)).await;
-    daemon.until("readable live answer", |s| s.agents[&agent.id].messages.iter()
-        .any(|m| m.message.id == "external-reply" && m.text.contains("Your answer"))).await;
+    let reply = format!(
+        "<send_user_message_question_reply>{}</send_user_message_question_reply>",
+        json!([{"answer":"No","question":"Anything else?","questionItemId":json!(["request_user_input_async","new-call",1]).to_string()}])
+    );
+    fake.push
+        .send(
+            json!({"method":"item/completed","params":{"threadId":"t1","item":{
+                "id":"external-reply","type":"userMessage","content":[{"type":"text","text":reply}]
+            }}}),
+        )
+        .unwrap();
+    daemon
+        .until("answer in Codex clears device question", |s| {
+            s.agents[&agent.id]
+                .card
+                .as_ref()
+                .is_none_or(|c| c.status != CardStatus::Pending)
+        })
+        .await;
+    daemon
+        .until("readable live answer", |s| {
+            s.agents[&agent.id]
+                .messages
+                .iter()
+                .any(|m| m.message.id == "external-reply" && m.text.contains("Your answer"))
+        })
+        .await;
     let snapshot = daemon.api.bus.snapshot();
-    assert_eq!(snapshot.agents[&agent.id].title.as_deref(), Some("Working in parallel"));
-    let answer = snapshot.agents[&agent.id].messages.iter().find(|m| m.message.id == "external-reply").unwrap();
+    assert_eq!(
+        snapshot.agents[&agent.id].title.as_deref(),
+        Some("Working in parallel")
+    );
+    let answer = snapshot.agents[&agent.id]
+        .messages
+        .iter()
+        .find(|m| m.message.id == "external-reply")
+        .unwrap();
     assert!(answer.text.contains("Anything else") && answer.text.contains("> No"));
-    assert!(!answer.text.contains("send_user_message_question_reply") && !answer.text.contains("questionItemId"));
+    assert!(
+        !answer.text.contains("send_user_message_question_reply")
+            && !answer.text.contains("questionItemId")
+    );
     stop.send(true).unwrap();
     client.await.unwrap();
     daemon.shutdown().await;
@@ -370,28 +500,50 @@ async fn usage_follows_the_active_account_and_clears_on_logout() {
     let path = socket_path("usage-accounts");
     let mut fake = fake_daemon(path.clone()).await;
     *fake.account.lock().unwrap() = Some(("personal@example.com".into(), 12));
-    let daemon = Daemon::with(Options { codex_socket: Some(path), ..Options::default() }).await;
+    let daemon = Daemon::with(Options {
+        codex_socket: Some(path),
+        ..Options::default()
+    })
+    .await;
     let (stop, stop_rx) = tokio::sync::watch::channel(false);
     let client = tokio::spawn(deckd::codexd::run(daemon.api.clone(), stop_rx));
     let (_, params) = fake.request("account/read").await;
     assert_eq!(params, json!({"refreshToken": false}));
-    daemon.until("personal usage", |s| s.usage.as_ref().is_some_and(|u|
-        u.items.len() == 1 && u.items[0].account.as_deref() == Some("personal@example.com") && u.items[0].percent == 12
-    )).await;
+    daemon
+        .until("personal usage", |s| {
+            s.usage.as_ref().is_some_and(|u| {
+                u.items.len() == 1
+                    && u.items[0].account.as_deref() == Some("personal@example.com")
+                    && u.items[0].percent == 12
+            })
+        })
+        .await;
 
     // Switch inside the normal refresh gap: the account notification must
     // fetch both fields again, without applying the new label to 12%.
     *fake.account.lock().unwrap() = Some(("work@company.example".into(), 78));
     fake.push.send(json!({"method": "account/updated", "params": {"authMode": "chatgpt", "planType": "pro"}})).unwrap();
     fake.request("account/read").await;
-    daemon.until("work usage", |s| s.usage.as_ref().is_some_and(|u|
-        u.items.len() == 1 && u.items[0].account.as_deref() == Some("work@company.example") && u.items[0].percent == 78
-    )).await;
+    daemon
+        .until("work usage", |s| {
+            s.usage.as_ref().is_some_and(|u| {
+                u.items.len() == 1
+                    && u.items[0].account.as_deref() == Some("work@company.example")
+                    && u.items[0].percent == 78
+            })
+        })
+        .await;
 
     *fake.account.lock().unwrap() = None;
-    fake.push.send(json!({"method": "account/updated", "params": {"authMode": null, "planType": null}})).unwrap();
+    fake.push
+        .send(json!({"method": "account/updated", "params": {"authMode": null, "planType": null}}))
+        .unwrap();
     fake.request("account/rateLimits/read").await;
-    daemon.until("cleared usage", |s| s.usage.as_ref().is_some_and(|u| u.items.is_empty())).await;
+    daemon
+        .until("cleared usage", |s| {
+            s.usage.as_ref().is_some_and(|u| u.items.is_empty())
+        })
+        .await;
     stop.send(true).unwrap();
     client.await.unwrap();
     daemon.shutdown().await;
@@ -427,12 +579,17 @@ impl Fake {
     }
 }
 
-async fn picker(daemon: &Daemon, matches: impl Fn(&deck_proto::SessionMenu) -> bool) -> deck_proto::SessionMenu {
+async fn picker(
+    daemon: &Daemon,
+    matches: impl Fn(&deck_proto::SessionMenu) -> bool,
+) -> deck_proto::SessionMenu {
     let end = tokio::time::Instant::now() + PATIENCE;
     loop {
         for op in daemon.device_ops() {
             if let deck_model::DeviceOp::Control(deck_model::Control::SessionMenu(menu)) = op {
-                if matches(&menu) { return menu; }
+                if matches(&menu) {
+                    return menu;
+                }
             }
         }
         assert!(tokio::time::Instant::now() < end, "picker response arrived");
@@ -444,29 +601,65 @@ async fn picker(daemon: &Daemon, matches: impl Fn(&deck_proto::SessionMenu) -> b
 async fn device_model_selection_updates_only_session_settings_and_confirms_the_result() {
     let path = socket_path("settings");
     let mut fake = fake_daemon(path.clone()).await;
-    let daemon = Daemon::with(Options { codex_socket: Some(path), ..Options::default() }).await;
+    let daemon = Daemon::with(Options {
+        codex_socket: Some(path),
+        ..Options::default()
+    })
+    .await;
     let (stop, stop_rx) = tokio::sync::watch::channel(false);
     let client = tokio::spawn(deckd::codexd::run(daemon.api.clone(), stop_rx));
     let agent = agent_with_key(&daemon, "codex:t1").await;
     let slot = agent.slot.unwrap().0;
-    daemon.device_input(deck_model::DeviceLine::Session { slot, field: 1, page: 0, rev: 0, choice: 255 });
+    daemon.device_input(deck_model::DeviceLine::Session {
+        slot,
+        field: 1,
+        page: 0,
+        rev: 0,
+        choice: 255,
+    });
     let menu = picker(&daemon, |m| m.status == 1).await;
     assert_eq!(menu.choices, ["Model A", "Model B"]);
-    daemon.device_input(deck_model::DeviceLine::Session { slot, field: 1, page: 0, rev: menu.rev, choice: 1 });
+    daemon.device_input(deck_model::DeviceLine::Session {
+        slot,
+        field: 1,
+        page: 0,
+        rev: menu.rev,
+        choice: 1,
+    });
     let (_, params) = fake.request("thread/settings/update").await;
-    assert_eq!(params, json!({"threadId":"t1", "model":"model-b", "effort":"low"}));
+    assert_eq!(
+        params,
+        json!({"threadId":"t1", "model":"model-b", "effort":"low"})
+    );
     let confirmed = picker(&daemon, |m| m.status == 1 && m.model == "Model B").await;
     assert_eq!(confirmed.effort, "low");
-    assert_eq!(*fake.settings.lock().unwrap(), ("model-b".into(), "low".into()));
+    assert_eq!(
+        *fake.settings.lock().unwrap(),
+        ("model-b".into(), "low".into())
+    );
 
-    fake.reject_settings.store(true, std::sync::atomic::Ordering::SeqCst);
-    daemon.device_input(deck_model::DeviceLine::Session { slot, field: 1, page: 0, rev: confirmed.rev, choice: 0 });
+    fake.reject_settings
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    daemon.device_input(deck_model::DeviceLine::Session {
+        slot,
+        field: 1,
+        page: 0,
+        rev: confirmed.rev,
+        choice: 0,
+    });
     fake.request("thread/settings/update").await;
     let failed = picker(&daemon, |m| m.status == 3).await;
     assert_eq!(failed.model, "Model B");
     assert!(failed.note.contains("could not apply"));
-    assert!(!fake.methods.lock().unwrap().iter().any(|m| matches!(m.as_str(), "turn/start" | "turn/steer")),
-        "changing settings never sends a prompt or starts a turn");
+    assert!(
+        !fake
+            .methods
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|m| matches!(m.as_str(), "turn/start" | "turn/steer")),
+        "changing settings never sends a prompt or starts a turn"
+    );
     stop.send(true).unwrap();
     client.await.unwrap();
     daemon.shutdown().await;
@@ -630,13 +823,29 @@ async fn a_loaded_thread_is_an_agent_its_approval_a_card_and_an_order_a_steer() 
     assert_eq!(params["expectedTurnId"], "turn-1");
     assert_eq!(params["input"][0]["text"], "also update the README");
     fake.push.send(json!({"method":"item/started","params":{"threadId":"t1","item":{"id":"tool1","type":"commandExecution","command":"cargo test","status":"inProgress"}}})).unwrap();
-    daemon.until("live tool activity", |s| s.agents[&agent.id].messages.iter().any(|m| m.message.id == "tool1" && m.message.streaming && m.message.role == deck_model::ChatRole::Tool)).await;
+    daemon
+        .until("live tool activity", |s| {
+            s.agents[&agent.id].messages.iter().any(|m| {
+                m.message.id == "tool1"
+                    && m.message.streaming
+                    && m.message.role == deck_model::ChatRole::Tool
+            })
+        })
+        .await;
     fake.push.send(json!({"method":"item/completed","params":{"threadId":"t1","item":{"id":"tool1","type":"commandExecution","command":"cargo test","status":"completed","aggregatedOutput":"All tests passed"}}})).unwrap();
     fake.push.send(json!({"method":"item/started","params":{"threadId":"t1","item":{"id":"a1","type":"agentMessage","text":""}}})).unwrap();
     for delta in ["Migration applied; ", "README updated"] {
         fake.push.send(json!({"method":"item/agentMessage/delta","params":{"threadId":"t1","itemId":"a1","delta":delta}})).unwrap();
     }
-    daemon.until("streaming text before turn completion", |s| s.agents[&agent.id].messages.iter().any(|m| m.message.id == "a1" && m.message.streaming && m.text == "Migration applied; README updated")).await;
+    daemon
+        .until("streaming text before turn completion", |s| {
+            s.agents[&agent.id].messages.iter().any(|m| {
+                m.message.id == "a1"
+                    && m.message.streaming
+                    && m.text == "Migration applied; README updated"
+            })
+        })
+        .await;
     fake.push
         .send(
             json!({"method": "item/completed", "params": {"threadId": "t1", "item": {
@@ -668,8 +877,17 @@ async fn a_loaded_thread_is_an_agent_its_approval_a_card_and_an_order_a_steer() 
     assert_eq!(params["input"][0]["text"], "now run the tests");
 
     let history = &daemon.api.bus.snapshot().agents[&agent.id].messages;
-    assert_eq!(history.iter().filter(|m| m.message.role == deck_model::ChatRole::Assistant).count(), 1, "final notification must update the streamed message");
-    assert!(history.iter().any(|m| m.message.id == "tool1" && !m.message.streaming && m.text.contains("All tests passed")));
+    assert_eq!(
+        history
+            .iter()
+            .filter(|m| m.message.role == deck_model::ChatRole::Assistant)
+            .count(),
+        1,
+        "final notification must update the streamed message"
+    );
+    assert!(history.iter().any(|m| m.message.id == "tool1"
+        && !m.message.streaming
+        && m.text.contains("All tests passed")));
 
     // 6. The thread unloads: the agent goes, and the hooks path has it back.
     fake.push
@@ -830,9 +1048,7 @@ async fn a_slow_history_does_not_block_questions_or_native_answers() {
 async fn a_thread_the_deck_opens_is_read_again_and_one_it_does_not_keeps_its_replies() {
     let path = socket_path("lazy");
     let mut fake = fake_daemon(path.clone()).await;
-    let user = |id: &str, text: &str| {
-        json!({"id": id, "type": "userMessage", "content": [{"type": "text", "text": text}]})
-    };
+    let user = |id: &str, text: &str| json!({"id": id, "type": "userMessage", "content": [{"type": "text", "text": text}]});
     let said = |id: &str, text: &str| json!({"id": id, "type": "agentMessage", "text": text});
     *fake.history.lock().unwrap() = vec![json!({"id": "old", "status": "completed",
         "items": [user("h-u", "Earlier prompt"), said("h-a", "Earlier answer")]})];
@@ -851,17 +1067,34 @@ async fn a_thread_the_deck_opens_is_read_again_and_one_it_does_not_keeps_its_rep
     let client = tokio::spawn(deckd::codexd::run(daemon.api.clone(), stop_rx));
     let agent = agent_with_key(&daemon, "codex:t1").await;
     let (_, first) = fake.request("thread/items/list").await;
-    assert_eq!(first["sortDirection"], "asc", "the first read, for questions");
+    assert_eq!(
+        first["sortDirection"], "asc",
+        "the first read, for questions"
+    );
 
     // A turn, nobody reading: its reply is stored before `ready`, and that
     // is all of it the store has.
     for (method, params) in [
-        ("turn/started", json!({"threadId": "t1", "turn": {"id": "now"}})),
-        ("item/started", json!({"threadId": "t1", "item": user("n-u", "Run the tests")})),
-        ("item/completed", json!({"threadId": "t1", "item": said("n-a", "All green.")})),
-        ("turn/completed", json!({"threadId": "t1", "turn": {"id": "now", "status": "completed"}})),
+        (
+            "turn/started",
+            json!({"threadId": "t1", "turn": {"id": "now"}}),
+        ),
+        (
+            "item/started",
+            json!({"threadId": "t1", "item": user("n-u", "Run the tests")}),
+        ),
+        (
+            "item/completed",
+            json!({"threadId": "t1", "item": said("n-a", "All green.")}),
+        ),
+        (
+            "turn/completed",
+            json!({"threadId": "t1", "turn": {"id": "now", "status": "completed"}}),
+        ),
     ] {
-        fake.push.send(json!({"method": method, "params": params})).unwrap();
+        fake.push
+            .send(json!({"method": method, "params": params}))
+            .unwrap();
     }
     daemon
         .until("the turn ended with its reply", |s| {
@@ -881,10 +1114,16 @@ async fn a_thread_the_deck_opens_is_read_again_and_one_it_does_not_keeps_its_rep
     assert!(kept[0].starts_with("reply-"), "{kept:?}");
 
     // The deck opens the thread.
-    fake.history.lock().unwrap().push(json!({"id": "now", "status": "completed",
+    fake.history
+        .lock()
+        .unwrap()
+        .push(json!({"id": "now", "status": "completed",
         "items": [user("n-u", "Run the tests"), said("n-a", "All green.")]}));
     let slot = snapshot.agents[&agent.id].slot.expect("on the deck");
-    daemon.device_input(deck_model::DeviceLine::Channel { slot: slot.0, seq: 1 });
+    daemon.device_input(deck_model::DeviceLine::Channel {
+        slot: slot.0,
+        seq: 1,
+    });
     let (_, refill) = fake.request("thread/items/list").await;
     assert_eq!(refill["sortDirection"], "desc", "newest first");
     daemon
@@ -899,7 +1138,10 @@ async fn a_thread_the_deck_opens_is_read_again_and_one_it_does_not_keeps_its_rep
         .await;
     let snapshot = daemon.api.bus.snapshot();
     assert_eq!(
-        snapshot.agents[&agent.id].reply.as_ref().and_then(|r| r.text.as_deref()),
+        snapshot.agents[&agent.id]
+            .reply
+            .as_ref()
+            .and_then(|r| r.text.as_deref()),
         Some("All green.")
     );
     stop.send(true).unwrap();

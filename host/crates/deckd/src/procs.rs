@@ -52,7 +52,10 @@ fn children(pid: u32) -> Vec<u32> {
     }
     let count = (n as usize).min(buf.len());
     buf.truncate(count);
-    buf.into_iter().filter_map(|p| u32::try_from(p).ok()).filter(|p| *p > 0).collect()
+    buf.into_iter()
+        .filter_map(|p| u32::try_from(p).ok())
+        .filter(|p| *p > 0)
+        .collect()
 }
 
 /// Windows: Toolhelp's children of `pid` (`crate::winproc`). Claude Code
@@ -76,7 +79,14 @@ fn args(pid: u32) -> Option<String> {
     let mut size: libc::size_t = 0;
     // SAFETY: a size query (null buffer) on a fixed three-element MIB.
     let ok = unsafe {
-        libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0)
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            3,
+            std::ptr::null_mut(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
     };
     if ok != 0 || size == 0 {
         return None;
@@ -85,7 +95,14 @@ fn args(pid: u32) -> Option<String> {
     // SAFETY: `buf` is writable for `size` bytes, and the kernel writes at
     // most `size` and updates it to what it wrote.
     let ok = unsafe {
-        libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0)
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            3,
+            buf.as_mut_ptr().cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
     };
     if ok != 0 {
         return None;
@@ -133,7 +150,10 @@ mod tests {
     fn procargs_yield_the_arguments_and_never_the_environment() {
         let mut raw = 3i32.to_ne_bytes().to_vec();
         raw.extend_from_slice(b"/bin/zsh\0\0\0zsh\0-c\0eval 'ls -la'\0SECRET=1\0");
-        assert_eq!(parse_procargs(&raw).as_deref(), Some("zsh -c eval 'ls -la'"));
+        assert_eq!(
+            parse_procargs(&raw).as_deref(),
+            Some("zsh -c eval 'ls -la'")
+        );
     }
 
     #[test]

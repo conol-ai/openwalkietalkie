@@ -160,7 +160,10 @@ impl Hub {
     }
 
     fn note_stale(&self, pid: u32) {
-        self.stale.lock().expect("channel hub").insert(pid, Instant::now());
+        self.stale
+            .lock()
+            .expect("channel hub")
+            .insert(pid, Instant::now());
     }
 
     fn clear_stale(&self, pid: u32) {
@@ -184,14 +187,19 @@ impl Hub {
         stale.len()
     }
 
-    pub fn ready(&self, agent: &Agent) -> bool { self.sender(agent).is_some() }
+    pub fn ready(&self, agent: &Agent) -> bool {
+        self.sender(agent).is_some()
+    }
 
     /// Claude sessions whose helper is attached and has proved that Claude
     /// takes its notifications: what `sources.list` counts as the Claude
     /// Channels row's sessions (`care::sources`).
     pub fn ready_count(&self) -> usize {
         let entries = self.entries.lock().expect("channel hub");
-        entries.values().filter(|e| e.ready && !e.sender.is_closed()).count()
+        entries
+            .values()
+            .filter(|e| e.ready && !e.sender.is_closed())
+            .count()
     }
 
     pub fn status(&self) -> Value {
@@ -284,9 +292,13 @@ fn finish_delivery(
 
 #[cfg(unix)]
 fn process_alive(pid: u32) -> bool {
-    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
     // SAFETY: signal 0 only checks that the process exists.
-    unsafe { libc::kill(pid, 0) == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+    unsafe {
+        libc::kill(pid, 0) == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
 }
 
 #[cfg(not(unix))]
@@ -300,7 +312,10 @@ fn process_alive(pid: u32) -> bool {
 fn socket(data: &Path) -> PathBuf {
     #[cfg(windows)]
     {
-        PathBuf::from(format!("{}-channel", deck_client::windows::pipe_name_for(data).display()))
+        PathBuf::from(format!(
+            "{}-channel",
+            deck_client::windows::pipe_name_for(data).display()
+        ))
     }
     #[cfg(not(windows))]
     {
@@ -326,11 +341,10 @@ impl PeerError {
     fn other_deckd(&self, own: &Path) -> Option<u32> {
         match self {
             PeerError::OtherExecutable { pid, exe: None } => Some(*pid),
-            PeerError::OtherExecutable { pid, exe: Some(exe) }
-                if exe.file_name() == own.file_name() =>
-            {
-                Some(*pid)
-            }
+            PeerError::OtherExecutable {
+                pid,
+                exe: Some(exe),
+            } if exe.file_name() == own.file_name() => Some(*pid),
             _ => None,
         }
     }
@@ -362,7 +376,12 @@ fn peer(stream: &UnixStream) -> Result<u32, PeerError> {
 /// case, as Windows' do).
 #[cfg(windows)]
 fn peer_pid(pid: u32) -> Result<u32, PeerError> {
-    let refused = |why: &str| PeerError::Rejected(io::Error::new(io::ErrorKind::PermissionDenied, why.to_string()));
+    let refused = |why: &str| {
+        PeerError::Rejected(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            why.to_string(),
+        ))
+    };
     let ours = deck_client::windows::current_user().map_err(PeerError::Rejected)?;
     let theirs = deck_client::windows::process_user(pid).map_err(PeerError::Rejected)?;
     if ours != theirs {
@@ -371,7 +390,8 @@ fn peer_pid(pid: u32) -> Result<u32, PeerError> {
     let own_executable = std::env::current_exe().map_err(PeerError::Rejected)?;
     let exe = crate::trust::exe_path(pid);
     let same = exe.as_ref().is_some_and(|exe| {
-        exe.to_string_lossy().eq_ignore_ascii_case(&own_executable.to_string_lossy())
+        exe.to_string_lossy()
+            .eq_ignore_ascii_case(&own_executable.to_string_lossy())
     });
     if !same {
         return Err(PeerError::OtherExecutable { pid, exe });
@@ -415,7 +435,8 @@ mod link {
         tokio::io::split(stream)
     }
     pub fn server_peer(stream: &Stream) -> Result<u32, PeerError> {
-        let pid = deck_client::windows::pipe_peer_pid(stream, false).map_err(PeerError::Rejected)?;
+        let pid =
+            deck_client::windows::pipe_peer_pid(stream, false).map_err(PeerError::Rejected)?;
         peer_pid(pid)
     }
 }
@@ -437,7 +458,10 @@ impl DoorListener {
             let _ = std::fs::remove_file(path);
             return Err(error);
         }
-        Ok(DoorListener { path: path.to_path_buf(), listener })
+        Ok(DoorListener {
+            path: path.to_path_buf(),
+            listener,
+        })
     }
 
     /// The next helper, with its pid when it passed [`peer`].
@@ -468,12 +492,19 @@ impl DoorListener {
         let user = deck_client::windows::current_user()?;
         let security = deck_client::windows::SecurityDescriptor::only(&user)?;
         let next = crate::api::uds::instance(path, &security, true)?;
-        Ok(DoorListener { name: path.to_path_buf(), next, security })
+        Ok(DoorListener {
+            name: path.to_path_buf(),
+            next,
+            security,
+        })
     }
 
     async fn accept(
         &mut self,
-    ) -> io::Result<(tokio::net::windows::named_pipe::NamedPipeServer, Result<u32, PeerError>)> {
+    ) -> io::Result<(
+        tokio::net::windows::named_pipe::NamedPipeServer,
+        Result<u32, PeerError>,
+    )> {
         self.next.connect().await?;
         let fresh = crate::api::uds::instance(&self.name, &self.security, false)?;
         let server = std::mem::replace(&mut self.next, fresh);
@@ -646,7 +677,13 @@ async fn door(
     closed
 }
 
-async fn connection<R, W>(input: R, mut output: W, pid: u32, number: u64, hub: &Hub) -> io::Result<()>
+async fn connection<R, W>(
+    input: R,
+    mut output: W,
+    pid: u32,
+    number: u64,
+    hub: &Hub,
+) -> io::Result<()>
 where
     R: tokio::io::AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -721,13 +758,22 @@ mod tests {
     #[test]
     fn refused_peers_count_as_stale_when_they_may_be_another_deckd() {
         let own = Path::new("/Applications/OpenWalkieTalkie.app/Contents/MacOS/deckd");
-        let refused = |exe: Option<&str>| PeerError::OtherExecutable { pid: 7, exe: exe.map(PathBuf::from) };
+        let refused = |exe: Option<&str>| PeerError::OtherExecutable {
+            pid: 7,
+            exe: exe.map(PathBuf::from),
+        };
         // A different copy of deckd, and a vanished one (path unresolvable).
-        assert_eq!(refused(Some("/var/folders/x/Sparkle/deckd")).other_deckd(own), Some(7));
+        assert_eq!(
+            refused(Some("/var/folders/x/Sparkle/deckd")).other_deckd(own),
+            Some(7)
+        );
         assert_eq!(refused(None).other_deckd(own), Some(7));
         // An unrelated same-user program, or a rejected peer, is not.
         assert_eq!(refused(Some("/usr/bin/python3")).other_deckd(own), None);
-        assert_eq!(PeerError::Rejected(io::Error::other("x")).other_deckd(own), None);
+        assert_eq!(
+            PeerError::Rejected(io::Error::other("x")).other_deckd(own),
+            None
+        );
     }
 
     #[test]

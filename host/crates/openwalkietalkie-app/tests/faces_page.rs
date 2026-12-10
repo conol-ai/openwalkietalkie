@@ -315,7 +315,9 @@ fn every_strip_the_page_builds_is_one_the_service_takes() {
     // Omarchy, and the barest strip again.
     let count = |list: &Vec<FaceEntry>, t: Template| list.iter().filter(|f| f.t == t).count();
     assert!(built.iter().any(|list| list.len() == MAX_FACES));
-    assert!(built.iter().any(|list| count(list, Macropad) == MAX_MACROPADS));
+    assert!(built
+        .iter()
+        .any(|list| count(list, Macropad) == MAX_MACROPADS));
     assert!(built.iter().any(|list| count(list, Timer) == MAX_TIMERS));
     assert!(built.iter().any(|list| count(list, Omarchy) > 0));
     assert!(built.iter().any(|list| list.len() == 2));
@@ -455,10 +457,7 @@ fn a_macropad_removed_from_the_deck_takes_its_keys_once_the_deck_has_taken_it_of
             .unwrap_or_else(|e| panic!("{method}: {e}"));
     }
     let kept = store.snapshot().macros.get(&BOARD_MACROPAD);
-    assert!(
-        kept.is_none_or(|layout| layout.keys.is_empty()),
-        "{kept:?}"
-    );
+    assert!(kept.is_none_or(|layout| layout.keys.is_empty()), "{kept:?}");
     let without = removed(&list, at);
     assert_eq!(free_id(&without, Macropad), Some(BOARD_MACROPAD));
 }
@@ -477,7 +476,10 @@ fn another_deck_in_the_hand_lets_go_of_the_strip_and_the_keys_sent_for_the_last_
         .position(|face| face.f == BOARD_MACROPAD)
         .expect("the boards' Macropad");
     let mut writes = StripWrites::default();
-    assert!(writes.follow(Some("5d41402a")), "the first deck the page hears of");
+    assert!(
+        writes.follow(Some("5d41402a")),
+        "the first deck the page hears of"
+    );
     writes.pending = Some(Pending {
         list: removed(&list, at),
         at: board_now(),
@@ -644,12 +646,12 @@ fn the_usage_panel_says_when_it_asks_only_for_a_service_that_does() {
 #[test]
 fn the_pages_keys_are_the_decks_own_keys() {
     let source = include_str!("../../deck-proto/src/types.rs");
-    let line = source
-        .lines()
-        .find(|line| line.starts_with("pub const KEYSTROKE_KEYS"))
-        .expect("deck-proto names its keys");
-    // `pub const KEYSTROKE_KEYS: &[&str] = &["a", "b", …];`
-    let list = line
+    let declaration = source
+        .split_once("pub const KEYSTROKE_KEYS")
+        .expect("deck-proto names its keys")
+        .1;
+    // Read the array through `]`, even when rustfmt puts it on several lines.
+    let list = declaration
         .split_once("= &[")
         .unwrap()
         .1

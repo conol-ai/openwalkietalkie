@@ -132,10 +132,19 @@ fn the_grok_bot_status_reads_into_bots_without_a_key() {
         Some("'/Applications/OpenWalkieTalkie.app/Contents/MacOS/deckd'")
     );
     let research = &status.bots[0];
-    assert_eq!((research.id.as_str(), research.host.as_deref()), ("research", Some("api.cursor.com")));
-    assert_eq!((research.last_ok, research.last_status), (Some(false), Some(401)));
+    assert_eq!(
+        (research.id.as_str(), research.host.as_deref()),
+        ("research", Some("api.cursor.com"))
+    );
+    assert_eq!(
+        (research.last_ok, research.last_status),
+        (Some(false), Some(401))
+    );
     assert_eq!(status.set_up().count(), 1);
-    assert_eq!((status.bots[1].last_ok, status.bots[1].routine.clone()), (None, None));
+    assert_eq!(
+        (status.bots[1].last_ok, status.bots[1].routine.clone()),
+        (None, None)
+    );
     let key = deck_gui_core::care::BotKey::new(" sk-123 ");
     assert_eq!(key.reveal(), "sk-123");
     assert_eq!(format!("{key:?}"), "BotKey(…)");
@@ -149,17 +158,31 @@ fn the_sources_list_reads_into_one_row_per_source_with_counts_and_never_a_sessio
     let ids: Vec<&str> = sources.sources.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(
         ids,
-        vec!["claude", "claude_channels", "codex", "grokbot", "app:Conol", "app:Omarchy remote"]
+        vec![
+            "claude",
+            "claude_channels",
+            "codex",
+            "grokbot",
+            "app:Conol",
+            "app:Omarchy remote"
+        ]
     );
     let grokbot = sources.get("grokbot").expect("the grok bot row");
     assert_eq!(
-        (grokbot.unit.clone(), grokbot.state.clone(), grokbot.handoff.clone()),
+        (
+            grokbot.unit.clone(),
+            grokbot.state.clone(),
+            grokbot.handoff.clone()
+        ),
         (Unit::Bots, Some(SourceState::Ready), Some(Handoff::NotYet))
     );
     let claude = sources.get("claude").expect("the claude row");
     assert_eq!(claude.kind, SourceKind::Tool);
     assert_eq!(claude.state, None, "claude's state is its installer status");
-    assert_eq!((claude.on_deck, claude.sessions, claude.hooks), (3, 3, Some(13)));
+    assert_eq!(
+        (claude.on_deck, claude.sessions, claude.hooks),
+        (3, 3, Some(13))
+    );
     assert_eq!(claude.handoff, Some(Handoff::App));
     assert_eq!(
         claude.last_event_at.map(Ts::millis),
@@ -169,33 +192,62 @@ fn the_sources_list_reads_into_one_row_per_source_with_counts_and_never_a_sessio
     let channels = sources.get("claude_channels").expect("the channels row");
     assert_eq!(channels.kind, SourceKind::Channel);
     assert_eq!(channels.stale, Some(2));
-    assert_eq!((channels.last_event_at, channels.handoff.clone()), (None, None));
+    assert_eq!(
+        (channels.last_event_at, channels.handoff.clone()),
+        (None, None)
+    );
     let codex = sources.get("codex").expect("the codex row");
-    assert_eq!((codex.unit.clone(), codex.handoff.clone()), (Unit::Threads, Some(Handoff::NotYet)));
+    assert_eq!(
+        (codex.unit.clone(), codex.handoff.clone()),
+        (Unit::Threads, Some(Handoff::NotYet))
+    );
     assert_eq!(codex.state, Some(SourceState::Connected));
     let apps: Vec<&str> = sources.apps().filter_map(|app| app.app_name()).collect();
     assert_eq!(apps, vec!["Conol", "Omarchy remote"]);
     let conol = sources.get("app:Conol").expect("the conol row");
     // The board's "7 chats" stands under "On the deck": every chat it has
     // holds a place there.
-    assert_eq!((conol.unit.clone(), conol.on_deck, conol.sessions), (Unit::Chats, 7, 7));
+    assert_eq!(
+        (conol.unit.clone(), conol.on_deck, conol.sessions),
+        (Unit::Chats, 7, 7)
+    );
     assert!(conol.does("voice") && !conol.does("face"));
     assert_eq!(conol.handoff, Some(Handoff::Itself));
     assert!(sources.sources.iter().all(|s| s.enabled));
     // No row carries anything said in a session: only these keys exist.
     for row in fixture("sources_list")["sources"].as_array().expect("rows") {
-        let keys: Vec<&str> = row.as_object().expect("a row").keys().map(String::as_str).collect();
+        let keys: Vec<&str> = row
+            .as_object()
+            .expect("a row")
+            .keys()
+            .map(String::as_str)
+            .collect();
         for key in &keys {
             assert!(
                 [
-                    "id", "kind", "name", "enabled", "state", "on_deck", "sessions", "unit",
-                    "last_event_at", "handoff", "hooks", "stale", "does"
+                    "id",
+                    "kind",
+                    "name",
+                    "enabled",
+                    "state",
+                    "on_deck",
+                    "sessions",
+                    "unit",
+                    "last_event_at",
+                    "handoff",
+                    "hooks",
+                    "stale",
+                    "does"
                 ]
                 .contains(key),
                 "{key}"
             );
         }
-        assert_eq!(keys.len(), 13, "every row has every key, null where it does not apply");
+        assert_eq!(
+            keys.len(),
+            13,
+            "every row has every key, null where it does not apply"
+        );
     }
 }
 
@@ -228,7 +280,9 @@ fn the_checks_carry_the_doctors_rows_and_the_two_the_service_adds() {
         assert!(checks.get(name).is_some(), "{name}");
     }
     assert_eq!(
-        checks.get("config.toml").and_then(|check| check.detail.as_deref()),
+        checks
+            .get("config.toml")
+            .and_then(|check| check.detail.as_deref()),
         Some("valid")
     );
 }
@@ -236,7 +290,11 @@ fn the_checks_carry_the_doctors_rows_and_the_two_the_service_adds() {
 #[test]
 fn the_footprint_reads_every_item_the_page_lists_and_the_total_of_those_present() {
     let footprint = Footprint::parse(&fixture("care_footprint"));
-    let ids: Vec<&str> = footprint.items.iter().map(|item| item.id.as_str()).collect();
+    let ids: Vec<&str> = footprint
+        .items
+        .iter()
+        .map(|item| item.id.as_str())
+        .collect();
     // In the service's order: the nine it always had in the page's order,
     // then the Codex Desktop launcher, then the Keychain item. The page
     // finds each by its id.
@@ -264,10 +322,21 @@ fn the_footprint_reads_every_item_the_page_lists_and_the_total_of_those_present(
     let launcher = footprint.get("codex_desktop").expect("the launcher");
     assert_eq!((launcher.bytes, launcher.count), (None, None));
     let keychain = footprint.get("keychain").expect("the Keychain item");
-    assert_eq!((keychain.bytes, keychain.count), (None, None), "no size applies");
+    assert_eq!(
+        (keychain.bytes, keychain.count),
+        (None, None),
+        "no size applies"
+    );
     let service = footprint.get("service").expect("the service");
-    assert_eq!((service.bytes, service.count), (None, None), "no size applies");
-    assert_eq!(footprint.get("claude_plugin").and_then(|i| i.count), Some(13));
+    assert_eq!(
+        (service.bytes, service.count),
+        (None, None),
+        "no size applies"
+    );
+    assert_eq!(
+        footprint.get("claude_plugin").and_then(|i| i.count),
+        Some(13)
+    );
     assert_eq!(footprint.get("codex_hooks").and_then(|i| i.count), Some(7));
     let sum: u64 = footprint.items.iter().filter_map(|item| item.bytes).sum();
     assert_eq!(footprint.total_bytes, Some(sum));
@@ -282,9 +351,15 @@ fn one_config_get_reads_the_switches_the_api_and_both_halves_of_voice() {
         (sources.paused, sources.claude, sources.claude_channels),
         (Some(false), Some(true), Some(true))
     );
-    assert!(sources.apps_paused.is_empty(), "no app paused, as on the board");
+    assert!(
+        sources.apps_paused.is_empty(),
+        "no app paused, as on the board"
+    );
     assert_eq!(reply["sources"]["apps_paused"], serde_json::json!([]));
-    assert_eq!((sources.codex_daemon, sources.hooks_enabled), (Some(true), Some(true)));
+    assert_eq!(
+        (sources.codex_daemon, sources.hooks_enabled),
+        (Some(true), Some(true))
+    );
     assert_eq!(sources.effective_pause(), Some(false));
     // The voice switch the connected apps' rows follow, read in the same
     // pass as the voice page reads it.
@@ -294,7 +369,10 @@ fn one_config_get_reads_the_switches_the_api_and_both_halves_of_voice() {
     assert_eq!((api.port, api.hooks_enabled), (Some(47201), Some(true)));
     assert_eq!(reply["api"]["tcp"], true);
     let stt = SttConfig::parse(&reply);
-    assert_eq!((stt.engine.as_str(), stt.language.as_str()), ("whisper", "en"));
+    assert_eq!(
+        (stt.engine.as_str(), stt.language.as_str()),
+        ("whisper", "en")
+    );
     assert_eq!(stt.locale, "en-GB");
     assert!(stt.companion && stt.prompted);
     let tts = TtsConfig::parse(&reply);

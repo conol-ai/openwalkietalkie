@@ -156,16 +156,41 @@ pub fn encode(line: &HostLine) -> Result<Vec<u8>, EncodeError> {
     let mut w = Writer::new(&mut out);
     w.begin(line.m());
     match line {
-        HostLine::Image { slot, rev, index, offset, total, width, height, data } => {
-            if data.len() > 512 || *width > 128 || *height > 128 || *total > 16896 { return Err(EncodeError::Range { field: "image" }); }
+        HostLine::Image {
+            slot,
+            rev,
+            index,
+            offset,
+            total,
+            width,
+            height,
+            data,
+        } => {
+            if data.len() > 512 || *width > 128 || *height > 128 || *total > 16896 {
+                return Err(EncodeError::Range { field: "image" });
+            }
             w.num("agent", u64::from(slot_id(*slot, "agent")?));
-            for (k, v) in [("r", *rev), ("i", u16::from(*index)), ("o", *offset), ("n", *total), ("w", *width), ("h", *height)] { w.num(k, u64::from(v)); }
-            w.key("data"); w.string(data);
+            for (k, v) in [
+                ("r", *rev),
+                ("i", u16::from(*index)),
+                ("o", *offset),
+                ("n", *total),
+                ("w", *width),
+                ("h", *height),
+            ] {
+                w.num(k, u64::from(v));
+            }
+            w.key("data");
+            w.string(data);
         }
         HostLine::SessionMenu(menu) => {
-            if menu.field > 2 || menu.page > 63 || menu.status > 3 || menu.choices.len() > 4
+            if menu.field > 2
+                || menu.page > 63
+                || menu.status > 3
+                || menu.choices.len() > 4
                 || usize::from(menu.page) * 4 + menu.choices.len() > usize::from(menu.total)
-                || menu.selected.is_some_and(|i| i >= menu.total) {
+                || menu.selected.is_some_and(|i| i >= menu.total)
+            {
                 return Err(EncodeError::Range { field: "session" });
             }
             w.num("agent", u64::from(slot_id(menu.slot, "agent")?));
@@ -177,10 +202,15 @@ pub fn encode(line: &HostLine) -> Result<Vec<u8>, EncodeError> {
             w.num("status", u64::from(menu.status));
             w.cut("note", &menu.note, 96);
             w.num("total", u64::from(menu.total));
-            if let Some(i) = menu.selected { w.num("selected", u64::from(i)); }
-            w.key("choices"); w.raw(b"[");
+            if let Some(i) = menu.selected {
+                w.num("selected", u64::from(i));
+            }
+            w.key("choices");
+            w.raw(b"[");
             for (i, label) in menu.choices.iter().take(4).enumerate() {
-                if i > 0 { w.raw(b","); }
+                if i > 0 {
+                    w.raw(b",");
+                }
                 w.string(&cut(label, 40));
             }
             w.raw(b"]");
@@ -315,7 +345,15 @@ pub fn encode(line: &HostLine) -> Result<Vec<u8>, EncodeError> {
             w.cut("text", text, CAPS.reply);
             w.num("rev", u64::from(*rev));
         }
-        HostLine::Transcript { slot, text, last, press, failed, channel_tip, rec } => {
+        HostLine::Transcript {
+            slot,
+            text,
+            last,
+            press,
+            failed,
+            channel_tip,
+            rec,
+        } => {
             // Slot 0 is a session with no agent on the strip (a face name,
             // a key label): the line goes without `agent`, and the deck
             // shows it for whoever is holding PTT.
@@ -326,10 +364,18 @@ pub fn encode(line: &HostLine) -> Result<Vec<u8>, EncodeError> {
             if *last {
                 w.num("final", 1);
             }
-            if let Some(press) = press { w.num("p", u64::from(*press)); }
-            if *failed { w.num("failed", 1); }
-            if *channel_tip { w.num("channel_tip", 1); }
-            if *rec { w.num("rec", 1); }
+            if let Some(press) = press {
+                w.num("p", u64::from(*press));
+            }
+            if *failed {
+                w.num("failed", 1);
+            }
+            if *channel_tip {
+                w.num("channel_tip", 1);
+            }
+            if *rec {
+                w.num("rec", 1);
+            }
         }
         HostLine::Focus { slot, ack } => {
             w.num("agent", u64::from(slot_id(*slot, "agent")?));
@@ -397,11 +443,22 @@ pub fn encode(line: &HostLine) -> Result<Vec<u8>, EncodeError> {
             w.raw(b"]");
         }
         HostLine::System(s) => {
-            if !s.valid() { return Err(EncodeError::Range { field: "system" }); }
-            if let Some(v) = s.cpu { w.num("cpu", u64::from(v)); }
-            if let Some(v) = s.gpu { w.num("gpu", u64::from(v)); }
-            for (key, value) in [("mu", s.memory_used_mib), ("mt", s.memory_total_mib),
-                ("df", s.disk_free_mib), ("dt", s.disk_total_mib), ("seq", s.sample)] {
+            if !s.valid() {
+                return Err(EncodeError::Range { field: "system" });
+            }
+            if let Some(v) = s.cpu {
+                w.num("cpu", u64::from(v));
+            }
+            if let Some(v) = s.gpu {
+                w.num("gpu", u64::from(v));
+            }
+            for (key, value) in [
+                ("mu", s.memory_used_mib),
+                ("mt", s.memory_total_mib),
+                ("df", s.disk_free_mib),
+                ("dt", s.disk_total_mib),
+                ("seq", s.sample),
+            ] {
                 w.num(key, u64::from(value));
             }
         }
@@ -443,12 +500,16 @@ pub fn encode(line: &HostLine) -> Result<Vec<u8>, EncodeError> {
             w.cut("text", text, CAPS.spoken_name);
         }
         HostLine::Language { value, revision } => {
-            if *value > 3 { return Err(EncodeError::Range { field: "v" }); }
+            if *value > 3 {
+                return Err(EncodeError::Range { field: "v" });
+            }
             w.num("v", u64::from(*value));
             w.num("rev", u64::from(*revision));
         }
         HostLine::Set { key, value } => {
-            if *key == crate::SetKey::Language { return Err(EncodeError::Range { field: "k" }); }
+            if *key == crate::SetKey::Language {
+                return Err(EncodeError::Range { field: "k" });
+            }
             if !key.accepts(*value) {
                 return Err(EncodeError::Range { field: "v" });
             }
@@ -714,7 +775,11 @@ mod tests {
             text(&HostLine::Transcript {
                 slot: 4,
                 text: "hi".into(),
-                last: true, press: None, failed: false, channel_tip: false, rec: false,
+                last: true,
+                press: None,
+                failed: false,
+                channel_tip: false,
+                rec: false,
             }),
             "{\"m\":\"transcript\",\"agent\":4,\"text\":\"hi\",\"final\":1}\n"
         );
@@ -800,7 +865,11 @@ mod tests {
             text(&HostLine::Transcript {
                 slot: 0,
                 text: "deploy".into(),
-                last: false, press: None, failed: false, channel_tip: false, rec: false,
+                last: false,
+                press: None,
+                failed: false,
+                channel_tip: false,
+                rec: false,
             }),
             "{\"m\":\"transcript\",\"text\":\"deploy\"}\n"
         );
@@ -814,7 +883,11 @@ mod tests {
         let t = text(&HostLine::Transcript {
             slot: 1,
             text: long.clone(),
-            last: false, press: None, failed: false, channel_tip: false, rec: false,
+            last: false,
+            press: None,
+            failed: false,
+            channel_tip: false,
+            rec: false,
         });
         let body = t
             .split("\"text\":\"")

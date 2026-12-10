@@ -48,7 +48,15 @@ fn read(subkey: &str, name: &str, flags: u32) -> Option<Vec<u8>> {
     let mut size = 0u32;
     // SAFETY: a size query: no buffer.
     let status = unsafe {
-        RegGetValueW(HKCU, subkey.as_ptr(), name.as_ptr(), flags, std::ptr::null_mut(), std::ptr::null_mut(), &mut size)
+        RegGetValueW(
+            HKCU,
+            subkey.as_ptr(),
+            name.as_ptr(),
+            flags,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut size,
+        )
     };
     if status != 0 || size == 0 {
         return None;
@@ -56,7 +64,15 @@ fn read(subkey: &str, name: &str, flags: u32) -> Option<Vec<u8>> {
     let mut data = vec![0u8; size as usize];
     // SAFETY: `data` holds `size` bytes.
     let status = unsafe {
-        RegGetValueW(HKCU, subkey.as_ptr(), name.as_ptr(), flags, std::ptr::null_mut(), data.as_mut_ptr().cast(), &mut size)
+        RegGetValueW(
+            HKCU,
+            subkey.as_ptr(),
+            name.as_ptr(),
+            flags,
+            std::ptr::null_mut(),
+            data.as_mut_ptr().cast(),
+            &mut size,
+        )
     };
     (status == 0).then(|| {
         data.truncate(size as usize);
@@ -98,7 +114,14 @@ pub fn set(name: &str, command: &str) -> Result<(), String> {
     let data = wide(command);
     // SAFETY: a NUL-terminated REG_SZ of `data.len()` UTF-16 units.
     let status = unsafe {
-        RegSetKeyValueW(HKCU, subkey.as_ptr(), name.as_ptr(), REG_SZ, data.as_ptr().cast(), (data.len() * 2) as u32)
+        RegSetKeyValueW(
+            HKCU,
+            subkey.as_ptr(),
+            name.as_ptr(),
+            REG_SZ,
+            data.as_ptr().cast(),
+            (data.len() * 2) as u32,
+        )
     };
     if status == 0 {
         Ok(())
@@ -128,7 +151,10 @@ mod tests {
         let _ = delete(NAME);
         assert_eq!(command(NAME), None);
         set(NAME, r#""C:\Program Files\Test\x.exe" --service"#).unwrap();
-        assert_eq!(command(NAME).as_deref(), Some(r#""C:\Program Files\Test\x.exe" --service"#));
+        assert_eq!(
+            command(NAME).as_deref(),
+            Some(r#""C:\Program Files\Test\x.exe" --service"#)
+        );
         assert!(approved(NAME), "no StartupApproved record reads as on");
         delete(NAME).unwrap();
         assert_eq!(command(NAME), None);

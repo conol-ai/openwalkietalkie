@@ -147,7 +147,9 @@ fn context(
 pub fn status(service: &dyn Service, data: &Path) -> Value {
     let config = Config::load(&data.join("config.toml")).unwrap_or_default();
     let (enabled, source) = match service.call(ADMIN, "config.get", json!({})) {
-        Ok(published) if published.get("context").is_some() => (published["context"]["enabled"].clone(), "service"),
+        Ok(published) if published.get("context").is_some() => {
+            (published["context"]["enabled"].clone(), "service")
+        }
         _ => (json!(config.context.enabled), "config.toml"),
     };
     // Context-aware dictation is experimental: what that rests on is
@@ -209,7 +211,11 @@ pub fn status_text(status: &Value, data: &Path) -> String {
     let mut words = format!(
         "context-aware dictation: {}{}\nexperimental: true\n",
         if on { "on" } else { "off" },
-        if on { "" } else { " (`deckd config set context.enabled=true` turns it on)" }
+        if on {
+            ""
+        } else {
+            " (`deckd config set context.enabled=true` turns it on)"
+        }
     );
     for role in Role::ALL {
         let row = &status[role.name()];
@@ -365,28 +371,58 @@ mod tests {
         let script = Script::new(vec![Ok(published.clone()), Ok(published)]);
         let keys = || ContextKeys::file_only(&data);
         let ran = run(|out, err| {
-            super::run(&script, &data, &keys, parse(&["status", "--json"]).unwrap(), out, err)
+            super::run(
+                &script,
+                &data,
+                &keys,
+                parse(&["status", "--json"]).unwrap(),
+                out,
+                err,
+            )
         });
         let status: Value = serde_json::from_str(&ran.out).unwrap();
         assert_eq!(status["enabled"], true);
         assert_eq!(status["source"], "service");
         assert_eq!(status["edit"]["provider"], "openrouter");
         assert_eq!(status["edit"]["model"], "large");
-        assert_eq!(status["edit"]["resolves"], "OpenRouter at https://openrouter.ai/api/v1");
+        assert_eq!(
+            status["edit"]["resolves"],
+            "OpenRouter at https://openrouter.ai/api/v1"
+        );
         assert_eq!(status["edit"]["key"], "\u{2026}LAST (31 chars)");
         assert_eq!(status["scene"]["resolves"], "not set up");
         assert_eq!(status["scene"]["key"], "");
-        let ran = run(|out, err| super::run(&script, &data, &keys, parse(&["status"]).unwrap(), out, err));
-        assert!(ran.out.starts_with("context-aware dictation: on\nexperimental: true\n"), "{}", ran.out);
+        let ran = run(|out, err| {
+            super::run(&script, &data, &keys, parse(&["status"]).unwrap(), out, err)
+        });
+        assert!(
+            ran.out
+                .starts_with("context-aware dictation: on\nexperimental: true\n"),
+            "{}",
+            ran.out
+        );
         assert_eq!(status["experimental"], true);
         assert!(ran.out.contains("edit:  provider openrouter\n       model    large\n       uses     OpenRouter at https://openrouter.ai/api/v1\n"), "{}", ran.out);
-        assert!(ran.out.contains("\u{2026}LAST (31 chars), in "), "{}", ran.out);
+        assert!(
+            ran.out.contains("\u{2026}LAST (31 chars), in "),
+            "{}",
+            ran.out
+        );
         assert!(!ran.out.contains(KEY), "{}", ran.out);
         assert_eq!(script.call(0).scopes, ["admin"]);
         // The role's own key is no longer the one to set.
         let mut set = Script::new(Vec::new());
         *set.key.get_mut() = Some(KEY.into());
-        let ran = run(|out, err| super::run(&set, &data, &keys, parse(&["key", "set", "edit"]).unwrap(), out, err));
+        let ran = run(|out, err| {
+            super::run(
+                &set,
+                &data,
+                &keys,
+                parse(&["key", "set", "edit"]).unwrap(),
+                out,
+                err,
+            )
+        });
         assert_eq!(ran.result, Err("context.edit uses provider openrouter, whose key is shared: `deckd providers set-key openrouter`".into()));
     }
 
@@ -395,11 +431,20 @@ mod tests {
         let dir = TestDir::new("context-verb-offline");
         let data = dir.path().to_path_buf();
         std::fs::write(data.join("config.toml"), "[api]\nport = 47201\n").unwrap();
-        let script = Script::new(vec![Err(crate::cli::CtlFailure::Unreachable("no socket".into()))]);
+        let script = Script::new(vec![Err(crate::cli::CtlFailure::Unreachable(
+            "no socket".into(),
+        ))]);
         let keys = || ContextKeys::file_only(&data);
-        let ran = run(|out, err| super::run(&script, &data, &keys, parse(&["status"]).unwrap(), out, err));
+        let ran = run(|out, err| {
+            super::run(&script, &data, &keys, parse(&["status"]).unwrap(), out, err)
+        });
         assert_eq!(ran.result, Ok(0));
         assert!(ran.out.starts_with("context-aware dictation: off (`deckd config set context.enabled=true` turns it on)\nexperimental: true\n"), "{}", ran.out);
-        assert!(ran.out.ends_with("(the service did not answer: read from config.toml)\n"), "{}", ran.out);
+        assert!(
+            ran.out
+                .ends_with("(the service did not answer: read from config.toml)\n"),
+            "{}",
+            ran.out
+        );
     }
 }

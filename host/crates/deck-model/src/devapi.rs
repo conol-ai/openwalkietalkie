@@ -51,9 +51,20 @@ impl Store {
             self.snapshot.settings.language_revision = revision;
             self.snapshot.device.settings.language = value;
             self.snapshot.device.settings.language_revision = revision;
-            self.effects.push(Effect::Persist(StatePatch::Language { value, revision }));
-            self.device_op(DeviceOp::Put(Key::Set(key), HostLine::Language { value: value as u8, revision }));
-            self.emit(EventKind::DeviceSet, principal, serde_json::json!({"k": key, "v": value, "rev": revision}));
+            self.effects
+                .push(Effect::Persist(StatePatch::Language { value, revision }));
+            self.device_op(DeviceOp::Put(
+                Key::Set(key),
+                HostLine::Language {
+                    value: value as u8,
+                    revision,
+                },
+            ));
+            self.emit(
+                EventKind::DeviceSet,
+                principal,
+                serde_json::json!({"k": key, "v": value, "rev": revision}),
+            );
             return Ok(self.rev());
         }
         let changed = self.snapshot.settings.set(key, value);
@@ -75,19 +86,31 @@ impl Store {
     /// Newer deck choices win; equal-revision conflicts resolve to the app.
     /// The desired line also acknowledges support without a mirrored event.
     pub(crate) fn receive_language(&mut self, value: u8, revision: u32) {
-        if value > 3 || !self.snapshot.device.language_supported { return; }
+        if value > 3 || !self.snapshot.device.language_supported {
+            return;
+        }
         self.snapshot.device.settings.language = value as u16;
         self.snapshot.device.settings.language_revision = revision;
         if revision > self.snapshot.settings.language_revision {
             self.snapshot.settings.language = value as u16;
             self.snapshot.settings.language_revision = revision;
-            self.effects.push(Effect::Persist(StatePatch::Language { value: value as u16, revision }));
-            self.emit(EventKind::DeviceSet, Principal::Device, serde_json::json!({"k": SetKey::Language, "v": value, "rev": revision}));
+            self.effects.push(Effect::Persist(StatePatch::Language {
+                value: value as u16,
+                revision,
+            }));
+            self.emit(
+                EventKind::DeviceSet,
+                Principal::Device,
+                serde_json::json!({"k": SetKey::Language, "v": value, "rev": revision}),
+            );
         }
-        self.device_op(DeviceOp::Put(Key::Set(SetKey::Language), HostLine::Language {
-            value: self.snapshot.settings.language as u8,
-            revision: self.snapshot.settings.language_revision,
-        }));
+        self.device_op(DeviceOp::Put(
+            Key::Set(SetKey::Language),
+            HostLine::Language {
+                value: self.snapshot.settings.language as u8,
+                revision: self.snapshot.settings.language_revision,
+            },
+        ));
     }
 
     /// Sent, not adopted: the next device `faces` event is the truth.
@@ -181,7 +204,11 @@ impl Store {
         if layout.trim().is_empty() {
             return Err(ApiError::invalid("layout", "empty"));
         }
-        if keys.iter().any(|key| key.keys.as_deref().is_some_and(|k| !deck_proto::keystroke_valid(k))) {
+        if keys.iter().any(|key| {
+            key.keys
+                .as_deref()
+                .is_some_and(|k| !deck_proto::keystroke_valid(k))
+        }) {
             return Err(ApiError::invalid("keys", "unknown keystroke"));
         }
         self.effects.push(Effect::Persist(StatePatch::Macro {
@@ -511,7 +538,10 @@ mod tests {
             (vec![agents.clone(), face(3)], "settings last"),
             (strip(&[entry(2, Template::Agents)]), inside),
             (strip(&[entry(6, Template::Settings)]), inside),
-            (strip(&[face(2), face(3), face(4), face(6)]), "max 3 macropads"),
+            (
+                strip(&[face(2), face(3), face(4), face(6)]),
+                "max 3 macropads",
+            ),
             (
                 strip(&[entry(7, Template::Timer), entry(8, Template::Timer)]),
                 "max 1 timer",
@@ -672,13 +702,20 @@ mod tests {
         sim.apply(edit(2, Some("shot"), Some(crate::Binding::Cw)));
         assert_eq!(sim.puts(), vec![Key::Macro(FaceId(3))]);
         // Slots before it are empty labels, so the keys keep their places.
-        let keys = vec![key("", None), key("", None), key("shot", Some(crate::Binding::Cw))];
+        let keys = vec![
+            key("", None),
+            key("", None),
+            key("shot", Some(crate::Binding::Cw)),
+        ];
         assert!(sim.effects.contains(&Effect::Persist(StatePatch::Macro {
             f: 3,
             src: None,
             keys: keys.clone()
         })));
-        assert!(sim.events.iter().any(|e| e.kind == EventKind::DeviceMacroEdit && e.data["l"] == "shot"));
+        assert!(sim
+            .events
+            .iter()
+            .any(|e| e.kind == EventKind::DeviceMacroEdit && e.data["l"] == "shot"));
         assert!(sim
             .store
             .project()
@@ -695,18 +732,40 @@ mod tests {
         sim.apply(edit(2, Some("shot"), None));
         sim.apply(edit(0, None, None));
         let keys = vec![key("", None), key("", None), key("shot", None)];
-        assert!(sim.effects.contains(&Effect::Persist(StatePatch::Macro { f: 3, src: None, keys: keys.clone() })));
+        assert!(sim.effects.contains(&Effect::Persist(StatePatch::Macro {
+            f: 3,
+            src: None,
+            keys: keys.clone()
+        })));
         // A press (or a wheel step) of a key with a keystroke posts it; a
         // release and a key without one do not.
         sim.apply(edit(1, Some("copy"), None));
-        sim.apply(Command::Device(DeviceLine::MacroKey { f: 3, i: 2, label: Some("shot".into()), binding: None, keys: Some("cmd+shift+4".into()) }));
+        sim.apply(Command::Device(DeviceLine::MacroKey {
+            f: 3,
+            i: 2,
+            label: Some("shot".into()),
+            binding: None,
+            keys: Some("cmd+shift+4".into()),
+        }));
         sim.apply(Command::Device(DeviceLine::Macro { f: 3, i: 2, act: 1 }));
-        assert!(sim.effects.contains(&Effect::Desktop(crate::DesktopCmd::Keystroke { keys: "cmd+shift+4".into() })));
+        assert!(sim
+            .effects
+            .contains(&Effect::Desktop(crate::DesktopCmd::Keystroke {
+                keys: "cmd+shift+4".into()
+            })));
         sim.apply(Command::Device(DeviceLine::Macro { f: 3, i: 2, act: 0 }));
         assert!(!sim.effects.iter().any(|e| matches!(e, Effect::Desktop(_))));
         sim.apply(Command::Device(DeviceLine::Macro { f: 3, i: 1, act: 2 }));
         assert!(!sim.effects.iter().any(|e| matches!(e, Effect::Desktop(_))));
-        let keys = vec![key("", None), key("copy", None), MacroKey { label: "shot".into(), binding: None, keys: Some("cmd+shift+4".into()) }];
+        let keys = vec![
+            key("", None),
+            key("copy", None),
+            MacroKey {
+                label: "shot".into(),
+                binding: None,
+                keys: Some("cmd+shift+4".into()),
+            },
+        ];
         // A restart restores the line from `state.json`.
         let restored = Sim::with(|cfg| {
             cfg.persisted.macros.insert(

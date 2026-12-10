@@ -48,7 +48,11 @@ const NOT_FOUND: i32 = -25300;
 
 /// The store as messages name it: the Keychain on a Mac, Credential
 /// Manager on Windows (`CredentialStore`).
-pub const STORE: &str = if cfg!(windows) { "Credential Manager" } else { "the Keychain" };
+pub const STORE: &str = if cfg!(windows) {
+    "Credential Manager"
+} else {
+    "the Keychain"
+};
 /// One item in it, as messages name it.
 pub const STORE_ITEM: &str = if cfg!(windows) {
     "the Credential Manager entry"
@@ -56,7 +60,11 @@ pub const STORE_ITEM: &str = if cfg!(windows) {
     "the Keychain item"
 };
 /// The program an owner removes an item with by hand.
-pub const STORE_APP: &str = if cfg!(windows) { "Credential Manager" } else { "Keychain Access" };
+pub const STORE_APP: &str = if cfg!(windows) {
+    "Credential Manager"
+} else {
+    "Keychain Access"
+};
 
 /// The store would not do what it was asked: its own words and code.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -204,7 +212,12 @@ mod credential {
 
     #[link(name = "advapi32")]
     extern "system" {
-        pub fn CredReadW(target: *const u16, kind: u32, flags: u32, credential: *mut *mut Credential) -> i32;
+        pub fn CredReadW(
+            target: *const u16,
+            kind: u32,
+            flags: u32,
+            credential: *mut *mut Credential,
+        ) -> i32;
         pub fn CredWriteW(credential: *const Credential, flags: u32) -> i32;
         pub fn CredDeleteW(target: *const u16, kind: u32, flags: u32) -> i32;
         pub fn CredFree(buffer: *const c_void);
@@ -228,7 +241,9 @@ fn refused(e: &std::io::Error) -> StoreError {
 impl CredentialStore {
     /// A separate generic credential, such as a Grok Bot routine's key.
     pub(crate) fn named(target: &str) -> CredentialStore {
-        CredentialStore { target: target.to_string() }
+        CredentialStore {
+            target: target.to_string(),
+        }
     }
 
     /// The target name, wide and NUL-terminated.
@@ -245,7 +260,11 @@ impl CredentialStore {
         // buffer Windows allocated, freed below with `CredFree`.
         if unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut found) } == 0 {
             let e = last_error();
-            return if e.raw_os_error() == Some(ERROR_NOT_FOUND) { Ok(None) } else { Err(refused(&e)) };
+            return if e.raw_os_error() == Some(ERROR_NOT_FOUND) {
+                Ok(None)
+            } else {
+                Err(refused(&e))
+            };
         }
         // SAFETY: `found` is the credential CredReadW returned; its blob is
         // `blob_size` bytes long (or null when empty).
@@ -287,7 +306,8 @@ impl KeyStore for CredentialStore {
             target_name: target.as_mut_ptr(),
             comment: std::ptr::null_mut(),
             last_written: [0, 0],
-            blob_size: u32::try_from(blob.len()).map_err(|_| StoreError::Refused("the key is too long".into()))?,
+            blob_size: u32::try_from(blob.len())
+                .map_err(|_| StoreError::Refused("the key is too long".into()))?,
             blob: blob.as_mut_ptr(),
             persist: CRED_PERSIST_LOCAL_MACHINE,
             attribute_count: 0,
@@ -309,7 +329,11 @@ impl KeyStore for CredentialStore {
         // SAFETY: a NUL-terminated target.
         if unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) } == 0 {
             let e = last_error();
-            return if e.raw_os_error() == Some(ERROR_NOT_FOUND) { Ok(false) } else { Err(refused(&e)) };
+            return if e.raw_os_error() == Some(ERROR_NOT_FOUND) {
+                Ok(false)
+            } else {
+                Err(refused(&e))
+            };
         }
         Ok(true)
     }
@@ -317,7 +341,9 @@ impl KeyStore for CredentialStore {
     /// Credential Manager has no read of the attributes alone: the secret is
     /// read and dropped at once.
     fn exists(&self) -> Result<bool, StoreError> {
-        Ok(self.read()?.is_some_and(|bytes| !bytes.iter().all(u8::is_ascii_whitespace)))
+        Ok(self
+            .read()?
+            .is_some_and(|bytes| !bytes.iter().all(u8::is_ascii_whitespace)))
     }
 }
 
@@ -501,7 +527,12 @@ pub fn home_for(paths: &Paths, no_device: bool) -> KeyHome {
         return KeyHome::Store(Arc::new(Keychain));
     }
     #[cfg(windows)]
-    if !no_device && credential_store_applies(paths, std::env::var_os("LOCALAPPDATA").as_deref().map(Path::new)) {
+    if !no_device
+        && credential_store_applies(
+            paths,
+            std::env::var_os("LOCALAPPDATA").as_deref().map(Path::new),
+        )
+    {
         return KeyHome::Store(Arc::new(CredentialStore::default()));
     }
     #[cfg(not(any(target_os = "macos", windows)))]
@@ -546,7 +577,10 @@ pub fn credential_store_applies(paths: &Paths, local_app_data: Option<&Path>) ->
     cfg!(windows)
         && local_app_data.is_some_and(|local| {
             paths.data.to_string_lossy().to_lowercase()
-                == local.join("OpenWalkieTalkie").to_string_lossy().to_lowercase()
+                == local
+                    .join("OpenWalkieTalkie")
+                    .to_string_lossy()
+                    .to_lowercase()
         })
 }
 
@@ -1108,10 +1142,21 @@ mod tests {
             local.join(r"OpenWalkieTalkie\caches"),
         );
         assert_eq!(credential_store_applies(&own, Some(local)), cfg!(windows));
-        let lower = Paths::from_data_dir(local.join("openwalkietalkie"), local.join("l"), local.join("c"));
-        assert_eq!(credential_store_applies(&lower, Some(local)), cfg!(windows), "case-blind");
+        let lower = Paths::from_data_dir(
+            local.join("openwalkietalkie"),
+            local.join("l"),
+            local.join("c"),
+        );
+        assert_eq!(
+            credential_store_applies(&lower, Some(local)),
+            cfg!(windows),
+            "case-blind"
+        );
         assert!(!credential_store_applies(&own, None));
-        assert!(!credential_store_applies(&own, Some(Path::new(r"C:\Users\other\AppData\Local"))));
+        assert!(!credential_store_applies(
+            &own,
+            Some(Path::new(r"C:\Users\other\AppData\Local"))
+        ));
         let dir = TestDir::new("secrets-credential-home");
         assert!(!credential_store_applies(&paths_in(&dir), Some(local)));
     }

@@ -29,10 +29,16 @@ pub struct SystemMic {
 }
 
 impl CaptureSource for SystemMic {
-    fn open(&mut self, req: &CaptureOpen, mut sink: CaptureSink) -> Result<CaptureOpened, AudioError> {
+    fn open(
+        &mut self,
+        req: &CaptureOpen,
+        mut sink: CaptureSink,
+    ) -> Result<CaptureOpened, AudioError> {
         self.close();
         if req.input != VoiceInput::Mac {
-            return Err(AudioError::NoDevice("the deck's microphone comes over its link".into()));
+            return Err(AudioError::NoDevice(
+                "the deck's microphone comes over its link".into(),
+            ));
         }
         let device = cpal::default_host()
             .default_input_device()
@@ -67,12 +73,22 @@ impl CaptureSource for SystemMic {
                 move |e| faults.raise(fault_of(e.kind())),
                 None,
             ),
-            other => return Err(AudioError::Refused(format!("the device offers {other:?}, not f32"))),
+            other => {
+                return Err(AudioError::Refused(format!(
+                    "the device offers {other:?}, not f32"
+                )))
+            }
         }
         .map_err(|e| AudioError::Refused(e.to_string()))?;
-        stream.play().map_err(|e| AudioError::Refused(e.to_string()))?;
+        stream
+            .play()
+            .map_err(|e| AudioError::Refused(e.to_string()))?;
         self.stream = Some(stream);
-        Ok(CaptureOpened { rate, channels, uid })
+        Ok(CaptureOpened {
+            rate,
+            channels,
+            uid,
+        })
     }
 
     fn close(&mut self) {
@@ -106,7 +122,10 @@ mod tests {
     fn the_computers_input_delivers_and_the_decks_is_not_opened_here() {
         let mut mic = SystemMic::default();
         let sink = || CaptureSink::new(Arc::new(StreamFaults::new()), |_, _| {});
-        assert!(matches!(mic.open(&open(VoiceInput::Deck), sink()), Err(AudioError::NoDevice(_))));
+        assert!(matches!(
+            mic.open(&open(VoiceInput::Deck), sink()),
+            Err(AudioError::NoDevice(_))
+        ));
         assert!(!mic.is_open());
         let heard = Arc::new(AtomicUsize::new(0));
         let counted = heard.clone();

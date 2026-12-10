@@ -277,14 +277,21 @@ async fn probe(api: &Api) -> Outcome {
     // Use this exact token for the profile as well: another profile or a
     // newly switched login must not label these percentages.
     let account = match fetch(&token, PROFILE_URL).await {
-        Ok((200, body)) => serde_json::from_str(&body).ok().and_then(|v| profile_account(&v)),
+        Ok((200, body)) => serde_json::from_str(&body)
+            .ok()
+            .and_then(|v| profile_account(&v)),
         _ => None,
     };
     let resets = super::claude_reset_grants(&value);
     feed(api, windows, account, resets).await
 }
 
-async fn feed(api: &Api, windows: Vec<Window>, account: Option<String>, resets: Vec<super::ResetGrant>) -> Outcome {
+async fn feed(
+    api: &Api,
+    windows: Vec<Window>,
+    account: Option<String>,
+    resets: Vec<super::ResetGrant>,
+) -> Outcome {
     let n = windows.len();
     match api
         .core
@@ -328,9 +335,7 @@ async fn fetch(token: &str, url: &str) -> Result<(u16, String), String> {
                 .map_err(|e| format!("curl stdin: {e}"))?;
             drop(stdin);
         }
-        child
-            .wait_with_output()
-            .map_err(|e| format!("curl: {e}"))
+        child.wait_with_output().map_err(|e| format!("curl: {e}"))
     });
     let out = tokio::time::timeout(CHILD_TIMEOUT, run)
         .await
@@ -386,9 +391,12 @@ pub enum Login {
 /// The authenticated profile and Claude Code's cached profile spell the
 /// email differently. Only these identity fields become a display label.
 pub fn profile_account(value: &serde_json::Value) -> Option<String> {
-    super::account_label(value["account"]["email"].as_str()
-        .or_else(|| value["account"]["email_address"].as_str())
-        .or_else(|| value["oauthAccount"]["emailAddress"].as_str()))
+    super::account_label(
+        value["account"]["email"]
+            .as_str()
+            .or_else(|| value["account"]["email_address"].as_str())
+            .or_else(|| value["oauthAccount"]["emailAddress"].as_str()),
+    )
 }
 
 /// The status-line helper runs in the CLI's own profile environment.
@@ -420,7 +428,11 @@ pub mod credentials {
     pub fn file() -> Login {
         let dir = std::env::var_os("CLAUDE_CONFIG_DIR")
             .map(std::path::PathBuf::from)
-            .or_else(|| crate::integrations::home_dir().ok().map(|home| home.join(".claude")));
+            .or_else(|| {
+                crate::integrations::home_dir()
+                    .ok()
+                    .map(|home| home.join(".claude"))
+            });
         let Some(dir) = dir else {
             return Login::None;
         };
@@ -446,7 +458,14 @@ pub mod credentials {
             return Login::None;
         };
         let child = std::process::Command::new("/usr/bin/security")
-            .args(["find-generic-password", "-s", super::KEYCHAIN_SERVICE, "-a", &account, "-w"])
+            .args([
+                "find-generic-password",
+                "-s",
+                super::KEYCHAIN_SERVICE,
+                "-a",
+                &account,
+                "-w",
+            ])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
@@ -506,7 +525,11 @@ pub mod credentials {
             if pw.is_null() || (*pw).pw_name.is_null() {
                 return None;
             }
-            Some(std::ffi::CStr::from_ptr((*pw).pw_name).to_string_lossy().into_owned())
+            Some(
+                std::ffi::CStr::from_ptr((*pw).pw_name)
+                    .to_string_lossy()
+                    .into_owned(),
+            )
         }
     }
 
@@ -539,10 +562,17 @@ mod tests {
         use credentials::from_security;
         let live = format!(
             r#"{{"claudeAiOauth":{{"accessToken":"sk-ant-oat01-x","expiresAt":{}}}}}"#,
-            (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() + 3_600_000)
+            (std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis()
+                + 3_600_000)
         );
         let with_newline = format!("{live}\n");
-        assert_eq!(from_security(Some(0), with_newline.as_bytes()), Login::Token("sk-ant-oat01-x".into()));
+        assert_eq!(
+            from_security(Some(0), with_newline.as_bytes()),
+            Login::Token("sk-ant-oat01-x".into())
+        );
         assert_eq!(from_security(Some(44), b""), Login::None);
         assert_eq!(from_security(Some(36), b""), Login::Denied);
         assert_eq!(from_security(None, b""), Login::Denied);
@@ -557,7 +587,10 @@ mod tests {
         ] {
             assert_eq!(profile_account(&profile), Some("person@example.com".into()));
         }
-        assert_eq!(profile_account(&serde_json::json!({"claudeAiOauth": {"accessToken": "secret"}})), None);
+        assert_eq!(
+            profile_account(&serde_json::json!({"claudeAiOauth": {"accessToken": "secret"}})),
+            None
+        );
         assert_eq!(profile_account(&serde_json::Value::Null), None);
         let config = curl_config("test-token", PROFILE_URL);
         assert!(config.starts_with(&format!("url = \"{PROFILE_URL}\"\n")));
@@ -569,7 +602,10 @@ mod tests {
             r#"{{"claudeAiOauth":{{"accessToken":"sk-ant-oat01-x","refreshToken":"r","expiresAt":{},"scopes":["user:inference"],"subscriptionType":"max"}}}}"#,
             (unix_now() + 3600) * 1000
         );
-        assert_eq!(credentials::from_bytes(live.as_bytes()), Login::Token("sk-ant-oat01-x".into()));
+        assert_eq!(
+            credentials::from_bytes(live.as_bytes()),
+            Login::Token("sk-ant-oat01-x".into())
+        );
         let stale = r#"{"claudeAiOauth":{"accessToken":"sk-ant-oat01-x","expiresAt":1000}}"#;
         assert_eq!(credentials::from_bytes(stale.as_bytes()), Login::Expired);
         for none in [
@@ -578,7 +614,11 @@ mod tests {
             "not json",
             "",
         ] {
-            assert_eq!(credentials::from_bytes(none.as_bytes()), Login::None, "{none}");
+            assert_eq!(
+                credentials::from_bytes(none.as_bytes()),
+                Login::None,
+                "{none}"
+            );
         }
     }
 

@@ -100,7 +100,11 @@ impl Open {
     /// Whether a tool event (`PostToolUse`, `PostToolUseFailure`,
     /// `PermissionDenied`) is about this card's ask.
     fn matches(&self, tool: &str, input: &serde_json::Value) -> bool {
-        self.tool == tool && self.digest.as_ref().is_none_or(|d| *d == input_digest(input))
+        self.tool == tool
+            && self
+                .digest
+                .as_ref()
+                .is_none_or(|d| *d == input_digest(input))
     }
 }
 
@@ -300,7 +304,9 @@ fn clear(card: CardId, reason: &str) -> Request {
 /// A tool input, hashed (never kept, §11): what ties a tool event back to
 /// the ask it answers when the payload has no `tool_use_id` (C5).
 fn input_digest(input: &serde_json::Value) -> String {
-    blake3::hash(input.to_string().as_bytes()).to_hex().to_string()
+    blake3::hash(input.to_string().as_bytes())
+        .to_hex()
+        .to_string()
 }
 
 impl Claude {
@@ -521,7 +527,9 @@ impl Claude {
             title_source,
             since: None,
             name: None,
-            meta: None, task: None, subagents: None,
+            meta: None,
+            task: None,
+            subagents: None,
         })
     }
 
@@ -827,7 +835,12 @@ impl Claude {
     /// line every 300 ms must not be a plan every 300 ms, so a session
     /// already resolved whose name has not moved is nothing. The
     /// `rate_limits` are the door's (`api::hooks`), read before this.
-    fn statusline(&self, payload: &HookPayload, session_id: &str, mut plan: Vec<Request>) -> Ingest {
+    fn statusline(
+        &self,
+        payload: &HookPayload,
+        session_id: &str,
+        mut plan: Vec<Request>,
+    ) -> Ingest {
         let name = payload
             .str("session_name")
             .map(sanitize::text)
@@ -849,10 +862,7 @@ impl Claude {
         }
         drop(memo);
         if let Some(name) = name {
-            plan.push(Self::update(
-                None,
-                Some((name, TitleSource::SessionName)),
-            ));
+            plan.push(Self::update(None, Some((name, TitleSource::SessionName))));
         }
         Ingest::Report(plan)
     }
@@ -1156,7 +1166,11 @@ impl Adapter for Claude {
                 if let Some(card) = self.take_open_for(session_id, payload) {
                     plan.push(clear(
                         card,
-                        if event == "PermissionDenied" { "auto_denied" } else { "tool_failed" },
+                        if event == "PermissionDenied" {
+                            "auto_denied"
+                        } else {
+                            "tool_failed"
+                        },
                     ));
                 }
                 plan.push(Self::update(Some(AgentState::Working), None));
@@ -1357,7 +1371,11 @@ impl Adapter for Claude {
                 let open = Open {
                     card,
                     tool: payload.str("tool_name").unwrap_or_default().to_string(),
-                    digest: Some(input_digest(payload.get("tool_input").unwrap_or(&serde_json::Value::Null))),
+                    digest: Some(input_digest(
+                        payload
+                            .get("tool_input")
+                            .unwrap_or(&serde_json::Value::Null),
+                    )),
                 };
                 memo.open
                     .entry(session_id.to_string())
@@ -1435,12 +1453,21 @@ impl Adapter for Claude {
             // `open` back for the older id would point the next clear at a
             // card that is already gone while the live one stayed on the
             // deck. Card ids only go up, so "newer" is decidable here.
-            let newer = memo.open.get(session_id).is_some_and(|open| open.card > card);
+            let newer = memo
+                .open
+                .get(session_id)
+                .is_some_and(|open| open.card > card);
             if reason.degrades_card() && !newer {
                 let tool = payload.str("tool_name").unwrap_or_default().to_string();
-                let digest = (cmd.origin.kind == OriginKind::Permission)
-                    .then(|| input_digest(payload.get("tool_input").unwrap_or(&serde_json::Value::Null)));
-                memo.open.insert(session_id.to_string(), Open { card, tool, digest });
+                let digest = (cmd.origin.kind == OriginKind::Permission).then(|| {
+                    input_digest(
+                        payload
+                            .get("tool_input")
+                            .unwrap_or(&serde_json::Value::Null),
+                    )
+                });
+                memo.open
+                    .insert(session_id.to_string(), Open { card, tool, digest });
             }
         }
         if cmd.origin.kind == OriginKind::Question {
@@ -1584,9 +1611,15 @@ mod tests {
         assert!(
             matches!(&plan[0], Request::AgentRegister(r) if r.key.as_deref() == Some("claude:abc123"))
         );
-        assert!(matches!(claude.ingest(&line(None), &ctx(now)), Ingest::Report(_)));
+        assert!(matches!(
+            claude.ingest(&line(None), &ctx(now)),
+            Ingest::Report(_)
+        ));
         claude.resolved(&line(None), &AgentId("ag_1".into()));
-        assert!(matches!(claude.ingest(&line(None), &ctx(now)), Ingest::Nothing));
+        assert!(matches!(
+            claude.ingest(&line(None), &ctx(now)),
+            Ingest::Nothing
+        ));
         // A name: the register and the title, once.
         let Ingest::Report(plan) = claude.ingest(&line(Some("Deploy")), &ctx(now)) else {
             panic!("a new name retitles")
@@ -1599,16 +1632,24 @@ mod tests {
                     && u.title_source == Some(TitleSource::SessionName)
                     && u.state.is_none()
         ));
-        assert!(matches!(claude.ingest(&line(Some("Deploy")), &ctx(now)), Ingest::Nothing));
+        assert!(matches!(
+            claude.ingest(&line(Some("Deploy")), &ctx(now)),
+            Ingest::Nothing
+        ));
         // `/rename`: the new name goes out.
         let Ingest::Report(plan) = claude.ingest(&line(Some("Ship it")), &ctx(now)) else {
             panic!("a rename retitles")
         };
-        assert!(matches!(&plan[1], Request::AgentUpdate(u) if u.title.as_deref() == Some("Ship it")));
+        assert!(
+            matches!(&plan[1], Request::AgentUpdate(u) if u.title.as_deref() == Some("Ship it"))
+        );
         // A `Status` event name, as newer builds write it, is the same line.
         let mut status = line(Some("Ship it")).0;
         status["hook_event_name"] = "Status".into();
-        assert!(matches!(claude.ingest(&HookPayload(status), &ctx(now)), Ingest::Nothing));
+        assert!(matches!(
+            claude.ingest(&HookPayload(status), &ctx(now)),
+            Ingest::Nothing
+        ));
         // A hook payload that merely has no event name is not a status line.
         let bare = payload(serde_json::json!({"session_id": "abc123", "cwd": "/w/project"}));
         assert!(matches!(claude.ingest(&bare, &ctx(now)), Ingest::Nothing));
@@ -2346,7 +2387,9 @@ mod tests {
         let t0 = Instant::now();
         let hook = |event: &str, extra: serde_json::Value| {
             let mut v = serde_json::json!({"session_id": "s1", "cwd": "/w/web-ui", "hook_event_name": event});
-            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            v.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
             payload(v)
         };
         let count = |ingest: Ingest| match ingest {
@@ -2356,16 +2399,61 @@ mod tests {
             }),
             other => panic!("{other:?}"),
         };
-        assert_eq!(count(claude.ingest(&hook("SubagentStart", serde_json::json!({"agent_id": "a1"})), &ctx(t0))), Some((1, None)));
-        assert_eq!(count(claude.ingest(&hook("SubagentStart", serde_json::json!({"agent_id": "a2"})), &ctx(t0))), Some((2, None)));
-        assert_eq!(count(claude.ingest(&hook("SubagentStart", serde_json::json!({"agent_id": "a2"})), &ctx(t0))), Some((2, None)), "a repeat is one");
-        assert_eq!(count(claude.ingest(&hook("SubagentStop", serde_json::json!({"agent_id": "a1"})), &ctx(t0))), Some((1, None)));
-        assert_eq!(count(claude.ingest(&hook("SubagentStop", serde_json::json!({})), &ctx(t0))), Some((0, None)), "a nameless stop still ends one");
-        assert_eq!(count(claude.ingest(&hook("SubagentStop", serde_json::json!({})), &ctx(t0))), Some((0, None)), "never below zero");
-        claude.ingest(&hook("SubagentStart", serde_json::json!({"agent_id": "a3"})), &ctx(t0));
-        assert_eq!(count(claude.ingest(&hook("SessionStart", serde_json::json!({"source": "resume"})), &ctx(t0))), Some((0, None)));
         assert_eq!(
-            count(claude.ingest(&hook("SessionStart", serde_json::json!({"source": "clear"})), &ctx(t0))),
+            count(claude.ingest(
+                &hook("SubagentStart", serde_json::json!({"agent_id": "a1"})),
+                &ctx(t0)
+            )),
+            Some((1, None))
+        );
+        assert_eq!(
+            count(claude.ingest(
+                &hook("SubagentStart", serde_json::json!({"agent_id": "a2"})),
+                &ctx(t0)
+            )),
+            Some((2, None))
+        );
+        assert_eq!(
+            count(claude.ingest(
+                &hook("SubagentStart", serde_json::json!({"agent_id": "a2"})),
+                &ctx(t0)
+            )),
+            Some((2, None)),
+            "a repeat is one"
+        );
+        assert_eq!(
+            count(claude.ingest(
+                &hook("SubagentStop", serde_json::json!({"agent_id": "a1"})),
+                &ctx(t0)
+            )),
+            Some((1, None))
+        );
+        assert_eq!(
+            count(claude.ingest(&hook("SubagentStop", serde_json::json!({})), &ctx(t0))),
+            Some((0, None)),
+            "a nameless stop still ends one"
+        );
+        assert_eq!(
+            count(claude.ingest(&hook("SubagentStop", serde_json::json!({})), &ctx(t0))),
+            Some((0, None)),
+            "never below zero"
+        );
+        claude.ingest(
+            &hook("SubagentStart", serde_json::json!({"agent_id": "a3"})),
+            &ctx(t0),
+        );
+        assert_eq!(
+            count(claude.ingest(
+                &hook("SessionStart", serde_json::json!({"source": "resume"})),
+                &ctx(t0)
+            )),
+            Some((0, None))
+        );
+        assert_eq!(
+            count(claude.ingest(
+                &hook("SessionStart", serde_json::json!({"source": "clear"})),
+                &ctx(t0)
+            )),
             Some((0, Some(String::new()))),
             "/clear is a new conversation: a new task"
         );
@@ -2763,12 +2851,14 @@ mod tests {
             Some(&CardId(4))
         );
         // ...so the turn can move on to a newer permission card under it.
-        claude
-            .memo
-            .lock()
-            .expect("the memo")
-            .open
-            .insert("abc123".to_string(), Open { card: CardId(9), tool: "Bash".into(), digest: None });
+        claude.memo.lock().expect("the memo").open.insert(
+            "abc123".to_string(),
+            Open {
+                card: CardId(9),
+                tool: "Bash".into(),
+                digest: None,
+            },
+        );
 
         claude.released(&ask, &cmd, CardId(4), Release::Expiry, t0);
         let memo = claude.memo.lock().expect("the memo");

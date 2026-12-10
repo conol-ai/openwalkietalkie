@@ -82,29 +82,52 @@ pub fn run(
     let call = |verb: &str, params: Value| -> Result<Value, String> {
         let keys = keys();
         Call::parse(verb, &params)
-            .and_then(|call| call.answer(paths, &config().map_err(|e| deck_model::ApiError::internal(&e))?, &keys, &curl))
-            .map_err(|e| e.data.get("why").and_then(Value::as_str).map_or_else(|| e.to_string(), String::from))
+            .and_then(|call| {
+                call.answer(
+                    paths,
+                    &config().map_err(|e| deck_model::ApiError::internal(&e))?,
+                    &keys,
+                    &curl,
+                )
+            })
+            .map_err(|e| {
+                e.data
+                    .get("why")
+                    .and_then(Value::as_str)
+                    .map_or_else(|| e.to_string(), String::from)
+            })
     };
     let w = |out: &mut dyn Write, text: String| writeln!(out, "{text}").map_err(|e| e.to_string());
     match cmd {
         ProvidersCmd::List { json } => {
             let listed = call("list", json!({}))?;
             if json {
-                w(out, serde_json::to_string_pretty(&listed).unwrap_or_default())?;
+                w(
+                    out,
+                    serde_json::to_string_pretty(&listed).unwrap_or_default(),
+                )?;
                 return Ok(0);
             }
             let providers = listed["providers"].as_array().cloned().unwrap_or_default();
             if providers.is_empty() {
-                w(out, "no providers yet: `deckd providers add <id> --kind openrouter`".into())?;
+                w(
+                    out,
+                    "no providers yet: `deckd providers add <id> --kind openrouter`".into(),
+                )?;
             }
             for p in providers {
                 let key = match p["key"].as_str() {
-                    Some(hint) if !hint.is_empty() => format!("key {hint} in {}", p["key_store"].as_str().unwrap_or("")),
+                    Some(hint) if !hint.is_empty() => {
+                        format!("key {hint} in {}", p["key_store"].as_str().unwrap_or(""))
+                    }
                     _ if p["needs_key"] == true => "no key".into(),
                     _ => "no key needed".into(),
                 };
                 match p.get("problem").and_then(Value::as_str) {
-                    Some(problem) => w(out, format!("{:<14} {problem}", p["id"].as_str().unwrap_or("")))?,
+                    Some(problem) => w(
+                        out,
+                        format!("{:<14} {problem}", p["id"].as_str().unwrap_or("")),
+                    )?,
                     None => w(
                         out,
                         format!(
@@ -118,27 +141,52 @@ pub fn run(
             }
             Ok(0)
         }
-        ProvidersCmd::Add { id, kind, label, base_url } => {
+        ProvidersCmd::Add {
+            id,
+            kind,
+            label,
+            base_url,
+        } => {
             if !id_ok(&id) {
                 return Err(format!("{id:?} cannot be an id: 1 to 32 lowercase letters, digits, - and _, starting with a letter"));
             }
             let entry = ProviderEntry {
                 kind: kind.trim().to_ascii_lowercase(),
                 label: label.filter(|l| !l.trim().is_empty()),
-                base_url: base_url.unwrap_or_default().trim().trim_end_matches('/').to_string(),
+                base_url: base_url
+                    .unwrap_or_default()
+                    .trim()
+                    .trim_end_matches('/')
+                    .to_string(),
                 timeout_ms: None,
             };
             if id == crate::providers::omarchy::ID || entry.kind == "omarchy" {
                 return Err("Omarchy's local models are found by themselves (`deckd providers list`): nothing to add".into());
             }
             let provider = Provider::from_entry(&id, &entry).map_err(|why| why.to_string())?;
-            if provider.kind != Kind::Custom && !entry.base_url.is_empty() && provider.kind != Kind::Ollama {
-                return Err(format!("a {} provider's address is built in: leave --base-url out", provider.kind.name()));
+            if provider.kind != Kind::Custom
+                && !entry.base_url.is_empty()
+                && provider.kind != Kind::Ollama
+            {
+                return Err(format!(
+                    "a {} provider's address is built in: leave --base-url out",
+                    provider.kind.name()
+                ));
             }
             write_entry(paths, &id, Some(&entry))?;
-            w(out, format!("providers: {id} ({}) at {}", provider.kind.name(), provider.base_url))?;
+            w(
+                out,
+                format!(
+                    "providers: {id} ({}) at {}",
+                    provider.kind.name(),
+                    provider.base_url
+                ),
+            )?;
             if provider.kind.needs_key() {
-                w(out, format!("providers: now its key: `deckd providers set-key {id}`"))?;
+                w(
+                    out,
+                    format!("providers: now its key: `deckd providers set-key {id}`"),
+                )?;
             }
             Ok(0)
         }
@@ -149,23 +197,49 @@ pub fn run(
             }
             let users = users_of(&config, &id);
             if !users.is_empty() && !force {
-                return Err(format!("{} uses {id}: change that first, or --force", users.join(" and ")));
+                return Err(format!(
+                    "{} uses {id}: change that first, or --force",
+                    users.join(" and ")
+                ));
             }
             write_entry(paths, &id, None)?;
             let removed = keys().clear(&id).map_err(|e| e.to_string())?;
-            w(out, format!("providers: {id} removed{}", if removed { ", and its key" } else { "" }))?;
+            w(
+                out,
+                format!(
+                    "providers: {id} removed{}",
+                    if removed { ", and its key" } else { "" }
+                ),
+            )?;
             Ok(0)
         }
         ProvidersCmd::SetKey { id } => {
             config()?.provider(&id).map_err(|why| format!("{why:?}"))?;
             let key = read_key(&format!("{id} API key: "))?;
             let set = call("key.set", json!({"provider": id, "key": key}))?;
-            w(out, format!("providers: {id} key {} stored in {}", set["key"].as_str().unwrap_or(""), keys().place()))?;
+            w(
+                out,
+                format!(
+                    "providers: {id} key {} stored in {}",
+                    set["key"].as_str().unwrap_or(""),
+                    keys().place()
+                ),
+            )?;
             Ok(0)
         }
         ProvidersCmd::ClearKey { id } => {
             let cleared = call("key.clear", json!({"provider": id}))?;
-            w(out, format!("providers: {id} key {}", if cleared["removed"] == true { "removed" } else { "was not set" }))?;
+            w(
+                out,
+                format!(
+                    "providers: {id} key {}",
+                    if cleared["removed"] == true {
+                        "removed"
+                    } else {
+                        "was not set"
+                    }
+                ),
+            )?;
             Ok(0)
         }
         ProvidersCmd::Models { id, json } => {
@@ -175,8 +249,20 @@ pub fn run(
         ProvidersCmd::Refresh { id } => {
             let models = call("refresh", json!({"provider": id}))?;
             match models["refresh"]["ok"].as_bool() {
-                Some(true) => w(out, format!("providers: {id}: {} models fetched", models["refresh"]["count"]))?,
-                _ => w(out, format!("providers: {id}: the fetch failed ({}); the list is what it was", models["refresh"]["why"].as_str().unwrap_or("?")))?,
+                Some(true) => w(
+                    out,
+                    format!(
+                        "providers: {id}: {} models fetched",
+                        models["refresh"]["count"]
+                    ),
+                )?,
+                _ => w(
+                    out,
+                    format!(
+                        "providers: {id}: the fetch failed ({}); the list is what it was",
+                        models["refresh"]["why"].as_str().unwrap_or("?")
+                    ),
+                )?,
             }
             print_models(out, &models, false)
         }
@@ -193,22 +279,35 @@ pub fn run(
                 w(out, "providers: nothing to move".into())?;
             }
             for m in &report.moves {
-                w(out, format!(
-                    "{} context.{} → provider {}{}",
-                    if dry_run { "would move" } else { "moved" },
-                    m.role.name(),
-                    m.provider,
-                    if m.added.is_some() { " (new)" } else { "" }
-                ))?;
+                w(
+                    out,
+                    format!(
+                        "{} context.{} → provider {}{}",
+                        if dry_run { "would move" } else { "moved" },
+                        m.role.name(),
+                        m.provider,
+                        if m.added.is_some() { " (new)" } else { "" }
+                    ),
+                )?;
             }
             for (role, id) in &report.keys_carried {
-                w(out, format!("{} {}'s key → {id}'s", if dry_run { "would carry" } else { "carried" }, role.name()))?;
+                w(
+                    out,
+                    format!(
+                        "{} {}'s key → {id}'s",
+                        if dry_run { "would carry" } else { "carried" },
+                        role.name()
+                    ),
+                )?;
             }
             for role in &report.old_keys_removed {
                 w(out, format!("removed the old {} key item", role.name()))?;
             }
             for (role, why) in &report.left {
-                w(out, format!("left context.{} as it was: {why}", role.name()))?;
+                w(
+                    out,
+                    format!("left context.{} as it was: {why}", role.name()),
+                )?;
             }
             if report.voice_key_in_file {
                 w(out, "the cloud voice's key is still in config.toml: the service moves it into its provider's item when it starts".into())?;
@@ -220,7 +319,12 @@ pub fn run(
 
 fn print_models(out: &mut dyn Write, models: &Value, json: bool) -> Result<i32, String> {
     if json {
-        writeln!(out, "{}", serde_json::to_string_pretty(models).unwrap_or_default()).map_err(|e| e.to_string())?;
+        writeln!(
+            out,
+            "{}",
+            serde_json::to_string_pretty(models).unwrap_or_default()
+        )
+        .map_err(|e| e.to_string())?;
         return Ok(0);
     }
     let source = match (models["source"].as_str(), models["updated_at_ms"].as_u64()) {
@@ -229,11 +333,19 @@ fn print_models(out: &mut dyn Write, models: &Value, json: bool) -> Result<i32, 
             i64::try_from(at)
                 .ok()
                 .and_then(chrono::DateTime::from_timestamp_millis)
-                .map_or_else(|| "?".into(), |at| at.format("%Y-%m-%d %H:%M UTC").to_string())
+                .map_or_else(
+                    || "?".into(),
+                    |at| at.format("%Y-%m-%d %H:%M UTC").to_string()
+                )
         ),
         _ => "built-in".into(),
     };
-    writeln!(out, "{} ({source}):", models["provider"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
+    writeln!(
+        out,
+        "{} ({source}):",
+        models["provider"].as_str().unwrap_or("")
+    )
+    .map_err(|e| e.to_string())?;
     for model in models["models"].as_array().into_iter().flatten() {
         writeln!(out, "  {}", model.as_str().unwrap_or("")).map_err(|e| e.to_string())?;
     }
@@ -267,12 +379,19 @@ pub fn write_entry(paths: &Paths, id: &str, entry: Option<&ProviderEntry>) -> Re
     let key = format!("providers.{id}");
     let mut edited = crate::config::edit(&text, &key, &Value::Null).map_err(|e| e.to_string())?;
     if let Some(entry) = entry {
-        edited = crate::config::edit(&edited, &format!("{key}.kind"), &entry.kind.clone().into()).map_err(|e| e.to_string())?;
+        edited = crate::config::edit(&edited, &format!("{key}.kind"), &entry.kind.clone().into())
+            .map_err(|e| e.to_string())?;
         if let Some(label) = &entry.label {
-            edited = crate::config::edit(&edited, &format!("{key}.label"), &label.clone().into()).map_err(|e| e.to_string())?;
+            edited = crate::config::edit(&edited, &format!("{key}.label"), &label.clone().into())
+                .map_err(|e| e.to_string())?;
         }
         if !entry.base_url.is_empty() {
-            edited = crate::config::edit(&edited, &format!("{key}.base_url"), &entry.base_url.clone().into()).map_err(|e| e.to_string())?;
+            edited = crate::config::edit(
+                &edited,
+                &format!("{key}.base_url"),
+                &entry.base_url.clone().into(),
+            )
+            .map_err(|e| e.to_string())?;
         }
     }
     Config::parse(&edited).map_err(|e| format!("the result would not load: {e}"))?;
@@ -299,30 +418,97 @@ mod tests {
     #[test]
     fn add_set_key_list_and_remove_never_print_a_key() {
         let (_dir, paths, store) = rig("providers-cli");
-        let keys = || ProviderKeys::with(Vault::with(&paths.data.join(crate::providers::keys::FILE), Some(store.clone())));
+        let keys = || {
+            ProviderKeys::with(Vault::with(
+                &paths.data.join(crate::providers::keys::FILE),
+                Some(store.clone()),
+            ))
+        };
         let read_key = |_: &str| Ok(KEY.to_string());
         let mut out = Vec::new();
         let mut run = |cmd| run(&paths, &keys, &read_key, cmd, &mut out);
-        run(ProvidersCmd::Add { id: "openrouter".into(), kind: "openrouter".into(), label: None, base_url: None }).unwrap();
-        assert!(run(ProvidersCmd::Add { id: "or2".into(), kind: "openrouter".into(), label: None, base_url: Some("https://x/v1".into()) }).is_err(), "no URL for a built-in kind");
-        assert!(run(ProvidersCmd::Add { id: "box".into(), kind: "custom".into(), label: None, base_url: None }).is_err(), "custom needs one");
-        run(ProvidersCmd::Add { id: "box".into(), kind: "custom".into(), label: Some("My box".into()), base_url: Some("http://192.168.1.10:11434/v1/".into()) }).unwrap();
-        run(ProvidersCmd::SetKey { id: "openrouter".into() }).unwrap();
+        run(ProvidersCmd::Add {
+            id: "openrouter".into(),
+            kind: "openrouter".into(),
+            label: None,
+            base_url: None,
+        })
+        .unwrap();
+        assert!(
+            run(ProvidersCmd::Add {
+                id: "or2".into(),
+                kind: "openrouter".into(),
+                label: None,
+                base_url: Some("https://x/v1".into())
+            })
+            .is_err(),
+            "no URL for a built-in kind"
+        );
+        assert!(
+            run(ProvidersCmd::Add {
+                id: "box".into(),
+                kind: "custom".into(),
+                label: None,
+                base_url: None
+            })
+            .is_err(),
+            "custom needs one"
+        );
+        run(ProvidersCmd::Add {
+            id: "box".into(),
+            kind: "custom".into(),
+            label: Some("My box".into()),
+            base_url: Some("http://192.168.1.10:11434/v1/".into()),
+        })
+        .unwrap();
+        run(ProvidersCmd::SetKey {
+            id: "openrouter".into(),
+        })
+        .unwrap();
         run(ProvidersCmd::List { json: false }).unwrap();
         let text = std::fs::read_to_string(&paths.config).unwrap();
         assert!(text.starts_with("# mine\n[api]\nport = 47201\n"), "{text}");
         let config = Config::parse(&text).unwrap();
-        assert_eq!(config.providers["box"].base_url, "http://192.168.1.10:11434/v1");
+        assert_eq!(
+            config.providers["box"].base_url,
+            "http://192.168.1.10:11434/v1"
+        );
         assert!(!text.contains(KEY));
         // In use: refused without --force.
-        std::fs::write(&paths.config, format!("{text}\n[context.edit]\nprovider = \"openrouter\"\nmodel = \"m\"\n")).unwrap();
-        assert!(run(ProvidersCmd::Remove { id: "openrouter".into(), force: false }).is_err());
-        run(ProvidersCmd::Remove { id: "openrouter".into(), force: true }).unwrap();
-        assert!(!Config::load(&paths.config).unwrap().providers.contains_key("openrouter"));
+        std::fs::write(
+            &paths.config,
+            format!("{text}\n[context.edit]\nprovider = \"openrouter\"\nmodel = \"m\"\n"),
+        )
+        .unwrap();
+        assert!(run(ProvidersCmd::Remove {
+            id: "openrouter".into(),
+            force: false
+        })
+        .is_err());
+        run(ProvidersCmd::Remove {
+            id: "openrouter".into(),
+            force: true,
+        })
+        .unwrap();
+        assert!(!Config::load(&paths.config)
+            .unwrap()
+            .providers
+            .contains_key("openrouter"));
         let printed = String::from_utf8(out).unwrap();
-        assert!(printed.contains("openrouter key …WXYZ (29 chars) stored in memory"), "{printed}");
-        assert!(printed.contains("box            custom      http://192.168.1.10:11434/v1  (no key needed)"), "{printed}");
-        assert!(printed.contains("openrouter removed, and its key"), "{printed}");
+        assert!(
+            printed.contains("openrouter key …WXYZ (29 chars) stored in memory"),
+            "{printed}"
+        );
+        assert!(
+            printed.contains(
+                "box            custom      http://192.168.1.10:11434/v1  (no key needed)"
+            ),
+            "{printed}"
+        );
+        assert!(
+            printed.contains("openrouter removed, and its key"),
+            "{printed}"
+        );
         for start in 0..KEY.len() - 8 {
             assert!(!printed.contains(&KEY[start..start + 8]));
         }

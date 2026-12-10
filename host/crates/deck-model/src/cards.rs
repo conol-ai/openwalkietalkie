@@ -896,7 +896,15 @@ impl Store {
         } else if doc == DocKind::Tr {
             crate::store::doc_window(slot, doc, id, &body, first, self.text_size())
         } else {
-            self.snapshot.agent_at(slot).and_then(|agent| crate::store::agent_doc_window(agent, doc, first, self.text_size(), self.aux.get(&agent.id).map(|a| &a.expanded_tools)))
+            self.snapshot.agent_at(slot).and_then(|agent| {
+                crate::store::agent_doc_window(
+                    agent,
+                    doc,
+                    first,
+                    self.text_size(),
+                    self.aux.get(&agent.id).map(|a| &a.expanded_tools),
+                )
+            })
         };
         let Some(window) = window else {
             return;
@@ -905,23 +913,41 @@ impl Store {
     }
 
     pub(crate) fn on_device_tool(&mut self, slot: Slot, id: u16, index: u8) {
-        let Some(agent) = self.snapshot.agent_at(slot).filter(|a| a.chat_rev == id) else { return; };
+        let Some(agent) = self.snapshot.agent_at(slot).filter(|a| a.chat_rev == id) else {
+            return;
+        };
         let workflow = self.aux.get(&agent.id).is_some_and(|a| a.workflow_view);
         let key = match (workflow, index) {
             (true, 64) => "workflow:plan".to_owned(),
             (true, 65) => "workflow:tools".to_owned(),
             _ => {
-                let Some(entry) = agent.messages.get(index as usize).filter(|m| m.message.role == crate::ChatRole::Tool) else { return; };
+                let Some(entry) = agent
+                    .messages
+                    .get(index as usize)
+                    .filter(|m| m.message.role == crate::ChatRole::Tool)
+                else {
+                    return;
+                };
                 entry.message.id.clone()
             }
         };
         let agent_id = agent.id.clone();
         let expanded = self.aux.get(&agent_id).map(|a| &a.expanded_tools);
-        let (_, lines) = if workflow { crate::workflow::device_lines(agent, self.text_size(), expanded) }
-            else { crate::store::chat_lines(agent, self.text_size(), expanded) };
-        let Some(first) = lines.iter().position(|line| deck_wrap::tool_entry(line).is_some_and(|(i, _)| i == index)) else { return; };
+        let (_, lines) = if workflow {
+            crate::workflow::device_lines(agent, self.text_size(), expanded)
+        } else {
+            crate::store::chat_lines(agent, self.text_size(), expanded)
+        };
+        let Some(first) = lines
+            .iter()
+            .position(|line| deck_wrap::tool_entry(line).is_some_and(|(i, _)| i == index))
+        else {
+            return;
+        };
         let aux = self.aux.entry(agent_id.clone()).or_default();
-        if !aux.expanded_tools.remove(&key) { aux.expanded_tools.insert(key); }
+        if !aux.expanded_tools.remove(&key) {
+            aux.expanded_tools.insert(key);
+        }
         // Keep the touched header in view. A new revision discards cached
         // lines whose offsets changed, and rejects duplicate/stale taps.
         aux.reply_first = Some(first.min(u16::MAX as usize) as u16);
@@ -1298,7 +1324,9 @@ mod tests {
                 title_source: None,
                 since: None,
                 name: None,
-                meta: None, task: None, subagents: None,
+                meta: None,
+                task: None,
+                subagents: None,
             }),
         )
         .unwrap();
@@ -2580,7 +2608,9 @@ mod tests {
                 title_source: None,
                 since: None,
                 name: None,
-                meta: None, task: None, subagents: None,
+                meta: None,
+                task: None,
+                subagents: None,
             }),
         )
         .unwrap();
@@ -3111,7 +3141,9 @@ mod tests {
                     title_source: None,
                     since: None,
                     name: None,
-                    meta: None, task: None, subagents: None,
+                    meta: None,
+                    task: None,
+                    subagents: None,
                 }),
             )
             .unwrap();
@@ -3135,7 +3167,9 @@ mod tests {
                     title_source: None,
                     since: None,
                     name: None,
-                    meta: None, task: None, subagents: None,
+                    meta: None,
+                    task: None,
+                    subagents: None,
                 }),
             )
             .unwrap();
@@ -3606,7 +3640,8 @@ mod tests {
         let id = sim.register(UID, SessionId(1), "bot", None);
         set_reply(&mut sim, &id, "Done.");
         assert!(sim.puts().contains(&Key::Reply(Slot(1))));
-        let (_, total, lines) = doc(&sim, Slot(1), DocKind::Reply, reply_rev(&sim, &id)).expect("rich window");
+        let (_, total, lines) =
+            doc(&sim, Slot(1), DocKind::Reply, reply_rev(&sim, &id)).expect("rich window");
         assert_eq!(total, 3);
         assert_eq!(lines.last().unwrap(), "p0Done.");
     }
@@ -3622,7 +3657,11 @@ mod tests {
         let rev = reply_rev(&sim, &id);
         let (first, total, lines) =
             doc(&sim, Slot(1), DocKind::Reply, rev).expect("a reply window");
-        assert_eq!(usize::from(first) + lines.len(), usize::from(total), "opens at latest text");
+        assert_eq!(
+            usize::from(first) + lines.len(),
+            usize::from(total),
+            "opens at latest text"
+        );
         assert!(total > 20, "2347 chars is many screens, got {total} lines");
         assert!(!lines.is_empty());
         assert!(usize::from(first) + lines.len() <= usize::from(total));
@@ -3675,7 +3714,11 @@ mod tests {
             assert!(next > at, "asking for line {at} must make progress");
             at = next;
         }
-        let joined = seen.iter().filter_map(|s| s.strip_prefix("p0")).collect::<Vec<_>>().join(" ");
+        let joined = seen
+            .iter()
+            .filter_map(|s| s.strip_prefix("p0"))
+            .collect::<Vec<_>>()
+            .join(" ");
         assert_eq!(
             joined.split_whitespace().collect::<Vec<_>>(),
             body.split_whitespace().collect::<Vec<_>>()

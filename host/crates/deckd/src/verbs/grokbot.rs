@@ -267,7 +267,11 @@ fn grokbot(
             if json {
                 print_json(out, &reply)?;
             } else {
-                writeln!(out, "{} is off the deck, its webhook and key forgotten", text(&reply, "id"))?;
+                writeln!(
+                    out,
+                    "{} is off the deck, its webhook and key forgotten",
+                    text(&reply, "id")
+                )?;
             }
             Ok(0)
         }
@@ -320,7 +324,10 @@ fn grokbot(
             // A bot that is set up keeps its id; a new name gets the id the
             // service will give it when it is added.
             let (name, id) = match set_up_bot(&status, &bot) {
-                Some(found) => (text(found, "name").to_string(), text(found, "id").to_string()),
+                Some(found) => (
+                    text(found, "name").to_string(),
+                    text(found, "id").to_string(),
+                ),
                 None => {
                     let name = bot.trim();
                     if let Some(problem) = crate::grokbot::name_problem(name) {
@@ -329,7 +336,11 @@ fn grokbot(
                     (name.to_string(), crate::grokbot::slug(name))
                 }
             };
-            writeln!(out, "{}", crate::grokbot::setup_prompt(&name, &id, &invocation_of(&status)))?;
+            writeln!(
+                out,
+                "{}",
+                crate::grokbot::setup_prompt(&name, &id, &invocation_of(&status))
+            )?;
             Ok(0)
         }
     }
@@ -395,9 +406,9 @@ pub fn refusal_line(reply: &Value) -> String {
         ),
         Some(404) => "Grok Bot does not know this webhook (HTTP 404): copy the routine's URL again"
             .to_string(),
-        Some(status) => format!(
-            "Grok Bot did not start a run (HTTP {status}): is the routine paused?"
-        ),
+        Some(status) => {
+            format!("Grok Bot did not start a run (HTTP {status}): is the routine paused?")
+        }
         None => format!(
             "the webhook did not answer: {}",
             reply["why"].as_str().unwrap_or("no answer")
@@ -448,8 +459,16 @@ pub fn list_lines(status: &Value) -> Vec<String> {
                 text(bot, "id"),
                 text(bot, "name"),
                 text(bot, "webhook_host"),
-                if bot["has_key"].as_bool() == Some(true) { "key: yes" } else { "key: MISSING" },
-                if bot["on_deck"].as_bool() == Some(true) { "on the deck" } else { "not on the deck" },
+                if bot["has_key"].as_bool() == Some(true) {
+                    "key: yes"
+                } else {
+                    "key: MISSING"
+                },
+                if bot["on_deck"].as_bool() == Some(true) {
+                    "on the deck"
+                } else {
+                    "not on the deck"
+                },
             ));
         } else {
             lines.push(format!(
@@ -498,7 +517,9 @@ mod tests {
 
     #[test]
     fn a_bot_says_and_asks_with_the_agent_scope() {
-        let script = Script::new(vec![Ok(json!({"bot": "research", "agent": "ag_1", "spoken": true}))]);
+        let script = Script::new(vec![Ok(
+            json!({"bot": "research", "agent": "ag_1", "spoken": true}),
+        )]);
         let (code, out, _) = run_with(
             &script,
             GrokbotCmd::Say {
@@ -512,9 +533,14 @@ mod tests {
         let call = script.call(0);
         assert_eq!(call.scopes, ["agent"]);
         assert_eq!(call.method, "grokbot.say");
-        assert_eq!(call.params, json!({"bot": "research", "text": "Found three flights.", "speak": true}));
+        assert_eq!(
+            call.params,
+            json!({"bot": "research", "text": "Found three flights.", "speak": true})
+        );
 
-        let script = Script::new(vec![Ok(json!({"answer": {"choice": 1, "label": "No", "text": null}}))]);
+        let script = Script::new(vec![Ok(
+            json!({"answer": {"choice": 1, "label": "No", "text": null}}),
+        )]);
         let (code, out, _) = run_with(
             &script,
             GrokbotCmd::Ask {
@@ -538,10 +564,18 @@ mod tests {
 
     #[test]
     fn no_answer_exits_one_and_says_why() {
-        assert_eq!(answer_line(&json!({"timeout": true})), ("(no answer)".into(), 1));
-        assert_eq!(answer_line(&json!({"snoozed": true})), ("(snoozed)".into(), 1));
         assert_eq!(
-            answer_line(&json!({"answer": {"choice": null, "label": null, "text": "the cheap one"}})),
+            answer_line(&json!({"timeout": true})),
+            ("(no answer)".into(), 1)
+        );
+        assert_eq!(
+            answer_line(&json!({"snoozed": true})),
+            ("(snoozed)".into(), 1)
+        );
+        assert_eq!(
+            answer_line(
+                &json!({"answer": {"choice": null, "label": null, "text": "the cheap one"}})
+            ),
             ("the cheap one".into(), 0)
         );
     }
@@ -564,7 +598,10 @@ mod tests {
             },
         );
         assert_eq!(code, 0);
-        assert!(out.starts_with("Research is set up as `research`\n"), "{out}");
+        assert!(
+            out.starts_with("Research is set up as `research`\n"),
+            "{out}"
+        );
         assert!(out.contains("Each run of this routine is…"));
         let call = script.call(0);
         assert_eq!(call.scopes, ["admin"]);
@@ -600,10 +637,17 @@ mod tests {
             ]
         }));
         assert_eq!(lines[0], "Grok Bot: on (keys in the Keychain)");
-        assert!(lines[1].contains("key: MISSING") && lines[1].contains("last call: HTTP 401"), "{}", lines[1]);
+        assert!(
+            lines[1].contains("key: MISSING") && lines[1].contains("last call: HTTP 401"),
+            "{}",
+            lines[1]
+        );
         assert!(lines[2].contains("not set up"));
         assert!(lines[3].ends_with("grokbot say --bot <id> '<reply>'"));
-        assert_eq!(refusal_line(&json!({"status": 401})), "Grok Bot refused the key (HTTP 401): copy the routine's key again");
+        assert_eq!(
+            refusal_line(&json!({"status": 401})),
+            "Grok Bot refused the key (HTTP 401): copy the routine's key again"
+        );
     }
 
     #[test]
@@ -614,15 +658,31 @@ mod tests {
         });
         // A new name: the id the service will give it.
         let script = Script::new(vec![Ok(status.clone())]);
-        let (code, out, _) = run_with(&script, GrokbotCmd::Prompt { bot: "Travel Desk".into() });
+        let (code, out, _) = run_with(
+            &script,
+            GrokbotCmd::Prompt {
+                bot: "Travel Desk".into(),
+            },
+        );
         assert_eq!(code, 0);
-        assert!(out.starts_with("Please make a routine named \"OpenWalkieTalkie\""), "{out}");
+        assert!(
+            out.starts_with("Please make a routine named \"OpenWalkieTalkie\""),
+            "{out}"
+        );
         assert!(out.contains("grokbot say --bot 'travel-desk'"), "{out}");
         assert_eq!(script.call(0).scopes, ["admin"]);
         // A bot that is set up, by its name in any case: its own id and name.
         let script = Script::new(vec![Ok(status.clone())]);
-        let (_, out, _) = run_with(&script, GrokbotCmd::Prompt { bot: "research".into() });
-        assert!(out.contains("addressed to you (Research)") && out.contains("--bot 'research'"), "{out}");
+        let (_, out, _) = run_with(
+            &script,
+            GrokbotCmd::Prompt {
+                bot: "research".into(),
+            },
+        );
+        assert!(
+            out.contains("addressed to you (Research)") && out.contains("--bot 'research'"),
+            "{out}"
+        );
         // A service on its own directory (Omarchy's): its commands say where.
         let own = json!({
             "deckd": "/home/owner/.local/bin/deckd",
@@ -630,7 +690,12 @@ mod tests {
             "bots": []
         });
         let script = Script::new(vec![Ok(own)]);
-        let (_, out, _) = run_with(&script, GrokbotCmd::Prompt { bot: "Research".into() });
+        let (_, out, _) = run_with(
+            &script,
+            GrokbotCmd::Prompt {
+                bot: "Research".into(),
+            },
+        );
         assert!(
             out.contains("--data-dir '/home/owner/.local/share/openwalkietalkie' grokbot say --bot 'research'"),
             "{out}"
@@ -638,7 +703,12 @@ mod tests {
         // No name, no prompt: refused, with why.
         let script = Script::new(vec![Ok(status)]);
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let refused = run(&script, GrokbotCmd::Prompt { bot: "  ".into() }, &mut out, &mut err);
+        let refused = run(
+            &script,
+            GrokbotCmd::Prompt { bot: "  ".into() },
+            &mut out,
+            &mut err,
+        );
         assert_eq!(refused, Err("the bot needs a name".to_string()));
         assert!(out.is_empty());
     }

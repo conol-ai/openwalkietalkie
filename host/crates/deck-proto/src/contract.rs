@@ -41,7 +41,9 @@ fn ui() -> Box<UiState> {
 #[test]
 fn the_hello_counts_every_kind_the_host_sends() {
     let state = ui();
-    let DeviceLine::Hello { kinds, .. } = parse_device_line(&fw_encode(Event::Hello, &state)).unwrap() else {
+    let DeviceLine::Hello { kinds, .. } =
+        parse_device_line(&fw_encode(Event::Hello, &state)).unwrap()
+    else {
         panic!("a hello");
     };
     assert_eq!(kinds, Some(KINDS.len() as u8));
@@ -49,26 +51,63 @@ fn the_hello_counts_every_kind_the_host_sends() {
         assert_eq!(kind.for_deck(kinds), *kind, "{kind:?}");
     }
     assert_eq!(Kind::Grok.for_deck(None), Kind::Other);
-    assert_eq!(Kind::Grok.for_deck(Some(Kind::DRAWN_BY_DEFAULT)), Kind::Other);
+    assert_eq!(
+        Kind::Grok.for_deck(Some(Kind::DRAWN_BY_DEFAULT)),
+        Kind::Other
+    );
     assert_eq!(Kind::Conol.for_deck(None), Kind::Conol);
     assert_eq!(Kind::Claude.for_deck(Some(1)), Kind::Claude);
     assert_eq!(Kind::Codex.for_deck(Some(1)), Kind::Other);
     // Old decks drew exactly the first five, in this order.
-    let first: Vec<&str> = KINDS.iter().take(usize::from(Kind::DRAWN_BY_DEFAULT)).map(|(name, _)| *name).collect();
+    let first: Vec<&str> = KINDS
+        .iter()
+        .take(usize::from(Kind::DRAWN_BY_DEFAULT))
+        .map(|(name, _)| *name)
+        .collect();
     assert_eq!(first, ["claude", "codex", "gemini", "other", "conol"]);
 }
 
 #[test]
 fn language_preferences_are_versioned_and_use_the_dedicated_message() {
-    let line = HostLine::Language { value: 3, revision: u32::MAX };
-    assert_eq!(*fw_parse(&encode(&line).unwrap()).unwrap(), HostMsg::Language { value: 3, revision: u32::MAX });
+    let line = HostLine::Language {
+        value: 3,
+        revision: u32::MAX,
+    };
+    assert_eq!(
+        *fw_parse(&encode(&line).unwrap()).unwrap(),
+        HostMsg::Language {
+            value: 3,
+            revision: u32::MAX
+        }
+    );
     let mut state = ui();
     state.language = 3;
     state.language_revision = u32::MAX;
-    assert_eq!(parse_device_line(&fw_encode(Event::Language, &state)).unwrap(), DeviceLine::Language { value: 3, revision: u32::MAX });
-    assert!(matches!(parse_device_line(&fw_encode(Event::Hello, &state)).unwrap(), DeviceLine::Hello { lang: Some(3), lang_rev: Some(u32::MAX), .. }));
-    assert!(encode(&HostLine::Set { key: SetKey::Language, value: 3 }).is_err());
-    for text in [r#"{"m":"language","v":4,"rev":1}"#, r#"{"m":"language","v":1}"#, r#"{"m":"language","v":1,"rev":4294967296}"#] {
+    assert_eq!(
+        parse_device_line(&fw_encode(Event::Language, &state)).unwrap(),
+        DeviceLine::Language {
+            value: 3,
+            revision: u32::MAX
+        }
+    );
+    assert!(matches!(
+        parse_device_line(&fw_encode(Event::Hello, &state)).unwrap(),
+        DeviceLine::Hello {
+            lang: Some(3),
+            lang_rev: Some(u32::MAX),
+            ..
+        }
+    ));
+    assert!(encode(&HostLine::Set {
+        key: SetKey::Language,
+        value: 3
+    })
+    .is_err());
+    for text in [
+        r#"{"m":"language","v":4,"rev":1}"#,
+        r#"{"m":"language","v":1}"#,
+        r#"{"m":"language","v":1,"rev":4294967296}"#,
+    ] {
         assert!(parse_device_line(text.as_bytes()).is_err());
         assert!(fw_parse(text.as_bytes()).is_err());
     }
@@ -268,10 +307,26 @@ fn assert_same(mine: &HostLine, fw: &HostMsg) {
         }
         (HostLine::Synced, HostMsg::Synced) => {}
         (HostLine::System(s), HostMsg::System(f)) => {
-            assert_eq!((s.cpu, s.gpu, s.memory_used_mib, s.memory_total_mib,
-                s.disk_free_mib, s.disk_total_mib, s.sample),
-                (f.cpu, f.gpu, f.memory_used_mib, f.memory_total_mib,
-                f.disk_free_mib, f.disk_total_mib, f.sample));
+            assert_eq!(
+                (
+                    s.cpu,
+                    s.gpu,
+                    s.memory_used_mib,
+                    s.memory_total_mib,
+                    s.disk_free_mib,
+                    s.disk_total_mib,
+                    s.sample
+                ),
+                (
+                    f.cpu,
+                    f.gpu,
+                    f.memory_used_mib,
+                    f.memory_total_mib,
+                    f.disk_free_mib,
+                    f.disk_total_mib,
+                    f.sample
+                )
+            );
         }
         (
             HostLine::Agent {
@@ -381,7 +436,15 @@ fn assert_same(mine: &HostLine, fw: &HostMsg) {
             assert_eq!(fw_text.as_str(), laundered(text));
         }
         (
-            HostLine::Transcript { slot, text, last, press, failed, channel_tip, rec },
+            HostLine::Transcript {
+                slot,
+                text,
+                last,
+                press,
+                failed,
+                channel_tip,
+                rec,
+            },
             HostMsg::Transcript {
                 agent,
                 text: fw_text,
@@ -464,10 +527,16 @@ fn assert_same(mine: &HostLine, fw: &HostMsg) {
             assert_eq!(usize::from(*count), items.len());
             for (fw_item, item) in fw_items.iter().zip(items) {
                 assert_eq!(fw_item.name.as_str(), laundered(&item.name));
-                assert_eq!(fw_item.account.as_str(), laundered(item.account.as_deref().unwrap_or_default()));
+                assert_eq!(
+                    fw_item.account.as_str(),
+                    laundered(item.account.as_deref().unwrap_or_default())
+                );
                 assert_eq!(fw_item.percent, item.percent);
                 assert_eq!(fw_item.reset.as_str(), laundered(&item.reset));
-                assert_eq!(fw_item.reset_tip.as_str(), laundered(item.reset_tip.as_deref().unwrap_or_default()));
+                assert_eq!(
+                    fw_item.reset_tip.as_str(),
+                    laundered(item.reset_tip.as_deref().unwrap_or_default())
+                );
                 assert_eq!(fw_item.tone, item.tone.map(fw_tone));
             }
         }
@@ -485,7 +554,13 @@ fn assert_same(mine: &HostLine, fw: &HostMsg) {
                 assert_eq!(fw_face.name.as_str(), laundered(&face.n));
             }
         }
-        (HostLine::Language { value, revision }, HostMsg::Language { value: fw_value, revision: fw_revision }) => {
+        (
+            HostLine::Language { value, revision },
+            HostMsg::Language {
+                value: fw_value,
+                revision: fw_revision,
+            },
+        ) => {
             assert_eq!(value, fw_value);
             assert_eq!(revision, fw_revision);
         }
@@ -531,9 +606,17 @@ const ALL_BINDINGS: [Binding; 8] = [
 ];
 
 fn default_faces() -> Vec<FaceEntry> {
-    fw::ui::DEFAULT_STRIP.iter().map(|t| FaceEntry {
-        f: t.default_id(), t: ALL_TEMPLATES.into_iter().find(|h| fw_template(*h) == *t).unwrap(), n: t.label().into(),
-    }).collect()
+    fw::ui::DEFAULT_STRIP
+        .iter()
+        .map(|t| FaceEntry {
+            f: t.default_id(),
+            t: ALL_TEMPLATES
+                .into_iter()
+                .find(|h| fw_template(*h) == *t)
+                .unwrap(),
+            n: t.label().into(),
+        })
+        .collect()
 }
 
 /// Every `HostLine` variant, the protocol's examples, every enum member,
@@ -541,7 +624,10 @@ fn default_faces() -> Vec<FaceEntry> {
 fn corpus() -> Vec<HostLine> {
     let long = "é…😀 ".repeat(60);
     let mut lines = vec![
-        HostLine::Language { value: 3, revision: u32::MAX },
+        HostLine::Language {
+            value: 3,
+            revision: u32::MAX,
+        },
         HostLine::Hello {
             sid: 314159,
             hm: Some("19:42".into()),
@@ -552,9 +638,15 @@ fn corpus() -> Vec<HostLine> {
         },
         HostLine::Synced,
         HostLine::System(SystemStatus::EMPTY),
-        HostLine::System(SystemStatus { cpu: Some(100), gpu: Some(0),
-            memory_used_mib: 32_000, memory_total_mib: 65_536,
-            disk_free_mib: u32::MAX, disk_total_mib: u32::MAX, sample: u32::MAX }),
+        HostLine::System(SystemStatus {
+            cpu: Some(100),
+            gpu: Some(0),
+            memory_used_mib: 32_000,
+            memory_total_mib: 65_536,
+            disk_free_mib: u32::MAX,
+            disk_total_mib: u32::MAX,
+            sample: u32::MAX,
+        }),
         HostLine::Agent {
             slot: 1,
             kind: Some(Kind::Codex),
@@ -626,18 +718,30 @@ fn corpus() -> Vec<HostLine> {
         HostLine::Transcript {
             slot: 4,
             text: long.clone(),
-            last: false, press: None, failed: false, channel_tip: false, rec: false,
+            last: false,
+            press: None,
+            failed: false,
+            channel_tip: false,
+            rec: false,
         },
         HostLine::Transcript {
             slot: 4,
             text: "Refactor the auth module".into(),
-            last: true, press: None, failed: false, channel_tip: false, rec: false,
+            last: true,
+            press: None,
+            failed: false,
+            channel_tip: false,
+            rec: false,
         },
         // A companion's press: the recording marker, no words.
         HostLine::Transcript {
             slot: 4,
             text: String::new(),
-            last: false, press: Some(3), failed: false, channel_tip: false, rec: true,
+            last: false,
+            press: Some(3),
+            failed: false,
+            channel_tip: false,
+            rec: true,
         },
         HostLine::Focus {
             slot: 2,
@@ -825,7 +929,18 @@ fn device_corpus(ui: &UiState) -> Vec<(Vec<u8>, DeviceLine)> {
             DeviceLine::Macro { f: 8, i: 8, act: 2 },
         ),
         (Event::WsGo(9), DeviceLine::WsGo(9)),
-        (Event::Tool { agent: 8, id: 65535, index: 63 }, DeviceLine::Tool { slot: 8, id: 65535, index: 63 }),
+        (
+            Event::Tool {
+                agent: 8,
+                id: 65535,
+                index: 63,
+            },
+            DeviceLine::Tool {
+                slot: 8,
+                id: 65535,
+                index: 63,
+            },
+        ),
         (Event::WsWin(5), DeviceLine::WsWin(5)),
         (Event::Face { id: 8 }, DeviceLine::Face { f: 8 }),
     ];
@@ -855,14 +970,16 @@ fn device_corpus(ui: &UiState) -> Vec<(Vec<u8>, DeviceLine)> {
                     agent,
                     ctx: fw_ptt_ctx(ctx),
                     card,
-                    abort, press: 0,
+                    abort,
+                    press: 0,
                 },
                 DeviceLine::Ptt {
                     act,
                     slot: agent,
                     ctx,
                     card: (card != 0).then_some(card),
-                    abort, press: None,
+                    abort,
+                    press: None,
                 },
             ));
         }
@@ -911,7 +1028,13 @@ fn device_corpus(ui: &UiState) -> Vec<(Vec<u8>, DeviceLine)> {
         },
     ));
     cases.push((Event::Faces, DeviceLine::Faces { list: faces }));
-    cases.push((Event::Language, DeviceLine::Language { value: ui.language, revision: ui.language_revision }));
+    cases.push((
+        Event::Language,
+        DeviceLine::Language {
+            value: ui.language,
+            revision: ui.language_revision,
+        },
+    ));
     cases
         .into_iter()
         .map(|(event, line)| (fw_encode(event, ui), line))
@@ -939,12 +1062,32 @@ fn a_tagged_press_round_trips_through_both_sides_and_matches_its_result() {
     let ui = ui();
     for press in [1, u16::MAX] {
         for act in [0, 1] {
-            let json = fw_encode(Event::Ptt { act, agent: 8, ctx: msg::PttCtx::Answer, card: u16::MAX, abort: false, press }, &ui);
+            let json = fw_encode(
+                Event::Ptt {
+                    act,
+                    agent: 8,
+                    ctx: msg::PttCtx::Answer,
+                    card: u16::MAX,
+                    abort: false,
+                    press,
+                },
+                &ui,
+            );
             assert!(json.len() < 2 * PAYLOAD_MAX);
-            assert!(matches!(parse_device_line(&json), Ok(DeviceLine::Ptt { press: Some(p), .. }) if p == press));
+            assert!(
+                matches!(parse_device_line(&json), Ok(DeviceLine::Ptt { press: Some(p), .. }) if p == press)
+            );
         }
         for failed in [false, true] {
-            let result = HostLine::Transcript { slot: 8, text: "complete".into(), last: true, press: Some(press), failed, channel_tip: true, rec: false };
+            let result = HostLine::Transcript {
+                slot: 8,
+                text: "complete".into(),
+                last: true,
+                press: Some(press),
+                failed,
+                channel_tip: true,
+                rec: false,
+            };
             let bytes = encode(&result).unwrap();
             assert_same(&result, &fw_parse(&stripped(&bytes)).unwrap());
             assert_eq!(parse_host_line(&stripped(&bytes)).unwrap(), result);
@@ -1147,7 +1290,8 @@ fn every_enum_spelling_matches_the_firmware() {
                 agent: 1,
                 ctx: fw_ptt_ctx(ctx),
                 card: 0,
-                abort: false, press: 0,
+                abort: false,
+                press: 0,
             },
             &ui,
         );
@@ -1305,7 +1449,8 @@ fn every_device_event_parses_and_the_per_edge_ones_fit_one_report() {
             agent: 8,
             ctx: msg::PttCtx::Answer,
             card: 65535,
-            abort: true, press: 0,
+            abort: true,
+            press: 0,
         },
         &ui,
     );
@@ -1328,7 +1473,8 @@ fn every_device_event_parses_and_the_per_edge_ones_fit_one_report() {
             slot: 8,
             ctx: PttCtx::Answer,
             card: Some(65535),
-            abort: true, press: None,
+            abort: true,
+            press: None,
         })]
     );
 }
@@ -1589,80 +1735,210 @@ fn the_keystroke_key_names_are_the_devices() {
     let device: Vec<&str> = crate::fw::msg::KEYS.iter().map(|key| key.0).collect();
     assert_eq!(device, crate::KEYSTROKE_KEYS);
     for name in crate::KEYSTROKE_KEYS {
-        assert!(crate::fw::msg::Keystroke::parse(&format!("cmd+{name}")).is_some(), "{name}");
+        assert!(
+            crate::fw::msg::Keystroke::parse(&format!("cmd+{name}")).is_some(),
+            "{name}"
+        );
     }
 }
 
 #[test]
 fn styled_lines_survive_the_real_firmware_parser() {
-    for (font, expected) in [(DocFont::RichRow, msg::DocFont::RichRow), (DocFont::RichText, msg::DocFont::RichText), (DocFont::RichTitle, msg::DocFont::RichTitle)] {
+    for (font, expected) in [
+        (DocFont::RichRow, msg::DocFont::RichRow),
+        (DocFont::RichText, msg::DocFont::RichText),
+        (DocFont::RichTitle, msg::DocFont::RichTitle),
+    ] {
         let line = "p0Hello \u{e000}Bbold\u{e000}A!".to_string();
-        let wire = encode(&HostLine::DocText { slot: 1, doc: DocKind::Reply, id: 1, first: 0, total: 1, font, lines: vec![line.clone()] }).unwrap();
+        let wire = encode(&HostLine::DocText {
+            slot: 1,
+            doc: DocKind::Reply,
+            id: 1,
+            first: 0,
+            total: 1,
+            font,
+            lines: vec![line.clone()],
+        })
+        .unwrap();
         let parsed = fw_parse(&wire).unwrap();
-        assert!(matches!(*parsed, HostMsg::DocText { font: f, lines, .. } if f == expected && lines[0].as_str() == line));
+        assert!(
+            matches!(*parsed, HostMsg::DocText { font: f, lines, .. } if f == expected && lines[0].as_str() == line)
+        );
     }
 }
 
 #[test]
 fn workflow_windows_and_disclosures_round_trip_through_real_firmware_codec() {
-    let line = HostLine::DocText { slot: 1, doc: DocKind::Workflow, id: 42, first: 0, total: 2,
-        font: DocFont::RichText, lines: vec!["w00205".into(), "t040Full plan · 5 steps".into()] };
+    let line = HostLine::DocText {
+        slot: 1,
+        doc: DocKind::Workflow,
+        id: 42,
+        first: 0,
+        total: 2,
+        font: DocFont::RichText,
+        lines: vec!["w00205".into(), "t040Full plan · 5 steps".into()],
+    };
     let bytes = encode(&line).unwrap();
-    assert!(matches!(*fw_parse(&stripped(&bytes)).unwrap(), HostMsg::DocText {
-        doc: msg::DocKind::Workflow, id: 42, line_count: 2, .. }));
-    let bytes = fw_encode(Event::DocLines { agent: 1, doc: msg::DocKind::Workflow, id: 42, first: 0 }, &ui());
-    assert_eq!(parse_device_line(&bytes).unwrap(), DeviceLine::DocLines { slot: 1, doc: DocKind::Workflow, id: 42, first: 0 });
+    assert!(matches!(
+        *fw_parse(&stripped(&bytes)).unwrap(),
+        HostMsg::DocText {
+            doc: msg::DocKind::Workflow,
+            id: 42,
+            line_count: 2,
+            ..
+        }
+    ));
+    let bytes = fw_encode(
+        Event::DocLines {
+            agent: 1,
+            doc: msg::DocKind::Workflow,
+            id: 42,
+            first: 0,
+        },
+        &ui(),
+    );
+    assert_eq!(
+        parse_device_line(&bytes).unwrap(),
+        DeviceLine::DocLines {
+            slot: 1,
+            doc: DocKind::Workflow,
+            id: 42,
+            first: 0
+        }
+    );
     for index in [64, 65] {
-        let bytes = fw_encode(Event::Tool { agent: 1, id: 42, index }, &ui());
-        assert_eq!(parse_device_line(&bytes).unwrap(), DeviceLine::Tool { slot: 1, id: 42, index });
+        let bytes = fw_encode(
+            Event::Tool {
+                agent: 1,
+                id: 42,
+                index,
+            },
+            &ui(),
+        );
+        assert_eq!(
+            parse_device_line(&bytes).unwrap(),
+            DeviceLine::Tool {
+                slot: 1,
+                id: 42,
+                index
+            }
+        );
         assert!(bytes.len() <= PAYLOAD_MAX);
     }
 }
 
 #[test]
 fn session_picker_round_trips_and_device_choices_fit_one_report() {
-    let menu = SessionMenu { slot: 8, rev: 65535, field: 1, page: 1,
-        model: "Model A".into(), effort: "high".into(), status: 2,
-        note: "Applying for the next turn...".into(), total: 6, selected: Some(0),
-        choices: vec!["Model E".into(), "Model F".into()] };
+    let menu = SessionMenu {
+        slot: 8,
+        rev: 65535,
+        field: 1,
+        page: 1,
+        model: "Model A".into(),
+        effort: "high".into(),
+        status: 2,
+        note: "Applying for the next turn...".into(),
+        total: 6,
+        selected: Some(0),
+        choices: vec!["Model E".into(), "Model F".into()],
+    };
     let line = HostLine::SessionMenu(menu.clone());
     let bytes = encode(&line).unwrap();
     assert_eq!(parse_host_line(&stripped(&bytes)).unwrap(), line);
     let parsed = fw_parse(&stripped(&bytes)).unwrap();
-    let HostMsg::SessionMenu(fw) = *parsed else { panic!("session menu") };
-    assert_eq!((fw.agent, fw.rev, fw.field, fw.page, fw.status, fw.total, fw.selected),
-        (8, 65535, 1, 1, 2, 6, Some(0)));
+    let HostMsg::SessionMenu(fw) = *parsed else {
+        panic!("session menu")
+    };
+    assert_eq!(
+        (
+            fw.agent,
+            fw.rev,
+            fw.field,
+            fw.page,
+            fw.status,
+            fw.total,
+            fw.selected
+        ),
+        (8, 65535, 1, 1, 2, 6, Some(0))
+    );
     assert_eq!(fw.model.as_str(), "Model A");
     assert_eq!(fw.effort.as_str(), "high");
     assert_eq!(fw.note.as_str(), menu.note);
     assert_eq!(fw.choices[1].as_str(), "Model F");
     for choice in [0, 3, 255] {
-        let event = Event::Session { agent: 8, field: 2, page: 63, rev: 65535, choice };
+        let event = Event::Session {
+            agent: 8,
+            field: 2,
+            page: 63,
+            rev: 65535,
+            choice,
+        };
         let wire = fw_encode(event, &ui());
         assert!(wire.len() <= PAYLOAD_MAX);
-        assert_eq!(parse_device_line(&stripped(&wire)).unwrap(),
-            DeviceLine::Session { slot: 8, field: 2, page: 63, rev: 65535, choice });
+        assert_eq!(
+            parse_device_line(&stripped(&wire)).unwrap(),
+            DeviceLine::Session {
+                slot: 8,
+                field: 2,
+                page: 63,
+                rev: 65535,
+                choice
+            }
+        );
     }
 }
 
 #[test]
 fn image_chunks_round_trip_and_reject_bad_base64() {
-    let line = HostLine::Image { slot:8, rev:65535, index:255, offset:0, total:16896, width:128, height:128, data:"/wAA".repeat(128) };
+    let line = HostLine::Image {
+        slot: 8,
+        rev: 65535,
+        index: 255,
+        offset: 0,
+        total: 16896,
+        width: 128,
+        height: 128,
+        data: "/wAA".repeat(128),
+    };
     let bytes = encode(&line).unwrap();
     assert!(bytes.len() < 700);
     assert_eq!(parse_host_line(&stripped(&bytes)).unwrap(), line);
     let parsed = fw_parse(&stripped(&bytes)).unwrap();
-    let HostMsg::Image { len, data, .. } = *parsed else { panic!("image chunk") };
-    assert_eq!(len,384);
-    assert_eq!(&data[..6], &[255,0,0,255,0,0]);
+    let HostMsg::Image { len, data, .. } = *parsed else {
+        panic!("image chunk")
+    };
+    assert_eq!(len, 384);
+    assert_eq!(&data[..6], &[255, 0, 0, 255, 0, 0]);
     for data in ["!AAA", "A=AA", "AA=A", "AAAA=", "AA==AAAA"] {
-        let bad = HostLine::Image { slot:1, rev:1, index:0, offset:0, total:513, width:1, height:1, data:data.into() };
+        let bad = HostLine::Image {
+            slot: 1,
+            rev: 1,
+            index: 0,
+            offset: 0,
+            total: 513,
+            width: 1,
+            height: 1,
+            data: data.into(),
+        };
         assert!(fw_parse(&stripped(&encode(&bad).unwrap())).is_err());
     }
-    let event = Event::Image { agent:8, rev:65535, index:255, offset:16512 };
+    let event = Event::Image {
+        agent: 8,
+        rev: 65535,
+        index: 255,
+        offset: 16512,
+    };
     let wire = fw_encode(event, &ui());
     assert!(wire.len() <= PAYLOAD_MAX);
-    assert_eq!(parse_device_line(&stripped(&wire)).unwrap(), DeviceLine::Image { slot:8, rev:65535, index:255, offset:16512 });
+    assert_eq!(
+        parse_device_line(&stripped(&wire)).unwrap(),
+        DeviceLine::Image {
+            slot: 8,
+            rev: 65535,
+            index: 255,
+            offset: 16512
+        }
+    );
 }
 
 #[test]
@@ -1679,7 +1955,11 @@ fn invalid_system_readings_are_rejected_at_both_ends() {
         assert!(parse_host_line(line.as_bytes()).is_err(), "{line}");
         assert!(fw_parse(line.as_bytes()).is_err(), "{line}");
     }
-    assert!(encode(&HostLine::System(SystemStatus { cpu: Some(101), ..SystemStatus::EMPTY })).is_err());
+    assert!(encode(&HostLine::System(SystemStatus {
+        cpu: Some(101),
+        ..SystemStatus::EMPTY
+    }))
+    .is_err());
 }
 
 // ---- the strip -----------------------------------------------------------------
@@ -1708,7 +1988,11 @@ fn deck_restores(list: &[FaceEntry]) -> bool {
         && middle
             .iter()
             .all(|face| !matches!(face.t, Template::Agents | Template::Settings))
-        && list.iter().filter(|face| face.t == Template::Macropad).count() <= MACROPADS_MAX
+        && list
+            .iter()
+            .filter(|face| face.t == Template::Macropad)
+            .count()
+            <= MACROPADS_MAX
 }
 
 /// The host's two rules on top of the deck's: a name on every face, and one
@@ -1794,7 +2078,10 @@ fn the_host_keeps_the_decks_strip_rules() {
     let rules = [
         (fw_item(MANAGER, "fn valid_strip(", "\n}\n"), VALID_STRIP),
         (fw_item(MANAGER, "let full = ", ";"), GALLERY_FULL),
-        (fw_item(MANAGER, "pub(crate) fn has_timer(", "\n}\n"), HAS_TIMER),
+        (
+            fw_item(MANAGER, "pub(crate) fn has_timer(", "\n}\n"),
+            HAS_TIMER,
+        ),
     ];
     for (firmware, copied) in rules {
         assert_eq!(
@@ -1826,7 +2113,8 @@ fn the_decks_own_strip_passes_the_host_rules() {
     assert_eq!(list, default_faces());
     assert_eq!(strip_problem(&list), None);
     assert!(deck_restores(&list) && host_rules(&list));
-    let Ok(DeviceLine::Hello { faces, .. }) = parse_device_line(&fw_encode(Event::Hello, &ui)) else {
+    let Ok(DeviceLine::Hello { faces, .. }) = parse_device_line(&fw_encode(Event::Hello, &ui))
+    else {
         panic!("the deck's hello")
     };
     assert_eq!(faces, list);
@@ -1865,7 +2153,11 @@ fn host_strip() -> impl Strategy<Value = Vec<FaceEntry>> {
                 .zip(ids)
                 .zip(names)
                 .map(|((t, f), n)| {
-                    let n = if n.trim().is_empty() { format!("{t:?}") } else { n };
+                    let n = if n.trim().is_empty() {
+                        format!("{t:?}")
+                    } else {
+                        n
+                    };
                     FaceEntry { f, t, n }
                 })
                 .collect()
@@ -1890,7 +2182,11 @@ fn more_of(list: &mut Vec<FaceEntry>, t: Template, want: usize, from: prop::samp
                 break;
             }
             let at = 1 + (start + k) % inner;
-            list[at] = FaceEntry { f: list[at].f, t, n: format!("{t:?}") };
+            list[at] = FaceEntry {
+                f: list[at].f,
+                t,
+                n: format!("{t:?}"),
+            };
         }
     }
     while count(list) < want {
@@ -1898,7 +2194,14 @@ fn more_of(list: &mut Vec<FaceEntry>, t: Template, want: usize, from: prop::samp
             break;
         };
         let at = list.len() - 1;
-        list.insert(at, FaceEntry { f, t, n: format!("{t:?}") });
+        list.insert(
+            at,
+            FaceEntry {
+                f,
+                t,
+                n: format!("{t:?}"),
+            },
+        );
     }
 }
 
@@ -1936,7 +2239,14 @@ fn near_strip() -> impl Strategy<Value = Vec<FaceEntry>> {
                 11 => {
                     while list.len() <= STRIP_MAX {
                         let f = lowest_free_id(&list).unwrap_or(9);
-                        list.insert(1, FaceEntry { f, t: Template::Usage, n: "Usage".into() });
+                        list.insert(
+                            1,
+                            FaceEntry {
+                                f,
+                                t: Template::Usage,
+                                n: "Usage".into(),
+                            },
+                        );
                     }
                 }
                 _ => {}
@@ -1948,7 +2258,10 @@ fn near_strip() -> impl Strategy<Value = Vec<FaceEntry>> {
 /// How many faces the deck's parser reads of `list` sent as a `faces` line,
 /// each checked against what the host's own reader makes of the line.
 fn fw_faces_count(list: &[FaceEntry]) -> usize {
-    let bytes = encode(&HostLine::Faces { list: list.to_vec() }).unwrap();
+    let bytes = encode(&HostLine::Faces {
+        list: list.to_vec(),
+    })
+    .unwrap();
     let fw = fw_parse(&stripped(&bytes)).unwrap_or_else(|why| panic!("{list:?}: {why:?}"));
     assert_same(&parse_host_line(&stripped(&bytes)).unwrap(), &fw);
     match &*fw {

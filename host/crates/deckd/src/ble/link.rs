@@ -1087,7 +1087,11 @@ mod tests {
         let (ble, _deck) = BleAudio::with_fake();
         let mut usb = ble.usb_port();
         let now = Instant::now();
-        assert_eq!(usb.next_report(now), None, "nothing before the cable is open");
+        assert_eq!(
+            usb.next_report(now),
+            None,
+            "nothing before the cable is open"
+        );
         // A channel-7 report is the port's whatever its state; before the
         // cable is open it changes nothing.
         assert!(usb.on_report(&usb_report(&[KIND_INFO, 1, 1, 16, 20, 3])));
@@ -1163,7 +1167,9 @@ mod tests {
         usb.tick(t0 + UsbPort::ANSWER_WITHIN);
         assert_eq!(ble.state(), LinkState::Detached);
         assert!(
-            ble.problem().unwrap_or_default().contains("did not answer LISTEN"),
+            ble.problem()
+                .unwrap_or_default()
+                .contains("did not answer LISTEN"),
             "{:?}",
             ble.problem()
         );
@@ -1186,7 +1192,11 @@ mod tests {
         // The cable comes up: it takes over, and what was queued for
         // Bluetooth is discarded with that port's limit.
         usb.attach(Some("S"));
-        assert_eq!(ble.transport(), Some(Transport::Ble), "attaching is not in use");
+        assert_eq!(
+            ble.transport(),
+            Some(Transport::Ble),
+            "attaching is not in use"
+        );
         usb.next_report(now).expect("LISTEN");
         assert!(usb.on_report(&usb_report(&[KIND_INFO, 1, 1, 16, 20, 3])));
         assert_eq!(ble.transport(), Some(Transport::Usb));
@@ -1210,7 +1220,14 @@ mod tests {
         // (the deck keeps a stream on the port it started it on).
         deck.attach(182, Some(INFO));
         usb.detach(None);
-        assert_eq!(mic.try_recv(), Ok(MicEvent::End { stream: 2, next_seq: 0, reason: END_ERROR }));
+        assert_eq!(
+            mic.try_recv(),
+            Ok(MicEvent::End {
+                stream: 2,
+                next_seq: 0,
+                reason: END_ERROR
+            })
+        );
         let mut start = [0u8; 5];
         start_frame(3, &mut start);
         deck.notify(&start);
@@ -1221,11 +1238,17 @@ mod tests {
         assert_eq!(ble.transport(), Some(Transport::Usb));
         assert!(mic.try_recv().is_err(), "stream 3 lives on");
         deck.notify(&audio(3, 0));
-        assert!(matches!(mic.try_recv(), Ok(MicEvent::Audio { stream: 3, .. })));
+        assert!(matches!(
+            mic.try_recv(),
+            Ok(MicEvent::Audio { stream: 3, .. })
+        ));
         let mut end = [0u8; 4];
         codec::end_frame(3, 1, codec::END_RELEASE, &mut end);
         deck.notify(&end);
-        assert!(matches!(mic.try_recv(), Ok(MicEvent::End { stream: 3, .. })));
+        assert!(matches!(
+            mic.try_recv(),
+            Ok(MicEvent::End { stream: 3, .. })
+        ));
         // Back to a stream on the cable for the rest.
         start_frame(2, &mut start);
         assert!(usb.on_report(&usb_report(&start)));

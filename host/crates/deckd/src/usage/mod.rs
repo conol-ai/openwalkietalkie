@@ -114,12 +114,25 @@ pub struct ResetGrant {
 #[must_use]
 pub fn claude_reset_grants(v: &Value) -> Vec<ResetGrant> {
     let block = &v["cedar_ember"];
-    if block["eligible"] != true { return Vec::new(); }
-    block["grants"].as_array().into_iter().flatten().filter_map(|g| {
-        let count = g["resets_left"].as_u64().filter(|n| *n > 0)?;
-        if g["paused"] == true { return None; }
-        Some(ResetGrant { count, starts_at: parse_ts(&g["starts_at"]), expires_at: parse_ts(&g["ends_at"])? })
-    }).collect()
+    if block["eligible"] != true {
+        return Vec::new();
+    }
+    block["grants"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| {
+            let count = g["resets_left"].as_u64().filter(|n| *n > 0)?;
+            if g["paused"] == true {
+                return None;
+            }
+            Some(ResetGrant {
+                count,
+                starts_at: parse_ts(&g["starts_at"]),
+                expires_at: parse_ts(&g["ends_at"])?,
+            })
+        })
+        .collect()
 }
 
 /// Only credit details from `account/rateLimits/read` give expiry dates.
@@ -127,26 +140,66 @@ pub fn claude_reset_grants(v: &Value) -> Vec<ResetGrant> {
 #[must_use]
 pub fn codex_reset_grants(v: &Value) -> Vec<ResetGrant> {
     let block = &v["rateLimitResetCredits"];
-    if block["availableCount"].as_u64().unwrap_or(0) == 0 { return Vec::new(); }
-    block["credits"].as_array().into_iter().flatten().filter_map(|g| {
-        if g["status"] != "available" || g["resetType"] != "codexRateLimits" { return None; }
-        Some(ResetGrant { count: 1, starts_at: parse_ts(&g["grantedAt"]), expires_at: parse_ts(&g["expiresAt"])? })
-    }).collect()
+    if block["availableCount"].as_u64().unwrap_or(0) == 0 {
+        return Vec::new();
+    }
+    block["credits"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| {
+            if g["status"] != "available" || g["resetType"] != "codexRateLimits" {
+                return None;
+            }
+            Some(ResetGrant {
+                count: 1,
+                starts_at: parse_ts(&g["grantedAt"]),
+                expires_at: parse_ts(&g["expiresAt"])?,
+            })
+        })
+        .collect()
 }
 
 fn reset_tip(grants: &[ResetGrant], now: u64) -> Option<String> {
     // Group only grants with the nearest expiry: later grants must not be
     // advertised as expiring at the first deadline.
-    let expiry = grants.iter().filter(|g| g.count > 0 && g.starts_at.is_none_or(|at| at <= now)
-        && g.expires_at > now && g.expires_at - now <= 3 * 86400).map(|g| g.expires_at).min()?;
-    let count = grants.iter().filter(|g| g.expires_at == expiry && g.starts_at.is_none_or(|at| at <= now))
+    let expiry = grants
+        .iter()
+        .filter(|g| {
+            g.count > 0
+                && g.starts_at.is_none_or(|at| at <= now)
+                && g.expires_at > now
+                && g.expires_at - now <= 3 * 86400
+        })
+        .map(|g| g.expires_at)
+        .min()?;
+    let count = grants
+        .iter()
+        .filter(|g| g.expires_at == expiry && g.starts_at.is_none_or(|at| at <= now))
         .fold(0u64, |count, g| count.saturating_add(g.count));
     let left = expiry - now;
-    let time = if left >= 86400 { format!("{}d {}h", left / 86400, left % 86400 / 3600) }
-        else if left >= 3600 { format!("{}h {}m", left / 3600, left % 3600 / 60) }
-        else if left >= 60 { format!("{}m", left / 60) } else { "<1m".into() };
-    let count_text = if count > 99 { "99+".into() } else { count.to_string() };
-    Some(format!("{count_text} {} in {time}", if count == 1 { "reset expires" } else { "resets expire" }))
+    let time = if left >= 86400 {
+        format!("{}d {}h", left / 86400, left % 86400 / 3600)
+    } else if left >= 3600 {
+        format!("{}h {}m", left / 3600, left % 3600 / 60)
+    } else if left >= 60 {
+        format!("{}m", left / 60)
+    } else {
+        "<1m".into()
+    };
+    let count_text = if count > 99 {
+        "99+".into()
+    } else {
+        count.to_string()
+    };
+    Some(format!(
+        "{count_text} {} in {time}",
+        if count == 1 {
+            "reset expires"
+        } else {
+            "resets expire"
+        }
+    ))
 }
 
 /// `GET /api/oauth/usage`: `{five_hour, seven_day, seven_day_opus?,
@@ -162,7 +215,11 @@ pub fn claude_oauth_windows(v: &Value) -> Vec<Window> {
         ("seven_day_opus", "Opus week"),
         ("seven_day_sonnet", "Sonnet week"),
     ] {
-        out.extend(window(&v[key], label, &["utilization", "used_percentage", "percent"]));
+        out.extend(window(
+            &v[key],
+            label,
+            &["utilization", "used_percentage", "percent"],
+        ));
     }
     // New servers keep the common flat fields alongside model-specific rows.
     // Read both, deduplicating the common meters by their semantic label.
@@ -173,25 +230,43 @@ pub fn claude_oauth_windows(v: &Value) -> Vec<Window> {
             "seven_day_opus" => "Opus week".to_string(),
             "seven_day_sonnet" => "Sonnet week".to_string(),
             "weekly_scoped" => {
-                let Some(model) = limit["scope"]["model"]["display_name"].as_str() else { continue };
+                let Some(model) = limit["scope"]["model"]["display_name"].as_str() else {
+                    continue;
+                };
                 let model = deck_model::sanitize::collapse(model);
-                if model.is_empty() { continue }
+                if model.is_empty() {
+                    continue;
+                }
                 format!("{} week", deck_model::sanitize::cut(&model, 64))
             }
             other => other.replace('_', " "),
         };
-        if let Some(w) = window(limit, &label, &["percent", "utilization", "used_percentage"]) {
-            if let Some(old) = out.iter_mut().find(|old| old.label == w.label) { *old = w; }
-            else { out.push(w); }
+        if let Some(w) = window(
+            limit,
+            &label,
+            &["percent", "utilization", "used_percentage"],
+        ) {
+            if let Some(old) = out.iter_mut().find(|old| old.label == w.label) {
+                *old = w;
+            } else {
+                out.push(w);
+            }
         }
     }
     // Put Fable ahead of legacy model meters when the six-row deck is full.
     out.sort_by_key(|w| match w.label.as_str() {
-        "session" => 0, "week" => 1, label if label.to_ascii_lowercase().starts_with("fable") => 2, _ => 3,
+        "session" => 0,
+        "week" => 1,
+        label if label.to_ascii_lowercase().starts_with("fable") => 2,
+        _ => 3,
     });
     // The overage pool is a bar only once it is switched on.
     if v["extra_usage"]["is_enabled"] == Value::Bool(true) {
-        out.extend(window(&v["extra_usage"], "extra", &["utilization", "percent"]));
+        out.extend(window(
+            &v["extra_usage"],
+            "extra",
+            &["utilization", "percent"],
+        ));
     }
     out
 }
@@ -207,7 +282,11 @@ pub fn claude_statusline_windows(v: &Value) -> Vec<Window> {
         ("seven_day", "week"),
         ("spend_limit", "spend"),
     ] {
-        out.extend(window(&limits[key], label, &["used_percentage", "utilization", "percent"]));
+        out.extend(window(
+            &limits[key],
+            label,
+            &["used_percentage", "utilization", "percent"],
+        ));
     }
     out
 }
@@ -231,9 +310,16 @@ pub fn codex_windows(v: &Value) -> Vec<Window> {
         if !w.is_object() {
             continue;
         }
-        let minutes = first_number(w, &["windowDurationMins", "windowMinutes", "window_minutes"]);
+        let minutes = first_number(
+            w,
+            &["windowDurationMins", "windowMinutes", "window_minutes"],
+        );
         let label = codex_label(minutes, fallback);
-        out.extend(window(w, &label, &["usedPercent", "used_percent", "utilization"]));
+        out.extend(window(
+            w,
+            &label,
+            &["usedPercent", "used_percent", "utilization"],
+        ));
     }
     out
 }
@@ -355,7 +441,12 @@ fn parse_iso8601(s: &str) -> Option<u64> {
             sign * (hh * 3600 + mm * 60)
         }
     };
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
         return None;
     }
     let days = days_from_civil(year, month, day);
@@ -422,7 +513,8 @@ fn clip(s: &str, max: usize) -> String {
 /// A display label only, never a token or an inferred identity.
 #[must_use]
 pub fn account_label(value: Option<&str>) -> Option<String> {
-    value.map(deck_model::sanitize::text)
+    value
+        .map(deck_model::sanitize::text)
         .map(|s| s.trim().chars().take(254).collect::<String>())
         .filter(|s| !s.is_empty())
 }
@@ -450,10 +542,16 @@ pub struct Feeder {
 impl Feeder {
     /// Replace the windows and their identity together, including an
     /// unknown identity. Never relabel an old account's percentages.
-    pub fn set(&mut self, provider: Provider, windows: Vec<Window>, account: Option<String>) -> bool {
+    pub fn set(
+        &mut self,
+        provider: Provider,
+        windows: Vec<Window>,
+        account: Option<String>,
+    ) -> bool {
         self.latest = Some(provider);
         let account = account_label(account.as_deref());
-        if account.is_none() || self.accounts.get(&provider) != Some(&account) || windows.is_empty() {
+        if account.is_none() || self.accounts.get(&provider) != Some(&account) || windows.is_empty()
+        {
             self.resets.remove(&provider);
         }
         let changed = self.windows.get(&provider) != Some(&windows)
@@ -469,12 +567,19 @@ impl Feeder {
 
     /// Status-line reports contain only a subset of the account's meters.
     /// Preserve model limits only for the same known account and before reset.
-    pub fn set_partial(&mut self, provider: Provider, mut windows: Vec<Window>, account: Option<String>, now: u64) -> bool {
+    pub fn set_partial(
+        &mut self,
+        provider: Provider,
+        mut windows: Vec<Window>,
+        account: Option<String>,
+        now: u64,
+    ) -> bool {
         let account = account_label(account.as_deref());
         if account.is_some() && self.accounts.get(&provider) == Some(&account) {
             for old in self.windows.get(&provider).into_iter().flatten() {
                 if !windows.iter().any(|w| w.label == old.label)
-                    && old.resets_at.is_some_and(|reset| reset > now) {
+                    && old.resets_at.is_some_and(|reset| reset > now)
+                {
                     windows.push(old.clone());
                 }
             }
@@ -497,7 +602,12 @@ impl Feeder {
     /// per window in provider order, countdowns relative to `now` (Unix
     /// seconds). `None` before any report; an empty list clears old usage.
     #[must_use]
-    pub fn render(&self, cfg: &UsageCfg, period: &str, now: u64) -> Option<(String, Vec<UsageItem>)> {
+    pub fn render(
+        &self,
+        cfg: &UsageCfg,
+        period: &str,
+        now: u64,
+    ) -> Option<(String, Vec<UsageItem>)> {
         let mut items = Vec::new();
         for (index, provider) in Provider::ALL.into_iter().enumerate() {
             if !provider.enabled(cfg) {
@@ -505,20 +615,31 @@ impl Feeder {
             }
             // Reserve the other provider's session/week meters instead of
             // allowing extra Claude model limits to crowd out Codex entirely.
-            let reserve: usize = Provider::ALL[index + 1..].iter().filter(|p| p.enabled(cfg))
-                .map(|p| self.windows.get(p).map_or(0, |w| w.len().min(2))).sum();
+            let reserve: usize = Provider::ALL[index + 1..]
+                .iter()
+                .filter(|p| p.enabled(cfg))
+                .map(|p| self.windows.get(p).map_or(0, |w| w.len().min(2)))
+                .sum();
             for w in self.windows.get(&provider).into_iter().flatten() {
                 if items.len() >= ITEMS_MAX.saturating_sub(reserve) {
                     break;
                 }
                 items.push(UsageItem {
                     name: clip(&format!("{} {}", provider.label(), w.label), NAME_MAX),
-                    account: Some(self.accounts.get(&provider).and_then(Option::as_deref)
-                        .unwrap_or("Account unavailable").to_string()),
+                    account: Some(
+                        self.accounts
+                            .get(&provider)
+                            .and_then(Option::as_deref)
+                            .unwrap_or("Account unavailable")
+                            .to_string(),
+                    ),
                     percent: w.percent.min(100),
                     reset: clip(&reset_text(w.resets_at, now), RESET_MAX),
-                    reset_tip: (w.label == "week").then(|| reset_tip(
-                        self.resets.get(&provider).map_or(&[], Vec::as_slice), now)).flatten(),
+                    reset_tip: (w.label == "week")
+                        .then(|| {
+                            reset_tip(self.resets.get(&provider).map_or(&[], Vec::as_slice), now)
+                        })
+                        .flatten(),
                     tone: None,
                 });
             }
@@ -573,17 +694,35 @@ mod tests {
         let mut response = json!({"cedar_ember": {"eligible": true, "grants": [grant.clone(),
             {"resets_left": 0, "ends_at": 200}, {"resets_left": 1, "ends_at": 200, "paused": true},
             {"resets_left": 1, "ends_at": null}]}});
-        assert_eq!(claude_reset_grants(&response), vec![ResetGrant { count: 2, starts_at: Some(100), expires_at: 200 }]);
+        assert_eq!(
+            claude_reset_grants(&response),
+            vec![ResetGrant {
+                count: 2,
+                starts_at: Some(100),
+                expires_at: 200
+            }]
+        );
         response["cedar_ember"]["eligible"] = false.into();
         assert!(claude_reset_grants(&response).is_empty());
         let credit = json!({"status": "available", "resetType": "codexRateLimits", "grantedAt": 100, "expiresAt": 200});
-        let mut response = json!({"rateLimitResetCredits": {"availableCount": 1, "credits": [credit]}});
-        assert_eq!(codex_reset_grants(&response), vec![ResetGrant { count: 1, starts_at: Some(100), expires_at: 200 }]);
+        let mut response =
+            json!({"rateLimitResetCredits": {"availableCount": 1, "credits": [credit]}});
+        assert_eq!(
+            codex_reset_grants(&response),
+            vec![ResetGrant {
+                count: 1,
+                starts_at: Some(100),
+                expires_at: 200
+            }]
+        );
         for status in ["redeemed", "redeeming", "unknown"] {
             response["rateLimitResetCredits"]["credits"][0]["status"] = status.into();
             assert!(codex_reset_grants(&response).is_empty());
         }
-        assert!(codex_reset_grants(&json!({"rateLimitResetCredits": {"availableCount": 3, "credits": null}})).is_empty());
+        assert!(codex_reset_grants(
+            &json!({"rateLimitResetCredits": {"availableCount": 3, "credits": null}})
+        )
+        .is_empty());
         assert!(claude_reset_grants(&Value::Null).is_empty());
         assert!(codex_reset_grants(&Value::Null).is_empty());
     }
@@ -591,20 +730,43 @@ mod tests {
     #[test]
     fn manual_reset_tips_use_the_nearest_expiry_with_a_72_hour_boundary() {
         let now = 1_800_000_000;
-        let mut grant = ResetGrant { count: 1, starts_at: None, expires_at: now + 3 * 86400 + 1 };
+        let mut grant = ResetGrant {
+            count: 1,
+            starts_at: None,
+            expires_at: now + 3 * 86400 + 1,
+        };
         assert_eq!(reset_tip(&[grant.clone()], now), None);
         grant.expires_at -= 1;
-        assert_eq!(reset_tip(&[grant.clone()], now), Some("1 reset expires in 3d 0h".into()));
+        assert_eq!(
+            reset_tip(&[grant.clone()], now),
+            Some("1 reset expires in 3d 0h".into())
+        );
         grant.expires_at = now + 60;
-        let later = ResetGrant { count: 2, starts_at: None, expires_at: now + 86400 };
-        assert_eq!(reset_tip(&[grant.clone(), later.clone()], now), Some("1 reset expires in 1m".into()));
-        assert_eq!(reset_tip(&[grant.clone(), grant.clone()], now), Some("2 resets expire in 1m".into()));
-        assert_eq!(reset_tip(&[grant.clone()], now + 1), Some("1 reset expires in <1m".into()));
+        let later = ResetGrant {
+            count: 2,
+            starts_at: None,
+            expires_at: now + 86400,
+        };
+        assert_eq!(
+            reset_tip(&[grant.clone(), later.clone()], now),
+            Some("1 reset expires in 1m".into())
+        );
+        assert_eq!(
+            reset_tip(&[grant.clone(), grant.clone()], now),
+            Some("2 resets expire in 1m".into())
+        );
+        assert_eq!(
+            reset_tip(&[grant.clone()], now + 1),
+            Some("1 reset expires in <1m".into())
+        );
         assert_eq!(reset_tip(&[grant.clone()], now + 60), None);
         assert_eq!(reset_tip(&[grant.clone()], now + 61), None);
         grant.starts_at = Some(now + 1);
         assert_eq!(reset_tip(&[grant], now), None);
-        let many = ResetGrant { count: u64::MAX, ..later };
+        let many = ResetGrant {
+            count: u64::MAX,
+            ..later
+        };
         let tip = reset_tip(&[many.clone(), many], now).unwrap();
         assert_eq!(tip, "99+ resets expire in 1d 0h");
         assert!(tip.len() <= deck_proto::caps().usage_tip);
@@ -614,17 +776,39 @@ mod tests {
     fn manual_reset_tips_belong_only_to_the_weekly_bar_and_current_account() {
         let now = 1_800_000_000;
         let mut f = Feeder::default();
-        let windows = vec![Window { label: "session".into(), percent: 10, resets_at: Some(now + 60) },
-            Window { label: "week".into(), percent: 100, resets_at: Some(now + 7 * 86400) }];
+        let windows = vec![
+            Window {
+                label: "session".into(),
+                percent: 10,
+                resets_at: Some(now + 60),
+            },
+            Window {
+                label: "week".into(),
+                percent: 100,
+                resets_at: Some(now + 7 * 86400),
+            },
+        ];
         let account = Some("one@example.com".into());
-        let grants = vec![ResetGrant { count: 1, starts_at: None, expires_at: now + 86400 }];
+        let grants = vec![ResetGrant {
+            count: 1,
+            starts_at: None,
+            expires_at: now + 86400,
+        }];
         let cfg = both();
         f.set(Provider::Claude, windows.clone(), account.clone());
-        assert!(f.render(&cfg, "", now).unwrap().1.iter().all(|i| i.reset_tip.is_none()));
+        assert!(f
+            .render(&cfg, "", now)
+            .unwrap()
+            .1
+            .iter()
+            .all(|i| i.reset_tip.is_none()));
         f.set_resets(Provider::Claude, grants.clone());
         let items = f.render(&cfg, "", now).unwrap().1;
         assert_eq!(items[0].reset_tip, None);
-        assert_eq!(items[1].reset_tip.as_deref(), Some("1 reset expires in 1d 0h"));
+        assert_eq!(
+            items[1].reset_tip.as_deref(),
+            Some("1 reset expires in 1d 0h")
+        );
         f.set_partial(Provider::Claude, windows.clone(), account.clone(), now);
         assert!(f.render(&cfg, "", now).unwrap().1[1].reset_tip.is_some());
         f.set_resets(Provider::Claude, Vec::new());
@@ -633,32 +817,70 @@ mod tests {
             f.set(Provider::Claude, windows.clone(), account.clone());
             f.set_resets(Provider::Claude, grants.clone());
             f.set_partial(Provider::Claude, windows.clone(), identity, now);
-            assert!(f.render(&cfg, "", now).unwrap().1.iter().all(|i| i.reset_tip.is_none()));
+            assert!(f
+                .render(&cfg, "", now)
+                .unwrap()
+                .1
+                .iter()
+                .all(|i| i.reset_tip.is_none()));
         }
     }
 
     #[test]
     fn accounts_change_with_the_reading_and_logout_clears_the_face() {
         let mut f = Feeder::default();
-        let windows = vec![Window { label: "session".into(), percent: 17, resets_at: None }];
-        f.set(Provider::Codex, windows.clone(), Some("personal@example.com".into()));
+        let windows = vec![Window {
+            label: "session".into(),
+            percent: 17,
+            resets_at: None,
+        }];
+        f.set(
+            Provider::Codex,
+            windows.clone(),
+            Some("personal@example.com".into()),
+        );
         let first = f.render(&UsageCfg::default(), "usage", 0).unwrap();
         assert_eq!(first.1[0].account.as_deref(), Some("personal@example.com"));
         f.note_pushed(first, Instant::now());
-        assert!(f.set(Provider::Codex, windows.clone(), Some("work@example.com".into())));
+        assert!(f.set(
+            Provider::Codex,
+            windows.clone(),
+            Some("work@example.com".into())
+        ));
         let next = f.render(&UsageCfg::default(), "usage", 0).unwrap();
-        assert!(!f.already_pushed(&next), "an account switch redraws even at the same percentage");
+        assert!(
+            !f.already_pushed(&next),
+            "an account switch redraws even at the same percentage"
+        );
         assert_eq!(next.1[0].account.as_deref(), Some("work@example.com"));
         f.set(Provider::Codex, windows, None);
-        assert_eq!(f.render(&UsageCfg::default(), "usage", 0).unwrap().1[0].account.as_deref(), Some("Account unavailable"));
+        assert_eq!(
+            f.render(&UsageCfg::default(), "usage", 0).unwrap().1[0]
+                .account
+                .as_deref(),
+            Some("Account unavailable")
+        );
         f.set(Provider::Codex, Vec::new(), None);
-        assert!(f.render(&UsageCfg::default(), "usage", 0).unwrap().1.is_empty());
+        assert!(f
+            .render(&UsageCfg::default(), "usage", 0)
+            .unwrap()
+            .1
+            .is_empty());
     }
 
     #[test]
     fn codex_identity_is_only_the_reported_email() {
-        assert_eq!(codex_account(&json!({"account": {"type": "chatgpt", "email": " person@example.com "}})), Some("person@example.com".into()));
-        for account in [Value::Null, json!({"type": "apiKey"}), json!({"type": "chatgpt", "email": null})] {
+        assert_eq!(
+            codex_account(
+                &json!({"account": {"type": "chatgpt", "email": " person@example.com "}})
+            ),
+            Some("person@example.com".into())
+        );
+        for account in [
+            Value::Null,
+            json!({"type": "apiKey"}),
+            json!({"type": "chatgpt", "email": null}),
+        ] {
             assert_eq!(codex_account(&json!({"account": account})), None);
         }
         assert_eq!(account_label(Some(" \n\t ")), None);
@@ -680,13 +902,28 @@ mod tests {
     #[test]
     fn iso_8601_and_epoch_timestamps_parse() {
         assert_eq!(parse_ts(&json!("1970-01-02T00:00:00Z")), Some(86_400));
-        assert_eq!(parse_ts(&json!("2026-10-10T15:00:00.000000+00:00")), Some(1_791_644_400));
-        assert_eq!(parse_ts(&json!("2026-10-10T17:00:00+02:00")), Some(1_791_644_400));
-        assert_eq!(parse_ts(&json!("2026-10-10T13:00-0200")), Some(1_791_644_400));
+        assert_eq!(
+            parse_ts(&json!("2026-10-10T15:00:00.000000+00:00")),
+            Some(1_791_644_400)
+        );
+        assert_eq!(
+            parse_ts(&json!("2026-10-10T17:00:00+02:00")),
+            Some(1_791_644_400)
+        );
+        assert_eq!(
+            parse_ts(&json!("2026-10-10T13:00-0200")),
+            Some(1_791_644_400)
+        );
         assert_eq!(parse_ts(&json!(1_791_644_400)), Some(1_791_644_400));
         assert_eq!(parse_ts(&json!(1_791_644_400_000_i64)), Some(1_791_644_400));
         assert_eq!(parse_ts(&json!("1791644400")), Some(1_791_644_400));
-        for bad in [json!(null), json!(0), json!(""), json!("soon"), json!("2026-13-01T00:00Z")] {
+        for bad in [
+            json!(null),
+            json!(0),
+            json!(""),
+            json!("soon"),
+            json!("2026-13-01T00:00Z"),
+        ] {
             assert_eq!(parse_ts(&bad), None, "{bad}");
         }
     }
@@ -698,9 +935,15 @@ mod tests {
         assert_eq!(reset_text(Some(now - 5), now), "resets now");
         assert_eq!(reset_text(Some(now + 30), now), "resets in <1m");
         assert_eq!(reset_text(Some(now + 12 * 60), now), "resets in 12m");
-        assert_eq!(reset_text(Some(now + 2 * 3600 + 15 * 60), now), "resets in 2h 15m");
+        assert_eq!(
+            reset_text(Some(now + 2 * 3600 + 15 * 60), now),
+            "resets in 2h 15m"
+        );
         assert_eq!(reset_text(Some(now + 3 * 3600), now), "resets in 3h");
-        assert_eq!(reset_text(Some(now + 3 * 86_400 + 4 * 3600 + 59 * 60), now), "resets in 3d 4h");
+        assert_eq!(
+            reset_text(Some(now + 3 * 86_400 + 4 * 3600 + 59 * 60), now),
+            "resets in 3d 4h"
+        );
         assert_eq!(reset_text(Some(now + 7 * 86_400), now), "resets in 7d");
         assert!(reset_text(Some(now + 400 * 86_400), now).len() <= RESET_MAX);
     }
@@ -716,10 +959,24 @@ mod tests {
         });
         let w = claude_oauth_windows(&flat);
         assert_eq!(w.len(), 3, "{w:?}");
-        assert_eq!(w[0], Window { label: "session".into(), percent: 12, resets_at: Some(1_791_644_400) });
+        assert_eq!(
+            w[0],
+            Window {
+                label: "session".into(),
+                percent: 12,
+                resets_at: Some(1_791_644_400)
+            }
+        );
         assert_eq!(w[1].label, "week");
         assert_eq!(w[1].percent, 31);
-        assert_eq!(w[2], Window { label: "Sonnet week".into(), percent: 0, resets_at: None });
+        assert_eq!(
+            w[2],
+            Window {
+                label: "Sonnet week".into(),
+                percent: 0,
+                resets_at: None
+            }
+        );
         let listed = json!({
             "five_hour": null,
             "seven_day": null,
@@ -732,8 +989,15 @@ mod tests {
         });
         let w = claude_oauth_windows(&listed);
         assert_eq!(
-            w.iter().map(|w| (w.label.as_str(), w.percent)).collect::<Vec<_>>(),
-            vec![("session", 100), ("week", 100), ("monthly credits", 5), ("extra", 7)]
+            w.iter()
+                .map(|w| (w.label.as_str(), w.percent))
+                .collect::<Vec<_>>(),
+            vec![
+                ("session", 100),
+                ("week", 100),
+                ("monthly credits", 5),
+                ("extra", 7)
+            ]
         );
         assert!(claude_oauth_windows(&json!({"error": "unauthorized"})).is_empty());
     }
@@ -749,7 +1013,10 @@ mod tests {
         });
         let w = claude_statusline_windows(&status);
         assert_eq!(w.len(), 2);
-        assert_eq!((w[0].label.as_str(), w[0].percent, w[0].resets_at), ("session", 42, Some(1_791_644_400)));
+        assert_eq!(
+            (w[0].label.as_str(), w[0].percent, w[0].resets_at),
+            ("session", 42, Some(1_791_644_400))
+        );
         assert_eq!((w[1].label.as_str(), w[1].percent), ("week", 9));
         assert!(claude_statusline_windows(&json!({"session_id": "s1"})).is_empty());
 
@@ -762,15 +1029,32 @@ mod tests {
         });
         let w = codex_windows(&codex);
         assert_eq!(w.len(), 2);
-        assert_eq!(w[0], Window { label: "session".into(), percent: 17, resets_at: Some(1_791_644_400) });
-        assert_eq!(w[1], Window { label: "week".into(), percent: 64, resets_at: Some(1_791_900_000) });
+        assert_eq!(
+            w[0],
+            Window {
+                label: "session".into(),
+                percent: 17,
+                resets_at: Some(1_791_644_400)
+            }
+        );
+        assert_eq!(
+            w[1],
+            Window {
+                label: "week".into(),
+                percent: 64,
+                resets_at: Some(1_791_900_000)
+            }
+        );
         // The notification's params carry the same object without the
         // wrapper, and the v1 protocol spells it in snake_case.
         let bare = codex_windows(&json!({
             "primary": {"used_percent": 50, "window_minutes": 60, "resets_at": 1},
             "secondary": {"used_percent": 1, "window_minutes": 2880}
         }));
-        assert_eq!(bare.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(), vec!["1h", "2d"]);
+        assert_eq!(
+            bare.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(),
+            vec!["1h", "2d"]
+        );
         assert!(codex_windows(&json!({"rateLimits": null})).is_empty());
     }
 
@@ -787,37 +1071,90 @@ mod tests {
             ], "extra_usage":{"is_enabled":true,"utilization":7}
         });
         let windows = claude_oauth_windows(&answer);
-        assert_eq!(windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(),
-            ["session", "week", "Fable week", "Opus week", "Sonnet week", "extra"]);
-        assert_eq!((windows[0].percent, windows[1].percent, windows[2].percent), (41,53,100));
+        assert_eq!(
+            windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(),
+            [
+                "session",
+                "week",
+                "Fable week",
+                "Opus week",
+                "Sonnet week",
+                "extra"
+            ]
+        );
+        assert_eq!(
+            (windows[0].percent, windows[1].percent, windows[2].percent),
+            (41, 53, 100)
+        );
         let mut f = Feeder::default();
         f.set(Provider::Claude, windows, Some("claude@example.com".into()));
-        f.set(Provider::Codex, vec![Window { label:"session".into(),percent:10,resets_at:None },
-            Window { label:"week".into(),percent:20,resets_at:None }], Some("codex@example.com".into()));
+        f.set(
+            Provider::Codex,
+            vec![
+                Window {
+                    label: "session".into(),
+                    percent: 10,
+                    resets_at: None,
+                },
+                Window {
+                    label: "week".into(),
+                    percent: 20,
+                    resets_at: None,
+                },
+            ],
+            Some("codex@example.com".into()),
+        );
         let items = f.render(&both(), "usage", 1_999_996_400).unwrap().1;
-        assert_eq!(items.len(),6);
-        assert_eq!(items[2].name,"Claude Fable week");
-        assert_eq!(items[2].account.as_deref(),Some("claude@example.com"));
-        assert_eq!(items[2].reset,"resets in 1h");
-        assert_eq!(items[4].name,"Codex session");
-        assert_eq!(items[5].name,"Codex week");
+        assert_eq!(items.len(), 6);
+        assert_eq!(items[2].name, "Claude Fable week");
+        assert_eq!(items[2].account.as_deref(), Some("claude@example.com"));
+        assert_eq!(items[2].reset, "resets in 1h");
+        assert_eq!(items[4].name, "Codex session");
+        assert_eq!(items[5].name, "Codex week");
     }
 
     #[test]
     fn partial_usage_preserves_fable_only_for_the_same_account_until_reset() {
         let mut f = Feeder::default();
-        let fable = Window { label:"Fable week".into(), percent:75, resets_at:Some(1000) };
-        let session = Window { label:"session".into(), percent:10, resets_at:Some(2000) };
+        let fable = Window {
+            label: "Fable week".into(),
+            percent: 75,
+            resets_at: Some(1000),
+        };
+        let session = Window {
+            label: "session".into(),
+            percent: 10,
+            resets_at: Some(2000),
+        };
         let account = Some("work@example.com".into());
         f.set(Provider::Claude, vec![fable.clone()], account.clone());
-        f.set_partial(Provider::Claude, vec![session.clone()], account.clone(), 100);
-        assert_eq!(f.windows[&Provider::Claude], [session.clone(), fable.clone()]);
-        f.set_partial(Provider::Claude, vec![session.clone()], account.clone(), 1001);
-        assert_eq!(f.windows[&Provider::Claude].as_slice(), std::slice::from_ref(&session));
+        f.set_partial(
+            Provider::Claude,
+            vec![session.clone()],
+            account.clone(),
+            100,
+        );
+        assert_eq!(
+            f.windows[&Provider::Claude],
+            [session.clone(), fable.clone()]
+        );
+        f.set_partial(
+            Provider::Claude,
+            vec![session.clone()],
+            account.clone(),
+            1001,
+        );
+        assert_eq!(
+            f.windows[&Provider::Claude].as_slice(),
+            std::slice::from_ref(&session)
+        );
         for switched in [None, Some("personal@example.com".into())] {
             f.set(Provider::Claude, vec![fable.clone()], account.clone());
             f.set_partial(Provider::Claude, vec![session.clone()], switched, 100);
-            assert_eq!(f.windows[&Provider::Claude].as_slice(), std::slice::from_ref(&session));
+            assert_eq!(
+                f.windows[&Provider::Claude].as_slice(),
+                std::slice::from_ref(&session)
+            );
         }
         f.set(Provider::Claude, vec![fable], account.clone());
         f.set(Provider::Claude, vec![session.clone()], account);
@@ -844,24 +1181,46 @@ mod tests {
         let now = 1_791_640_000;
         assert!(f.set(
             Provider::Codex,
-            vec![Window { label: "session".into(), percent: 17, resets_at: Some(now + 3600) }], None
+            vec![Window {
+                label: "session".into(),
+                percent: 17,
+                resets_at: Some(now + 3600)
+            }],
+            None
         ));
         assert!(f.set(
             Provider::Claude,
             vec![
-                Window { label: "session".into(), percent: 12, resets_at: Some(now + 90) },
-                Window { label: "week".into(), percent: 31, resets_at: Some(now + 2 * 86_400) },
-            ], None
+                Window {
+                    label: "session".into(),
+                    percent: 12,
+                    resets_at: Some(now + 90)
+                },
+                Window {
+                    label: "week".into(),
+                    percent: 31,
+                    resets_at: Some(now + 2 * 86_400)
+                },
+            ],
+            None
         ));
         // The same report again is not a change.
         assert!(!f.set(
             Provider::Codex,
-            vec![Window { label: "session".into(), percent: 17, resets_at: Some(now + 3600) }], None
+            vec![Window {
+                label: "session".into(),
+                percent: 17,
+                resets_at: Some(now + 3600)
+            }],
+            None
         ));
         let (period, items) = f.render(&both(), "5h / 7d", now).unwrap();
         assert_eq!(period, "5h / 7d");
         assert_eq!(
-            items.iter().map(|i| (i.name.as_str(), i.percent, i.reset.as_str())).collect::<Vec<_>>(),
+            items
+                .iter()
+                .map(|i| (i.name.as_str(), i.percent, i.reset.as_str()))
+                .collect::<Vec<_>>(),
             vec![
                 ("Claude session", 12, "resets in 1m"),
                 ("Claude week", 31, "resets in 2d"),

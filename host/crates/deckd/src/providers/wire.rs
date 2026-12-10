@@ -47,7 +47,11 @@ pub fn completion_request(ask: &Ask<'_>) -> Request {
     match ask.target.kind.wire() {
         Wire::OpenAi => {
             let mut messages = vec![json!({"role": "system", "content": ask.system})];
-            messages.extend(ask.turns.iter().map(|(role, text)| json!({"role": role, "content": text})));
+            messages.extend(
+                ask.turns
+                    .iter()
+                    .map(|(role, text)| json!({"role": role, "content": text})),
+            );
             let mut body = json!({
                 "model": ask.target.model,
                 "messages": messages,
@@ -61,7 +65,9 @@ pub fn completion_request(ask: &Ask<'_>) -> Request {
             Request {
                 method: "POST",
                 url: format!("{}/chat/completions", ask.target.base_url),
-                headers: key.map(|key| vec![format!("Authorization: Bearer {key}")]).unwrap_or_default(),
+                headers: key
+                    .map(|key| vec![format!("Authorization: Bearer {key}")])
+                    .unwrap_or_default(),
                 body: Some(body.to_string()),
             }
         }
@@ -119,7 +125,9 @@ pub fn complete(curl: &Path, ask: &Ask<'_>, timeout: Duration) -> Result<String,
     }
     let (status, body) = http::send(curl, &completion_request(ask), timeout)?;
     match status {
-        code if (200..300).contains(&code) => answer_text(ask.target.kind.wire(), &body).ok_or(Failure::Malformed),
+        code if (200..300).contains(&code) => {
+            answer_text(ask.target.kind.wire(), &body).ok_or(Failure::Malformed)
+        }
         code => Err(Failure::Status(code)),
     }
 }
@@ -129,7 +137,9 @@ pub fn complete(curl: &Path, ask: &Ask<'_>, timeout: Duration) -> Result<String,
 pub fn models_request(kind: Kind, base_url: &str, key: Option<&str>) -> Request {
     let key = key.map(str::trim).filter(|key| !key.is_empty());
     let headers = match kind.wire() {
-        Wire::OpenAi => key.map(|key| vec![format!("Authorization: Bearer {key}")]).unwrap_or_default(),
+        Wire::OpenAi => key
+            .map(|key| vec![format!("Authorization: Bearer {key}")])
+            .unwrap_or_default(),
         Wire::Anthropic => {
             let mut headers = vec![format!("anthropic-version: {ANTHROPIC_VERSION}")];
             if let Some(key) = key {
@@ -248,7 +258,9 @@ pub fn test(
     };
     match models(curl, kind, base_url, key, timeout) {
         Ok(ids) => match model.map(str::trim).filter(|m| !m.is_empty()) {
-            Some(model) if !ids.is_empty() && !ids.iter().any(|id| id == model) => Check::WrongModel,
+            Some(model) if !ids.is_empty() && !ids.iter().any(|id| id == model) => {
+                Check::WrongModel
+            }
             _ => Check::Ok,
         },
         Err(Failure::Status(404)) if model.is_some_and(|m| !m.trim().is_empty()) => {
@@ -300,7 +312,10 @@ pub(crate) mod tests {
         answer: impl Fn(&Seen) -> (u16, String) + Send + Sync + 'static,
     ) -> (String, Arc<Mutex<Vec<Seen>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
+        let base = format!(
+            "http://127.0.0.1:{}/v1",
+            listener.local_addr().unwrap().port()
+        );
         let seen = Arc::new(Mutex::new(Vec::new()));
         let log = seen.clone();
         let answer = Arc::new(answer);
@@ -330,7 +345,12 @@ pub(crate) mod tests {
                     }
                     let mut body = vec![0u8; length];
                     let _ = reader.read_exact(&mut body);
-                    let request = Seen { method, path, headers, body: String::from_utf8_lossy(&body).into_owned() };
+                    let request = Seen {
+                        method,
+                        path,
+                        headers,
+                        body: String::from_utf8_lossy(&body).into_owned(),
+                    };
                     let (status, reply) = answer(&request);
                     log.lock().unwrap().push(request);
                     let _ = write!(
@@ -348,23 +368,41 @@ pub(crate) mod tests {
     /// answers `text`; 401 without the right key.
     pub fn openai_stub(text: &'static str, key: &'static str) -> (String, Arc<Mutex<Vec<Seen>>>) {
         stub(move |seen| {
-            if !seen.headers.iter().any(|h| h == &format!("Authorization: Bearer {key}")) {
+            if !seen
+                .headers
+                .iter()
+                .any(|h| h == &format!("Authorization: Bearer {key}"))
+            {
                 return (401, "{\"error\":{\"message\":\"no\"}}".into());
             }
             match (seen.method.as_str(), seen.path.as_str()) {
-                ("GET", "/v1/models") => (200, json!({"object": "list", "data": [{"id": "small"}, {"id": "large"}]}).to_string()),
-                ("POST", "/v1/chat/completions") => (200, json!({"choices": [{"message": {"role": "assistant", "content": text}}]}).to_string()),
+                ("GET", "/v1/models") => (
+                    200,
+                    json!({"object": "list", "data": [{"id": "small"}, {"id": "large"}]})
+                        .to_string(),
+                ),
+                ("POST", "/v1/chat/completions") => (
+                    200,
+                    json!({"choices": [{"message": {"role": "assistant", "content": text}}]})
+                        .to_string(),
+                ),
                 _ => (404, "{}".into()),
             }
         })
     }
 
     /// A stub speaking Anthropic's Messages API.
-    pub fn anthropic_stub(text: &'static str, key: &'static str) -> (String, Arc<Mutex<Vec<Seen>>>) {
+    pub fn anthropic_stub(
+        text: &'static str,
+        key: &'static str,
+    ) -> (String, Arc<Mutex<Vec<Seen>>>) {
         stub(move |seen| {
             let has = |want: &str| seen.headers.iter().any(|h| h.eq_ignore_ascii_case(want));
             if !has(&format!("x-api-key: {key}")) {
-                return (401, json!({"type": "error", "error": {"type": "authentication_error"}}).to_string());
+                return (
+                    401,
+                    json!({"type": "error", "error": {"type": "authentication_error"}}).to_string(),
+                );
             }
             if !has(&format!("anthropic-version: {ANTHROPIC_VERSION}")) {
                 return (400, "{}".into());
@@ -382,7 +420,14 @@ pub(crate) mod tests {
     }
 
     fn target(kind: Kind, base: &str, model: &str) -> Target {
-        Target { key_of: "p".into(), kind, base_url: base.into(), model: model.into(), local: false, timeout: None }
+        Target {
+            key_of: "p".into(),
+            kind,
+            base_url: base.into(),
+            model: model.into(),
+            local: false,
+            timeout: None,
+        }
     }
 
     const CURL: &str = "curl";
@@ -392,11 +437,23 @@ pub(crate) mod tests {
         let (base, seen) = openai_stub("git status", "sk-openai");
         let target = target(Kind::Custom, &base, "small");
         let turns = [("user", "Transcript:\nget status".to_string())];
-        let ask = Ask { target: &target, key: Some("sk-openai"), system: "SYS", turns: &turns, max_tokens: 64 };
-        assert_eq!(complete(Path::new(CURL), &ask, Duration::from_secs(3)).unwrap(), "git status");
+        let ask = Ask {
+            target: &target,
+            key: Some("sk-openai"),
+            system: "SYS",
+            turns: &turns,
+            max_tokens: 64,
+        };
+        assert_eq!(
+            complete(Path::new(CURL), &ask, Duration::from_secs(3)).unwrap(),
+            "git status"
+        );
         let seen = seen.lock().unwrap();
         let body: Value = serde_json::from_str(&seen[0].body).unwrap();
-        assert_eq!(body["messages"][0], json!({"role": "system", "content": "SYS"}));
+        assert_eq!(
+            body["messages"][0],
+            json!({"role": "system", "content": "SYS"})
+        );
         assert_eq!(body["messages"][1]["content"], "Transcript:\nget status");
         assert!(body.get("system").is_none());
     }
@@ -406,17 +463,39 @@ pub(crate) mod tests {
         let (base, seen) = anthropic_stub("git status", "sk-ant");
         let target = target(Kind::Anthropic, &base, "claude-haiku-5-5");
         let turns = [("user", "Transcript:\nget status".to_string())];
-        let ask = Ask { target: &target, key: Some("sk-ant"), system: "SYS", turns: &turns, max_tokens: 64 };
-        assert_eq!(complete(Path::new(CURL), &ask, Duration::from_secs(3)).unwrap(), "git status");
+        let ask = Ask {
+            target: &target,
+            key: Some("sk-ant"),
+            system: "SYS",
+            turns: &turns,
+            max_tokens: 64,
+        };
+        assert_eq!(
+            complete(Path::new(CURL), &ask, Duration::from_secs(3)).unwrap(),
+            "git status"
+        );
         let seen = seen.lock().unwrap();
         assert_eq!(seen[0].path, "/v1/messages");
-        assert!(!seen[0].headers.iter().any(|h| h.to_ascii_lowercase().starts_with("authorization")));
+        assert!(!seen[0]
+            .headers
+            .iter()
+            .any(|h| h.to_ascii_lowercase().starts_with("authorization")));
         let body: Value = serde_json::from_str(&seen[0].body).unwrap();
         assert_eq!(body["system"], "SYS");
-        assert_eq!(body["messages"], json!([{"role": "user", "content": "Transcript:\nget status"}]));
+        assert_eq!(
+            body["messages"],
+            json!([{"role": "user", "content": "Transcript:\nget status"}])
+        );
         assert_eq!(body["max_tokens"], 64);
         // The answer is its text blocks.
-        assert_eq!(answer_text(Wire::Anthropic, r#"{"content":[{"type":"thinking","thinking":"x"},{"type":"text","text":" ok "}]}"#).as_deref(), Some("ok"));
+        assert_eq!(
+            answer_text(
+                Wire::Anthropic,
+                r#"{"content":[{"type":"thinking","thinking":"x"},{"type":"text","text":" ok "}]}"#
+            )
+            .as_deref(),
+            Some("ok")
+        );
         assert_eq!(answer_text(Wire::Anthropic, r#"{"content":[]}"#), None);
     }
 
@@ -426,15 +505,34 @@ pub(crate) mod tests {
         let target = target(Kind::OpenAi, &base, "m");
         let turns = [("user", "hello".to_string())];
         for key in [None, Some("  ")] {
-            let ask = Ask { target: &target, key, system: "S", turns: &turns, max_tokens: 8 };
-            assert_eq!(complete(Path::new(CURL), &ask, Duration::from_secs(3)), Err(Failure::NoKey));
+            let ask = Ask {
+                target: &target,
+                key,
+                system: "S",
+                turns: &turns,
+                max_tokens: 8,
+            };
+            assert_eq!(
+                complete(Path::new(CURL), &ask, Duration::from_secs(3)),
+                Err(Failure::NoKey)
+            );
         }
         assert!(seen.lock().unwrap().is_empty(), "nothing was sent");
         // A local server needs none.
         let local = target_kind(Kind::Ollama, &base);
         let turns = [("user", "hello".to_string())];
-        let ask = Ask { target: &local, key: None, system: "S", turns: &turns, max_tokens: 8 };
-        assert_eq!(complete(Path::new(CURL), &ask, Duration::from_secs(3)), Err(Failure::Status(401)), "sent, and the stub wants a key");
+        let ask = Ask {
+            target: &local,
+            key: None,
+            system: "S",
+            turns: &turns,
+            max_tokens: 8,
+        };
+        assert_eq!(
+            complete(Path::new(CURL), &ask, Duration::from_secs(3)),
+            Err(Failure::Status(401)),
+            "sent, and the stub wants a key"
+        );
     }
 
     fn target_kind(kind: Kind, base: &str) -> Target {
@@ -446,23 +544,64 @@ pub(crate) mod tests {
         let curl = Path::new(CURL);
         let t = Duration::from_secs(3);
         let (base, seen) = openai_stub("x", "good");
-        assert_eq!(test(curl, Kind::Custom, &base, Some("good"), Some("small"), t), Check::Ok);
-        assert_eq!(test(curl, Kind::Custom, &base, Some("good"), Some("huge"), t), Check::WrongModel);
-        assert_eq!(test(curl, Kind::Custom, &base, Some("bad"), None, t), Check::BadKey);
-        assert_eq!(test(curl, Kind::OpenRouter, &base, None, None, t), Check::NoKey);
-        assert!(seen.lock().unwrap().iter().all(|s| s.method == "GET"), "a check sends no text");
+        assert_eq!(
+            test(curl, Kind::Custom, &base, Some("good"), Some("small"), t),
+            Check::Ok
+        );
+        assert_eq!(
+            test(curl, Kind::Custom, &base, Some("good"), Some("huge"), t),
+            Check::WrongModel
+        );
+        assert_eq!(
+            test(curl, Kind::Custom, &base, Some("bad"), None, t),
+            Check::BadKey
+        );
+        assert_eq!(
+            test(curl, Kind::OpenRouter, &base, None, None, t),
+            Check::NoKey
+        );
+        assert!(
+            seen.lock().unwrap().iter().all(|s| s.method == "GET"),
+            "a check sends no text"
+        );
         let (ant, _) = anthropic_stub("x", "good");
-        assert_eq!(test(curl, Kind::Anthropic, &ant, Some("good"), Some("claude-haiku-5-5"), t), Check::Ok);
-        assert_eq!(test(curl, Kind::Anthropic, &ant, Some("bad"), None, t), Check::BadKey);
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        assert_eq!(
+            test(
+                curl,
+                Kind::Anthropic,
+                &ant,
+                Some("good"),
+                Some("claude-haiku-5-5"),
+                t
+            ),
+            Check::Ok
+        );
+        assert_eq!(
+            test(curl, Kind::Anthropic, &ant, Some("bad"), None, t),
+            Check::BadKey
+        );
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
         let dead = format!("http://127.0.0.1:{port}/v1");
-        assert!(matches!(test(curl, Kind::Custom, &dead, None, None, t), Check::Unreachable(_)));
+        assert!(matches!(
+            test(curl, Kind::Custom, &dead, None, None, t),
+            Check::Unreachable(_)
+        ));
         // A server with no /models: one token of "ping".
         let (bare, seen) = stub(|seen| match seen.path.as_str() {
-            "/v1/chat/completions" => (200, json!({"choices": [{"message": {"content": "pong"}}]}).to_string()),
+            "/v1/chat/completions" => (
+                200,
+                json!({"choices": [{"message": {"content": "pong"}}]}).to_string(),
+            ),
             _ => (404, "{}".into()),
         });
-        assert_eq!(test(curl, Kind::Custom, &bare, None, Some("m"), t), Check::Ok);
+        assert_eq!(
+            test(curl, Kind::Custom, &bare, None, Some("m"), t),
+            Check::Ok
+        );
         assert!(seen.lock().unwrap()[1].body.contains("\"ping\""));
     }
 }

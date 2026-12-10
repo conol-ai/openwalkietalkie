@@ -229,7 +229,8 @@ pub fn run_with(
     // A local model known not to be running is skipped, not waited for: a
     // cold start takes minutes.
     let not_running = |target: &Target| {
-        target.kind == crate::providers::Kind::Omarchy && (deps.local_running)(&target.model) == Some(false)
+        target.kind == crate::providers::Kind::Omarchy
+            && (deps.local_running)(&target.model) == Some(false)
     };
     out.local = edit.local;
     if not_running(edit) {
@@ -262,7 +263,11 @@ pub fn run_with(
         let left = budget.saturating_sub(start.elapsed());
         // A cloud scene model gets a second at most; a local one its own
         // timeout, within what the budget leaves for the edit.
-        let share = if scene.local { scene.timeout.unwrap_or(crate::providers::LOCAL_TIMEOUT) / 2 } else { SCENE_MAX };
+        let share = if scene.local {
+            scene.timeout.unwrap_or(crate::providers::LOCAL_TIMEOUT) / 2
+        } else {
+            SCENE_MAX
+        };
         let timeout = share.min(left.saturating_sub(EDIT_MIN * 2));
         if !timeout.is_zero() {
             let key = (deps.keys)(&scene.key_of);
@@ -307,7 +312,11 @@ pub fn run_with(
         // About as long as the transcript; room for a model that thinks.
         max_tokens: u32::try_from((3 * transcript.len() + 64).clamp(128, 1024)).unwrap_or(1024),
     };
-    let answer = wire::complete(&deps.curl, &ask, left.saturating_sub(Duration::from_millis(20)));
+    let answer = wire::complete(
+        &deps.curl,
+        &ask,
+        left.saturating_sub(Duration::from_millis(20)),
+    );
     out.edit_ms = ms(t.elapsed());
     match answer {
         // A local model that ran out of time says so: it is slow, not broken.
@@ -507,9 +516,9 @@ impl Worker {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::sync::Mutex;
     use std::io::{BufRead as _, BufReader, Read as _, Write as _};
     use std::net::TcpListener;
+    use std::sync::Mutex;
 
     /// How the fake server answers one request.
     #[derive(Clone)]
@@ -1067,13 +1076,23 @@ pub(crate) mod tests {
         let endpoint = url.clone();
         let deps = Deps {
             curl: PathBuf::from("curl"),
-            focus: Box::new(|| Some(Focus { app: "foot".into(), title: "~".into() })),
+            focus: Box::new(|| {
+                Some(Focus {
+                    app: "foot".into(),
+                    title: "~".into(),
+                })
+            }),
             keys: Box::new(|key_of| (key_of == "omarchy").then(|| "local-key".to_string())),
-            local_endpoint: Box::new(move |model| (model == "qwen3.8-27b-gufo").then(|| endpoint.clone())),
+            local_endpoint: Box::new(move |model| {
+                (model == "qwen3.8-27b-gufo").then(|| endpoint.clone())
+            }),
             local_running: Box::new(|_| Some(true)),
         };
         let out = run("get status", &settings, BUDGET, &deps);
-        assert_eq!((out.text.as_str(), out.why.as_str()), ("git status", "rewritten"));
+        assert_eq!(
+            (out.text.as_str(), out.why.as_str()),
+            ("git status", "rewritten")
+        );
         let seen = seen.lock().unwrap();
         assert_eq!(seen[0].authorization.as_deref(), Some("Bearer local-key"));
         assert!(seen[0].body.contains("\"model\":\"qwen3.8-27b-gufo\""));
@@ -1095,15 +1114,33 @@ pub(crate) mod tests {
     fn the_budget_is_raised_only_by_a_local_provider_and_never_for_cloud() {
         let base = Duration::from_secs(3);
         let cloud = settings(Some("https://scene.example/v1"), "https://edit.example/v1");
-        assert_eq!(budget_for(&cloud, base), base, "cloud: the budget as configured");
+        assert_eq!(
+            budget_for(&cloud, base),
+            base,
+            "cloud: the budget as configured"
+        );
         let mut slow_cloud = cloud.clone();
         slow_cloud.edit.as_mut().unwrap().timeout = Some(Duration::from_secs(30));
-        assert_eq!(budget_for(&slow_cloud, base), base, "a cloud provider's own timeout never raises it");
+        assert_eq!(
+            budget_for(&slow_cloud, base),
+            base,
+            "a cloud provider's own timeout never raises it"
+        );
         let mut with_local = cloud.clone();
-        with_local.edit = Some(local("http://127.0.0.1:1/v1", crate::providers::LOCAL_TIMEOUT));
-        assert_eq!(budget_for(&with_local, base), crate::providers::LOCAL_TIMEOUT);
+        with_local.edit = Some(local(
+            "http://127.0.0.1:1/v1",
+            crate::providers::LOCAL_TIMEOUT,
+        ));
+        assert_eq!(
+            budget_for(&with_local, base),
+            crate::providers::LOCAL_TIMEOUT
+        );
         with_local.edit.as_mut().unwrap().timeout = Some(Duration::from_secs(600));
-        assert_eq!(budget_for(&with_local, base), crate::providers::TIMEOUT_MAX, "never past the cap: a press ends");
+        assert_eq!(
+            budget_for(&with_local, base),
+            crate::providers::TIMEOUT_MAX,
+            "never past the cap: a press ends"
+        );
     }
 
     /// The same 4 s model: as a local provider (6 s of its own) it is
@@ -1111,39 +1148,87 @@ pub(crate) mod tests {
     /// heard, at about 3 s.
     #[test]
     fn a_slow_local_model_is_waited_for_and_a_slow_cloud_one_is_not() {
-        let (url, _) = server(vec![Reply::After(Duration::from_millis(4000), Box::new(Reply::Says("git status")))]);
+        let (url, _) = server(vec![Reply::After(
+            Duration::from_millis(4000),
+            Box::new(Reply::Says("git status")),
+        )]);
         let base = Duration::from_secs(3);
-        let as_local = Settings { scene: None, edit: Some(local(&url, Duration::from_secs(6))) };
+        let as_local = Settings {
+            scene: None,
+            edit: Some(local(&url, Duration::from_secs(6))),
+        };
         let start = Instant::now();
-        let out = run("get status", &as_local, budget_for(&as_local, base), &deps(terminal(), None));
-        assert_eq!((out.text.as_str(), out.why.as_str(), out.local), ("git status", "rewritten", true));
+        let out = run(
+            "get status",
+            &as_local,
+            budget_for(&as_local, base),
+            &deps(terminal(), None),
+        );
+        assert_eq!(
+            (out.text.as_str(), out.why.as_str(), out.local),
+            ("git status", "rewritten", true)
+        );
         assert!(start.elapsed() >= Duration::from_millis(3900));
         let as_cloud = settings(None, &url);
         let start = Instant::now();
-        let out = run("get status", &as_cloud, budget_for(&as_cloud, base), &deps(terminal(), None));
+        let out = run(
+            "get status",
+            &as_cloud,
+            budget_for(&as_cloud, base),
+            &deps(terminal(), None),
+        );
         let took = start.elapsed();
-        assert_eq!((out.text.as_str(), out.why.as_str(), out.local), ("get status", "timeout", false));
-        assert!(took < base + Duration::from_millis(400), "cloud stays within its budget: {took:?}");
+        assert_eq!(
+            (out.text.as_str(), out.why.as_str(), out.local),
+            ("get status", "timeout", false)
+        );
+        assert!(
+            took < base + Duration::from_millis(400),
+            "cloud stays within its budget: {took:?}"
+        );
     }
 
     /// A local model past even its own time says so; one known not to be
     /// running is not called at all.
     #[test]
     fn a_local_model_that_is_too_slow_or_not_running_says_so() {
-        let (url, seen) = server(vec![Reply::After(Duration::from_millis(2500), Box::new(Reply::Says("git status")))]);
-        let slow = Settings { scene: None, edit: Some(local(&url, Duration::from_millis(1200))) };
-        let out = run("get status", &slow, budget_for(&slow, Duration::from_millis(1000)), &deps(terminal(), None));
-        assert_eq!((out.text.as_str(), out.why.as_str()), ("get status", "slow_local"));
+        let (url, seen) = server(vec![Reply::After(
+            Duration::from_millis(2500),
+            Box::new(Reply::Says("git status")),
+        )]);
+        let slow = Settings {
+            scene: None,
+            edit: Some(local(&url, Duration::from_millis(1200))),
+        };
+        let out = run(
+            "get status",
+            &slow,
+            budget_for(&slow, Duration::from_millis(1000)),
+            &deps(terminal(), None),
+        );
+        assert_eq!(
+            (out.text.as_str(), out.why.as_str()),
+            ("get status", "slow_local")
+        );
         let calls = seen.lock().unwrap().len();
         let mut omarchy = local(&url, Duration::from_secs(5));
         omarchy.kind = crate::providers::Kind::Omarchy;
-        let stopped = Settings { scene: None, edit: Some(omarchy) };
+        let stopped = Settings {
+            scene: None,
+            edit: Some(omarchy),
+        };
         let mut d = deps(terminal(), None);
         d.local_running = Box::new(|_| Some(false));
         let start = Instant::now();
         let out = run("get status", &stopped, Duration::from_secs(5), &d);
-        assert_eq!((out.text.as_str(), out.why.as_str()), ("get status", "local_not_running"));
-        assert!(start.elapsed() < Duration::from_millis(200), "not waited for");
+        assert_eq!(
+            (out.text.as_str(), out.why.as_str()),
+            ("get status", "local_not_running")
+        );
+        assert!(
+            start.elapsed() < Duration::from_millis(200),
+            "not waited for"
+        );
         assert_eq!(seen.lock().unwrap().len(), calls, "no call made");
     }
 }

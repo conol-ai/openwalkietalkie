@@ -28,7 +28,9 @@ pub(super) fn parse_reply(text: &str) -> Option<Vec<QuestionReply>> {
 fn literal(text: &str) -> String {
     let mut out = String::new();
     for c in sanitize::strip_ansi(text).chars() {
-        if c.is_ascii_punctuation() { out.push('\\'); }
+        if c.is_ascii_punctuation() {
+            out.push('\\');
+        }
         out.push(c);
     }
     out
@@ -38,14 +40,24 @@ fn literal(text: &str) -> String {
 /// resolution. Existing rich-text headings and quote bars work on every deck.
 pub(super) fn reply_text(text: &str) -> Option<String> {
     let replies = parse_reply(text)?;
-    let mut out = if replies.len() == 1 { "### Your answer" } else { "### Your answers" }.to_string();
+    let mut out = if replies.len() == 1 {
+        "### Your answer"
+    } else {
+        "### Your answers"
+    }
+    .to_string();
     for reply in replies {
         if let Some(question) = reply.question.filter(|s| !s.trim().is_empty()) {
-            out.push_str(&format!("\n\n**{}**", literal(&sanitize::collapse(&question))));
+            out.push_str(&format!(
+                "\n\n**{}**",
+                literal(&sanitize::collapse(&question))
+            ));
         }
         out.push_str("\n\n");
         for (i, line) in literal(&reply.answer).split('\n').enumerate() {
-            if i != 0 { out.push_str("  \n"); }
+            if i != 0 {
+                out.push_str("  \n");
+            }
             out.push_str("> ");
             out.push_str(line.trim_end_matches('\r'));
         }
@@ -54,21 +66,44 @@ pub(super) fn reply_text(text: &str) -> Option<String> {
 }
 
 pub(super) fn question_text(item: &Value) -> Option<String> {
-    if item["delivery"] != "async" { return None; }
+    if item["delivery"] != "async" {
+        return None;
+    }
     let questions = item["questions"].as_array()?;
     let mut blocks = Vec::new();
     for question in questions {
-        let Some(title) = question["title"].as_str().filter(|s| !s.trim().is_empty()) else { continue; };
+        let Some(title) = question["title"].as_str().filter(|s| !s.trim().is_empty()) else {
+            continue;
+        };
         let mut block = format!("**{}**", literal(&sanitize::collapse(title)));
-        for option in question["options"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        for option in question["options"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
             block.push_str(&format!("\n\n- {}", literal(&sanitize::collapse(option))));
         }
         blocks.push(block);
     }
-    if blocks.is_empty() { return None; }
-    let heading = if blocks.len() == 1 { "### Question" } else { "### Questions" };
-    let intro = item["text"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or_default();
-    Some(format!("{heading}\n\n{}{}{}", literal(intro), if intro.is_empty() { "" } else { "\n\n" }, blocks.join("\n\n")))
+    if blocks.is_empty() {
+        return None;
+    }
+    let heading = if blocks.len() == 1 {
+        "### Question"
+    } else {
+        "### Questions"
+    };
+    let intro = item["text"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_default();
+    Some(format!(
+        "{heading}\n\n{}{}{}",
+        literal(intro),
+        if intro.is_empty() { "" } else { "\n\n" },
+        blocks.join("\n\n")
+    ))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,19 +154,30 @@ mod tests {
 
     #[test]
     fn answers_show_question_context_without_transport_keys_or_markup() {
-        let text = format!("{OPEN}{}{CLOSE}", json!([
-            {"question":"Which database?", "answer":"SQLite", "questionItemId":"internal-key"},
-            {"question":"项目名称？", "answer":"中文项目\n<notes> **literal**", "questionItemId":"another-key"}
-        ]));
+        let text = format!(
+            "{OPEN}{}{CLOSE}",
+            json!([
+                {"question":"Which database?", "answer":"SQLite", "questionItemId":"internal-key"},
+                {"question":"项目名称？", "answer":"中文项目\n<notes> **literal**", "questionItemId":"another-key"}
+            ])
+        );
         let shown = reply_text(&text).unwrap();
         assert!(shown.starts_with("### Your answers"));
         assert!(shown.contains("**Which database\\?**\n\n> SQLite"));
         assert!(shown.contains("**项目名称？**\n\n> 中文项目  \n> \\<notes\\> \\*\\*literal\\*\\*"));
-        assert!(!shown.contains("questionItemId") && !shown.contains("internal-key") && !shown.contains(OPEN));
+        assert!(
+            !shown.contains("questionItemId")
+                && !shown.contains("internal-key")
+                && !shown.contains(OPEN)
+        );
         for size in 0..=2 {
             let (_, lines) = deck_wrap::wrap_rich_reply(&shown, size);
-            assert!(lines.iter().any(|line| line.starts_with("q1") && line.contains("SQLite")));
-            assert!(lines.iter().all(|line| line.len() <= deck_proto::caps().doc_line));
+            assert!(lines
+                .iter()
+                .any(|line| line.starts_with("q1") && line.contains("SQLite")));
+            assert!(lines
+                .iter()
+                .all(|line| line.len() <= deck_proto::caps().doc_line));
         }
         let no_title = format!("{OPEN}{}{CLOSE}", json!([{"answer":"Yes"}]));
         assert_eq!(reply_text(&no_title).unwrap(), "### Your answer\n\n> Yes");
@@ -141,8 +187,10 @@ mod tests {
     fn prose_examples_and_invalid_envelopes_are_not_replies() {
         let valid = user_message_text(&reply("pending")).unwrap();
         for text in [
-            format!("Example: {valid}"), format!("```\n{valid}\n```"),
-            format!("{OPEN}not JSON{CLOSE}"), format!("{OPEN}[]{CLOSE}"),
+            format!("Example: {valid}"),
+            format!("```\n{valid}\n```"),
+            format!("{OPEN}not JSON{CLOSE}"),
+            format!("{OPEN}[]{CLOSE}"),
             format!("{OPEN}{{\"answer\":\"Yes\"}}{CLOSE}"),
             format!("{OPEN}[{{\"answer\":42}}]{CLOSE}"),
             format!("{OPEN}[{{\"answer\":\"Yes\"}}]"),

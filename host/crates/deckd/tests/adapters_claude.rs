@@ -956,7 +956,9 @@ async fn an_invalid_app_is_dropped_and_the_event_still_lands() {
         let out = daemon.rpc(&auth, &body(session, app)).await;
         assert_eq!(out["result"], json!({}), "{out}");
     }
-    let out = daemon.rpc(&auth, &body("s-zed", json!("dev.zed.Zed"))).await;
+    let out = daemon
+        .rpc(&auth, &body("s-zed", json!("dev.zed.Zed")))
+        .await;
     assert_eq!(out["result"], json!({}), "{out}");
     let app_of = |s: &deck_model::Snapshot, session: &str| {
         let key = format!("claude:{session}");
@@ -1461,19 +1463,41 @@ async fn only_an_ask_nothing_else_decided_reaches_the_deck() {
         .await
         .expect("settled inside the window")
         .expect("the hook task lives");
-    assert_eq!((status, body), (200, json!({})), "the CLI's own decision stands");
+    assert_eq!(
+        (status, body),
+        (200, json!({})),
+        "the CLI's own decision stands"
+    );
     // Past the window: nothing ever reached the deck.
     tokio::time::sleep(Duration::from_millis(2_300)).await;
     assert!(
-        daemon.api.bus.snapshot().agents.values().all(|a| a.card.is_none()),
+        daemon
+            .api
+            .bus
+            .snapshot()
+            .agents
+            .values()
+            .all(|a| a.card.is_none()),
         "an auto-approved ask never becomes a card"
     );
 
     // Nobody decides this one: the deck gets it after the window.
     let at = Instant::now();
-    let _posted = post_hook(daemon.port, auth.clone(), "claude", permission_payload("psql -f drop.sql"));
-    let (_, card) = card_where(&daemon, "the unsettled ask", |c| parked(c, OriginKind::Permission)).await;
-    assert!(at.elapsed() >= Duration::from_secs(2), "not before the window: {:?}", at.elapsed());
+    let _posted = post_hook(
+        daemon.port,
+        auth.clone(),
+        "claude",
+        permission_payload("psql -f drop.sql"),
+    );
+    let (_, card) = card_where(&daemon, "the unsettled ask", |c| {
+        parked(c, OriginKind::Permission)
+    })
+    .await;
+    assert!(
+        at.elapsed() >= Duration::from_secs(2),
+        "not before the window: {:?}",
+        at.elapsed()
+    );
     assert_eq!(card.origin.tool.as_deref(), Some("Bash"));
 }
 
@@ -1488,7 +1512,14 @@ async fn a_card_goes_with_its_own_call_and_with_the_next_prompt() {
     let _posted = post_hook(daemon.port, auth.clone(), "claude", ask.clone());
     let (agent, _) = card_where(&daemon, "the ask", |c| parked(c, OriginKind::Permission)).await;
     let on_deck = |daemon: &Daemon| {
-        daemon.api.bus.snapshot().agents.values().find(|a| a.id.0 == agent).and_then(|a| a.card.clone())
+        daemon
+            .api
+            .bus
+            .snapshot()
+            .agents
+            .values()
+            .find(|a| a.id.0 == agent)
+            .and_then(|a| a.card.clone())
     };
     // A parallel Read finishing leaves it alone.
     let mut read = ask.clone();
@@ -1497,7 +1528,10 @@ async fn a_card_goes_with_its_own_call_and_with_the_next_prompt() {
     read["tool_input"] = json!({"file_path": "/w/project/README.md"});
     hook(&daemon, &auth, &read).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(on_deck(&daemon).is_some(), "a parallel tool's PostToolUse is not this call");
+    assert!(
+        on_deck(&daemon).is_some(),
+        "a parallel tool's PostToolUse is not this call"
+    );
     // The operator interrupts in the terminal (no `Stop`) and types again.
     let mut prompt = ask.clone();
     prompt["hook_event_name"] = "UserPromptSubmit".into();
@@ -1505,7 +1539,10 @@ async fn a_card_goes_with_its_own_call_and_with_the_next_prompt() {
     hook(&daemon, &auth, &prompt).await;
     let deadline = Instant::now() + Duration::from_secs(5);
     while on_deck(&daemon).is_some() {
-        assert!(Instant::now() < deadline, "the new prompt takes the stale card off");
+        assert!(
+            Instant::now() < deadline,
+            "the new prompt takes the stale card off"
+        );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }

@@ -172,14 +172,25 @@ impl Store {
                 VoiceInput::Deck,
                 PTT_CAP.as_secs() as u32,
             );
-            if let Some(ptt) = &mut self.snapshot.voice.ptt { ptt.device_press = press; }
+            if let Some(ptt) = &mut self.snapshot.voice.ptt {
+                ptt.device_press = press;
+            }
             // A companion's press shows a recording waveform from the start:
             // the local recogniser's live words are not what will be sent.
             if let Some(p) = self.snapshot.voice.ptt.clone().filter(|p| p.companion) {
                 self.recording_line(&p);
             }
         } else {
-            if press.is_some() && self.snapshot.voice.ptt.as_ref().is_none_or(|p| p.device_press != press) { return; }
+            if press.is_some()
+                && self
+                    .snapshot
+                    .voice
+                    .ptt
+                    .as_ref()
+                    .is_none_or(|p| p.device_press != press)
+            {
+                return;
+            }
             self.finish_listen(abort);
         }
     }
@@ -259,7 +270,8 @@ impl Store {
             // nothing yet. It becomes `Listening` on the first non-zero
             // sample (V2), ~1 s later on this hardware.
             live: false,
-            since: ts, device_press: None,
+            since: ts,
+            device_press: None,
             companion: false,
         });
         let at = self.now + std::time::Duration::from_secs(u64::from(max_s));
@@ -272,7 +284,9 @@ impl Store {
         // A deck edge is the one caller with `(Device, None)` (B2).
         let from_deck = matches!(principal, Principal::Device) && session.is_none();
         let companion = self.companion_transcriber(agent.as_ref(), ctx);
-        if let Some(ptt) = &mut self.snapshot.voice.ptt { ptt.companion = companion.is_some(); }
+        if let Some(ptt) = &mut self.snapshot.voice.ptt {
+            ptt.companion = companion.is_some();
+        }
         self.effects.push(Effect::Audio(AudioCmd::Listen {
             agent: agent.clone(),
             ctx,
@@ -284,7 +298,12 @@ impl Store {
             contextual,
             companion,
         }));
-        let by_companion = self.snapshot.voice.ptt.as_ref().is_some_and(|p| p.companion);
+        let by_companion = self
+            .snapshot
+            .voice
+            .ptt
+            .as_ref()
+            .is_some_and(|p| p.companion);
         self.emit(
             EventKind::VoiceState,
             principal.clone(),
@@ -427,7 +446,9 @@ impl Store {
             let f = &mut self.finalizing[i];
             f.ptt.take().expect("rposition found an unsettled session")
         };
-        if p.device_press.is_some() { self.transcript_failure(&p); }
+        if p.device_press.is_some() {
+            self.transcript_failure(&p);
+        }
         self.rearm_finalize();
         self.emit(
             EventKind::VoiceState,
@@ -663,7 +684,9 @@ impl Store {
             VoiceIn::Partial { text } => self.on_partial(&text),
             VoiceIn::Final { text } => self.on_final(&text),
             VoiceIn::FinalFailed { code, message } => {
-                if let Some(p) = self.claim_final() { self.fail_final(&p, &code, &message); }
+                if let Some(p) = self.claim_final() {
+                    self.fail_final(&p, &code, &message);
+                }
             }
             VoiceIn::Route {
                 route,
@@ -723,11 +746,19 @@ impl Store {
     /// depend on real time.
     /// The deck's `rec` marker for a companion's press: no words, a waveform.
     fn recording_line(&mut self, p: &PttInfo) {
-        let slot = p.agent.as_ref().and_then(|id| self.snapshot.agents.get(id)).and_then(|a| a.slot);
+        let slot = p
+            .agent
+            .as_ref()
+            .and_then(|id| self.snapshot.agents.get(id))
+            .and_then(|a| a.slot);
         self.device_op(crate::DeviceOp::Control(crate::Control::Transcript {
             slot: slot.unwrap_or(crate::Slot(0)),
             text: String::new(),
-            last: false, press: p.device_press, failed: false, channel_tip: false, rec: true,
+            last: false,
+            press: p.device_press,
+            failed: false,
+            channel_tip: false,
+            rec: true,
         }));
     }
 
@@ -743,7 +774,11 @@ impl Store {
         self.device_op(crate::DeviceOp::Control(crate::Control::Transcript {
             slot: slot.unwrap_or(crate::Slot(0)),
             text: text.to_string(),
-            last, press: p.device_press, failed: false, channel_tip: false, rec: false,
+            last,
+            press: p.device_press,
+            failed: false,
+            channel_tip: false,
+            rec: false,
         }));
         if let Some(slot) = slot {
             // Only the **final** transcript gets a window. A partial is
@@ -1094,21 +1129,31 @@ impl Store {
     /// A failed final belongs to its released session, never a later press.
     fn fail_final(&mut self, p: &PttInfo, code: &str, message: &str) {
         self.transcript_failure(p);
-        self.emit(EventKind::VoiceState, p.principal.clone(), serde_json::json!({
-            "state": "aborted", "error": code, "message": message,
-            "agent": p.agent, "ctx": p.ctx, "card": p.card,
-            "principal": p.principal, "session": p.session, "utterance": p.utterance,
-        }));
+        self.emit(
+            EventKind::VoiceState,
+            p.principal.clone(),
+            serde_json::json!({
+                "state": "aborted", "error": code, "message": message,
+                "agent": p.agent, "ctx": p.ctx, "card": p.card,
+                "principal": p.principal, "session": p.session, "utterance": p.utterance,
+            }),
+        );
     }
 
     fn transcript_failure(&mut self, p: &PttInfo) {
-        let slot = p.agent.as_ref().and_then(|id| self.snapshot.agents.get(id)).and_then(|a| a.slot);
+        let slot = p
+            .agent
+            .as_ref()
+            .and_then(|id| self.snapshot.agents.get(id))
+            .and_then(|a| a.slot);
         self.device_op(crate::DeviceOp::Control(crate::Control::Transcript {
             slot: slot.unwrap_or(crate::Slot(0)),
             text: "Transcription failed. Nothing was sent.".into(),
             last: true,
             press: p.device_press,
-            failed: true, channel_tip: false, rec: false,
+            failed: true,
+            channel_tip: false,
+            rec: false,
         }));
     }
 
@@ -1127,7 +1172,11 @@ impl Store {
                 let f = &mut self.finalizing[i];
                 f.ptt.take().expect("the position found a live entry")
             };
-            self.fail_final(&p, "engine", "Speech recognition timed out. Nothing was sent; please try again.");
+            self.fail_final(
+                &p,
+                "engine",
+                "Speech recognition timed out. Nothing was sent; please try again.",
+            );
         }
         self.rearm_finalize();
     }
@@ -1288,7 +1337,9 @@ impl Store {
     fn on_voice_error(&mut self, code: &str, message: Option<&str>) {
         let p = self.snapshot.voice.ptt.take();
         if let Some(p) = &p {
-            if p.device_press.is_some() { self.transcript_failure(p); }
+            if p.device_press.is_some() {
+                self.transcript_failure(p);
+            }
         }
         if p.is_some() {
             self.ptt_cap_at = None;
@@ -1407,7 +1458,11 @@ mod tests {
                 crate::Control::Transcript {
                     slot: Slot(1),
                     text: "run the tests".into(),
-                    last: false, press: None, failed: false, channel_tip: false, rec: false,
+                    last: false,
+                    press: None,
+                    failed: false,
+                    channel_tip: false,
+                    rec: false,
                 }
             ))]
         );
@@ -1882,7 +1937,11 @@ mod tests {
                 crate::Control::Transcript {
                     slot: crate::Slot(1),
                     text: "deploy staging now".into(),
-                    last: true, press: None, failed: false, channel_tip: false, rec: false,
+                    last: true,
+                    press: None,
+                    failed: false,
+                    channel_tip: false,
+                    rec: false,
                 }
             ))));
 
@@ -2113,7 +2172,8 @@ mod tests {
                 slot: 0,
                 ctx: PttCtx::Name,
                 card: None,
-                abort: false, press: None,
+                abort: false,
+                press: None,
             })
         };
         sim.apply(press(1));
@@ -2123,24 +2183,36 @@ mod tests {
             Effect::Device(crate::DeviceOp::Control(crate::Control::Transcript {
                 slot: crate::Slot(0),
                 text: text.into(),
-                last, press: None, failed: false, channel_tip: false, rec: false,
+                last,
+                press: None,
+                failed: false,
+                channel_tip: false,
+                rec: false,
             }))
         };
-        assert!(sim.effects.contains(&transcript("copy", false)), "{:?}", sim.effects);
+        assert!(
+            sim.effects.contains(&transcript("copy", false)),
+            "{:?}",
+            sim.effects
+        );
         sim.apply(press(0));
         sim.drain();
         sim.apply(final_("copy that"));
-        assert!(sim.effects.contains(&transcript("copy that", true)), "{:?}", sim.effects);
+        assert!(
+            sim.effects.contains(&transcript("copy that", true)),
+            "{:?}",
+            sim.effects
+        );
         assert!(sim
             .effects
             .contains(&Effect::Device(crate::DeviceOp::Control(
                 crate::Control::Name("Copy That".into())
             ))));
         // No slot, no transcript window: that is the agents face's.
-        assert!(!sim
-            .effects
-            .iter()
-            .any(|e| matches!(e, Effect::Device(crate::DeviceOp::Put(crate::Key::DocText(..), _)))));
+        assert!(!sim.effects.iter().any(|e| matches!(
+            e,
+            Effect::Device(crate::DeviceOp::Put(crate::Key::DocText(..), _))
+        )));
     }
 
     fn ptt(act: u8, ctx: PttCtx, card: Option<u16>, abort: bool) -> Command {
@@ -2149,7 +2221,8 @@ mod tests {
             slot: 1,
             ctx,
             card,
-            abort, press: None,
+            abort,
+            press: None,
         })
     }
 
@@ -2157,21 +2230,54 @@ mod tests {
     fn the_device_press_identity_survives_finalization_and_failure() {
         let mut sim = Sim::new();
         sim.register(UID, SessionId(1), "bot", None);
-        let edge = |act, press| Command::Device(DeviceLine::Ptt {
-            act, slot: 1, ctx: PttCtx::Talk, card: None, abort: false, press: Some(press),
-        });
+        let edge = |act, press| {
+            Command::Device(DeviceLine::Ptt {
+                act,
+                slot: 1,
+                ctx: PttCtx::Talk,
+                card: None,
+                abort: false,
+                press: Some(press),
+            })
+        };
         sim.apply(edge(1, 41));
         sim.apply(edge(0, 41));
         sim.apply(edge(1, 42));
         sim.apply(edge(0, 41));
-        assert!(sim.store.snapshot().voice.ptt.is_some(), "a stale release cannot end the new press");
+        assert!(
+            sim.store.snapshot().voice.ptt.is_some(),
+            "a stale release cannot end the new press"
+        );
         sim.drain();
         sim.apply(final_("first complete message"));
-        assert!(sim.effects.iter().any(|e| matches!(e, Effect::Device(crate::DeviceOp::Control(crate::Control::Transcript { press: Some(41), last: true, failed: false, channel_tip: false, rec: false, .. })))));
+        assert!(sim.effects.iter().any(|e| matches!(
+            e,
+            Effect::Device(crate::DeviceOp::Control(crate::Control::Transcript {
+                press: Some(41),
+                last: true,
+                failed: false,
+                channel_tip: false,
+                rec: false,
+                ..
+            }))
+        )));
         sim.apply(edge(0, 42));
         sim.drain();
-        sim.apply(voice(VoiceIn::FinalFailed { code: "engine".into(), message: "failed".into() }));
-        assert!(sim.effects.iter().any(|e| matches!(e, Effect::Device(crate::DeviceOp::Control(crate::Control::Transcript { press: Some(42), last: true, failed: true, channel_tip: false, rec: false, .. })))));
+        sim.apply(voice(VoiceIn::FinalFailed {
+            code: "engine".into(),
+            message: "failed".into(),
+        }));
+        assert!(sim.effects.iter().any(|e| matches!(
+            e,
+            Effect::Device(crate::DeviceOp::Control(crate::Control::Transcript {
+                press: Some(42),
+                last: true,
+                failed: true,
+                channel_tip: false,
+                rec: false,
+                ..
+            }))
+        )));
     }
 
     /// An order refused at its dispatch shows on the deck, and only after
@@ -2430,16 +2536,28 @@ mod tests {
         let mut sim = Sim::new();
         let id = register(&mut sim, crate::TranscribeCap::Push);
         sim.apply(ptt(1, PttCtx::Talk, None, false));
-        assert_eq!(listen_companion(&sim), Some(Some(id.clone())), "a talk press goes to the owner");
+        assert_eq!(
+            listen_companion(&sim),
+            Some(Some(id.clone())),
+            "a talk press goes to the owner"
+        );
         sim.apply(ptt(0, PttCtx::Talk, None, false));
         sim.apply(ptt(1, PttCtx::Name, None, false));
-        assert_eq!(listen_companion(&sim), Some(None), "naming the deck is the daemon's own");
+        assert_eq!(
+            listen_companion(&sim),
+            Some(None),
+            "naming the deck is the daemon's own"
+        );
         sim.apply(ptt(0, PttCtx::Name, None, false));
 
         let mut off = Sim::with(|cfg| cfg.companion_stt = false);
         register(&mut off, crate::TranscribeCap::Push);
         off.apply(ptt(1, PttCtx::Talk, None, false));
-        assert_eq!(listen_companion(&off), Some(None), "[voice.stt] companion = false keeps it local");
+        assert_eq!(
+            listen_companion(&off),
+            Some(None),
+            "[voice.stt] companion = false keeps it local"
+        );
 
         let mut plain = Sim::new();
         register(&mut plain, crate::TranscribeCap::None);
@@ -2450,29 +2568,59 @@ mod tests {
     #[test]
     fn a_companion_press_shows_a_recording_and_never_the_local_partials() {
         let transcripts = |sim: &Sim| -> Vec<crate::Control> {
-            sim.effects.iter().filter_map(|e| match e {
-                Effect::Device(crate::DeviceOp::Control(c @ crate::Control::Transcript { .. })) => Some(c.clone()),
-                _ => None,
-            }).collect()
+            sim.effects
+                .iter()
+                .filter_map(|e| match e {
+                    Effect::Device(crate::DeviceOp::Control(
+                        c @ crate::Control::Transcript { .. },
+                    )) => Some(c.clone()),
+                    _ => None,
+                })
+                .collect()
         };
-        let press = |act| Command::Device(DeviceLine::Ptt {
-            act, slot: 1, ctx: PttCtx::Talk, card: None, abort: false, press: Some(9),
-        });
+        let press = |act| {
+            Command::Device(DeviceLine::Ptt {
+                act,
+                slot: 1,
+                ctx: PttCtx::Talk,
+                card: None,
+                abort: false,
+                press: Some(9),
+            })
+        };
         let mut sim = Sim::new();
         let mut req = crate::testkit::register("conol chat", None);
         req.caps.transcribe = crate::TranscribeCap::Push;
-        sim.api(UID, SessionId(1), crate::Request::AgentRegister(req)).unwrap();
+        sim.api(UID, SessionId(1), crate::Request::AgentRegister(req))
+            .unwrap();
         sim.apply(press(1));
-        assert_eq!(sim.store.snapshot().voice.ptt.as_ref().map(|p| p.companion), Some(true));
-        let arming = sim.events.iter().find(|e| e.kind == EventKind::VoiceState).unwrap();
+        assert_eq!(
+            sim.store.snapshot().voice.ptt.as_ref().map(|p| p.companion),
+            Some(true)
+        );
+        let arming = sim
+            .events
+            .iter()
+            .find(|e| e.kind == EventKind::VoiceState)
+            .unwrap();
         assert_eq!(arming.data["companion"], true);
-        assert!(matches!(
-            transcripts(&sim).as_slice(),
-            [crate::Control::Transcript { rec: true, last: false, press: Some(9), text, .. }] if text.is_empty()
-        ), "the press opens with the recording marker: {:?}", transcripts(&sim));
+        assert!(
+            matches!(
+                transcripts(&sim).as_slice(),
+                [crate::Control::Transcript { rec: true, last: false, press: Some(9), text, .. }] if text.is_empty()
+            ),
+            "the press opens with the recording marker: {:?}",
+            transcripts(&sim)
+        );
         sim.apply(partial("the local guess"));
-        assert!(transcripts(&sim).is_empty(), "the local recogniser's words never reach the deck");
-        assert!(sim.kinds().contains(&EventKind::TranscriptPartial), "API observers still see the partial");
+        assert!(
+            transcripts(&sim).is_empty(),
+            "the local recogniser's words never reach the deck"
+        );
+        assert!(
+            sim.kinds().contains(&EventKind::TranscriptPartial),
+            "API observers still see the partial"
+        );
         sim.apply(press(0));
         sim.apply(final_("Conol's transcript"));
         assert!(matches!(
@@ -2486,7 +2634,14 @@ mod tests {
         plain.apply(press(1));
         assert!(transcripts(&plain).is_empty());
         plain.apply(partial("run the"));
-        assert!(matches!(transcripts(&plain).as_slice(), [crate::Control::Transcript { rec: false, last: false, .. }]));
+        assert!(matches!(
+            transcripts(&plain).as_slice(),
+            [crate::Control::Transcript {
+                rec: false,
+                last: false,
+                ..
+            }]
+        ));
     }
 
     #[test]
@@ -2600,8 +2755,15 @@ mod tests {
 
         // A fails without dispatching its partial; B is untouched.
         sim.advance(Duration::from_millis(500));
-        assert!(!sim.events.iter().any(|e| matches!(e.kind, EventKind::AgentOrder | EventKind::TranscriptFinal)));
-        let failed = sim.events.iter().find(|e| e.kind == EventKind::VoiceState && e.data["state"] == "aborted").unwrap();
+        assert!(!sim
+            .events
+            .iter()
+            .any(|e| matches!(e.kind, EventKind::AgentOrder | EventKind::TranscriptFinal)));
+        let failed = sim
+            .events
+            .iter()
+            .find(|e| e.kind == EventKind::VoiceState && e.data["state"] == "aborted")
+            .unwrap();
         assert_eq!(failed.data["utterance"], ut_a);
         assert_eq!(failed.data["error"], "engine");
         assert!(sim.store.snapshot().voice.ptt.is_some(), "B is still held");
@@ -2645,14 +2807,28 @@ mod tests {
         sim.apply(ptt(1, PttCtx::Talk, None, false));
         let second = utterance(&sim);
         sim.apply(partial("second message"));
-        sim.apply(voice(VoiceIn::FinalFailed { code: "engine".into(), message: "decode failed".into() }));
-        assert!(!sim.events.iter().any(|e| matches!(e.kind, EventKind::AgentOrder | EventKind::TranscriptFinal)));
-        let failure = sim.events.iter().find(|e| e.kind == EventKind::VoiceState).unwrap();
+        sim.apply(voice(VoiceIn::FinalFailed {
+            code: "engine".into(),
+            message: "decode failed".into(),
+        }));
+        assert!(!sim
+            .events
+            .iter()
+            .any(|e| matches!(e.kind, EventKind::AgentOrder | EventKind::TranscriptFinal)));
+        let failure = sim
+            .events
+            .iter()
+            .find(|e| e.kind == EventKind::VoiceState)
+            .unwrap();
         assert_eq!(failure.data["utterance"], first);
         assert_eq!(utterance(&sim), second);
         sim.apply(ptt(0, PttCtx::Talk, None, false));
         sim.apply(final_("second message complete"));
-        let order = sim.events.iter().find(|e| e.kind == EventKind::AgentOrder).unwrap();
+        let order = sim
+            .events
+            .iter()
+            .find(|e| e.kind == EventKind::AgentOrder)
+            .unwrap();
         assert_eq!(order.data["utterance"], second);
         assert_eq!(order.data["text"], "second message complete");
     }

@@ -126,7 +126,10 @@ pub fn foot(device: &DeviceState, connected: bool, screen: Screen) -> Foot {
         transport: device.transport,
         battery: device.battery,
         firmware: (device.fw.is_some() || device.board.is_some()).then(|| {
-            present::fw_text(device.fw.as_deref().unwrap_or_default(), device.board.as_deref())
+            present::fw_text(
+                device.fw.as_deref().unwrap_or_default(),
+                device.board.as_deref(),
+            )
         }),
     });
     Foot {

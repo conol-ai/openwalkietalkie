@@ -507,7 +507,10 @@ impl Reloader {
                 Err(e) => tracing::warn!(error = %e, "[log] level not applied"),
             }
         }
-        for key in keys.iter().filter(|key| !is_hot_change(key, &current, &next)) {
+        for key in keys
+            .iter()
+            .filter(|key| !is_hot_change(key, &current, &next))
+        {
             tracing::warn!(%key, "changed in config.toml: restart needed to apply it");
         }
         let next = Arc::new(next);
@@ -1080,7 +1083,14 @@ impl Tts {
         if key.is_empty() {
             return "(none)".into();
         }
-        let tail: String = key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+        let tail: String = key
+            .chars()
+            .rev()
+            .take(4)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
         if key.chars().count() <= 8 {
             format!("{} chars", key.chars().count())
         } else {
@@ -1122,7 +1132,8 @@ impl Config {
             "apple" => None,
             crate::audio::sidecar::NAME => Some(&crate::audio::sidecar::DEFAULT_VOICES),
             crate::kokoro::ENGINE => Some(&crate::kokoro::DEFAULT_VOICES),
-            provider => crate::audio::cloud::Provider::parse(provider).map(crate::audio::cloud::Provider::default_voices),
+            provider => crate::audio::cloud::Provider::parse(provider)
+                .map(crate::audio::cloud::Provider::default_voices),
         };
         match own {
             None => self.voice.voices.default_pool.clone(),
@@ -1535,7 +1546,9 @@ impl Context {
     /// The total budget for one dictation's model calls.
     #[must_use]
     pub fn budget(&self) -> Duration {
-        Duration::from_millis(u64::from(self.budget_ms.clamp(BUDGET_MS_MIN, BUDGET_MS_MAX)))
+        Duration::from_millis(u64::from(
+            self.budget_ms.clamp(BUDGET_MS_MIN, BUDGET_MS_MAX),
+        ))
     }
 }
 
@@ -2040,11 +2053,13 @@ mod tests {
             assert!(is_hot(key), "{key}");
         }
         assert!(is_hot("codex.daemon"), "the Codex switch");
-        let paused = Config::parse(
-            "[sources]\npaused = true\napps_paused = [\"Conol\", \"uid:501\"]\n",
-        )
-        .unwrap();
-        assert!(paused.sources.claude, "the rest of the table keeps its defaults");
+        let paused =
+            Config::parse("[sources]\npaused = true\napps_paused = [\"Conol\", \"uid:501\"]\n")
+                .unwrap();
+        assert!(
+            paused.sources.claude,
+            "the rest of the table keeps its defaults"
+        );
         assert!(!paused.sources.claude_live());
         assert!(paused.sources.app_paused("Conol") && paused.sources.app_paused("uid:501"));
         assert!(!paused.sources.app_paused("conol"), "names match exactly");
@@ -2088,7 +2103,10 @@ mod tests {
         let c = Config::default();
         assert_eq!(c.sources.claude_channels, None);
         let paused = Config::parse("[sources]\npaused = true\n").unwrap();
-        assert_eq!(paused.sources.claude_channels, None, "another key leaves it unset");
+        assert_eq!(
+            paused.sources.claude_channels, None,
+            "another key leaves it unset"
+        );
         for (text, want) in [("true", true), ("false", false)] {
             let set = Config::parse(&format!("[sources]\nclaude_channels = {text}\n")).unwrap();
             assert_eq!(set.sources.claude_channels, Some(want), "{text}");
@@ -2295,7 +2313,11 @@ hold_s = 30
         ] {
             assert!(!input.is_moot(&value), "{value}");
         }
-        assert_eq!(retired("voice.fallback_output"), None, "the speaker's stays");
+        assert_eq!(
+            retired("voice.fallback_output"),
+            None,
+            "the speaker's stays"
+        );
     }
 
     /// The warning reaches the log, once for each retired key the file
@@ -2307,12 +2329,20 @@ hold_s = 30
             warn_retired("[voice]\nfallback_input = \"system_default\"\nmic_warm = \"never\"\n");
         });
         assert_eq!(
-            logged.matches("[voice] fallback_input is no longer read").count(),
+            logged
+                .matches("[voice] fallback_input is no longer read")
+                .count(),
             1,
             "{logged}"
         );
-        assert!(logged.contains("Remove the line from config.toml."), "{logged}");
-        assert_eq!(warnings_of(|| warn_retired("[voice]\nmic_warm = \"never\"\n")), "");
+        assert!(
+            logged.contains("Remove the line from config.toml."),
+            "{logged}"
+        );
+        assert_eq!(
+            warnings_of(|| warn_retired("[voice]\nmic_warm = \"never\"\n")),
+            ""
+        );
     }
 
     /// `[api] tcp`, the Service page's Local API switch (D3), off by default
@@ -2865,7 +2895,11 @@ model = "edit-large"
         let written = toml::to_string(&plain).unwrap();
         assert_eq!(Config::parse(&written).unwrap().context, Context::default());
         // The table is hot: the switch reaches the next dictation.
-        for key in ["context.enabled", "context.scene.endpoint", "context.edit.model"] {
+        for key in [
+            "context.enabled",
+            "context.scene.endpoint",
+            "context.edit.model",
+        ] {
             assert!(is_hot(key), "{key}");
         }
         // Unknown keys in the table are ignored like everywhere else: a key
@@ -2880,7 +2914,12 @@ model = "edit-large"
     fn writing_the_switch_leaves_an_existing_file_as_it_was() {
         let edited = edit(BEFORE_CONTEXT, "context.enabled", &serde_json::json!(true)).unwrap();
         assert!(edited.starts_with(BEFORE_CONTEXT), "{edited}");
-        let edited = edit(&edited, "context.scene.endpoint", &serde_json::json!("https://s.example")).unwrap();
+        let edited = edit(
+            &edited,
+            "context.scene.endpoint",
+            &serde_json::json!("https://s.example"),
+        )
+        .unwrap();
         let config = Config::parse(&edited).unwrap();
         assert!(config.context.enabled);
         assert_eq!(config.context.scene.endpoint, "https://s.example");

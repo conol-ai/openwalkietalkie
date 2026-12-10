@@ -329,7 +329,9 @@ pub async fn ingest(
             tracing::debug!(cli, event = %event, "a held hook");
             // The CLI itself, when the helper found it: whose children say
             // that an approved Bash call has started (`procs`).
-            let cli_pid = ctx.cli_pid.filter(|_| ctx.pid_kind == Some(deck_model::PidKind::Cli));
+            let cli_pid = ctx
+                .cli_pid
+                .filter(|_| ctx.pid_kind == Some(deck_model::PidKind::Cli));
             let (out, after_write) = held(
                 adapters, core, cli, &payload, before, cmd, note, group, inbox, cli_pid,
             )
@@ -744,8 +746,8 @@ async fn settle(
     // The window comes out of the hook's own timeout: Claude kills a hook
     // at `HELD_TIMEOUT_S`, and the hold budget starts only after the
     // window, so the two together must end before it with a margin.
-    let room = crate::integrations::claude::HELD_TIMEOUT_S
-        .saturating_sub(u64::from(cfg.hold_s) + 4);
+    let room =
+        crate::integrations::claude::HELD_TIMEOUT_S.saturating_sub(u64::from(cfg.hold_s) + 4);
     let window = u64::from(cfg.settle_s).min(room);
     if group || window == 0 || note["event"].as_str() != Some("PermissionRequest") {
         return true;
@@ -753,7 +755,10 @@ async fn settle(
     let (Some(session), Some(tool)) = (payload.str("session_id"), payload.str("tool_name")) else {
         return true;
     };
-    let input = payload.get("tool_input").cloned().unwrap_or(serde_json::Value::Null);
+    let input = payload
+        .get("tool_input")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
     // A Bash ask is also settled the moment its command starts: a child of
     // the CLI running it means the call was allowed (`procs`), and that
     // comes long before a long command's `PostToolUse`.
@@ -765,7 +770,8 @@ async fn settle(
     tally.waited();
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(window);
     let outcome = loop {
-        let tick = (tokio::time::Instant::now() + std::time::Duration::from_millis(250)).min(deadline);
+        let tick =
+            (tokio::time::Instant::now() + std::time::Duration::from_millis(250)).min(deadline);
         tokio::select! {
             heard = &mut rx => break heard.ok(),
             () = tokio::time::sleep_until(tick) => {
@@ -861,7 +867,9 @@ mod tests {
             scopes: scopes.to_vec(),
             trusted: false,
             client: ClientInfo::default(),
-            adapters: Arc::new(Adapters::new(Arc::new(arc_swap::ArcSwap::from_pointee(config)))),
+            adapters: Arc::new(Adapters::new(Arc::new(arc_swap::ArcSwap::from_pointee(
+                config,
+            )))),
             content: true,
         }
     }
@@ -901,7 +909,8 @@ mod tests {
                     serde_json::json!({"command": "date"})
                 };
                 let ask = HookPayload(ask["payload"].take());
-                let (asked_tool, asked_input) = (ask.0["tool_name"].clone(), ask.0["tool_input"].clone());
+                let (asked_tool, asked_input) =
+                    (ask.0["tool_name"].clone(), ask.0["tool_input"].clone());
                 let context = HookCtx::default();
                 let Ingest::Held { mut cmd, .. } = adapters.claude.ingest(&ask, &context) else {
                     panic!("the prompt must be held");
@@ -1301,7 +1310,10 @@ mod tests {
             async move { dispatch(&ctx, "hooks.claude", permission()).await }
         });
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        assert!(rx.try_recv().is_err(), "the window shows nothing and asks the core nothing");
+        assert!(
+            rx.try_recv().is_err(),
+            "the window shows nothing and asks the core nothing"
+        );
         let mut ran = permission();
         ran["payload"]["hook_event_name"] = serde_json::json!("PostToolUse");
         let _ = dispatch(&ctx, "hooks.claude", ran).await;
@@ -1349,7 +1361,11 @@ mod tests {
         shell.wait().ok();
         assert_eq!(reply.result.expect("answered"), serde_json::json!({}));
         assert!(reply.after_write.is_none(), "no card was ever made");
-        assert!(at.elapsed() < std::time::Duration::from_secs(2), "{:?}", at.elapsed());
+        assert!(
+            at.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            at.elapsed()
+        );
         while let Ok(message) = rx.try_recv() {
             assert!(!matches!(message, CoreMsg::SetCardHeld { .. }));
         }
@@ -1369,7 +1385,8 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         let mut prompt = payload("Notification");
         prompt["payload"]["notification_type"] = serde_json::json!("permission_prompt");
-        prompt["payload"]["message"] = serde_json::json!("Claude needs your permission to use Bash");
+        prompt["payload"]["message"] =
+            serde_json::json!("Claude needs your permission to use Bash");
         let _ = dispatch(&ctx, "hooks.claude", prompt).await;
         // The held path now reaches for the core (the agent's session first).
         let reached = tokio::time::timeout(std::time::Duration::from_secs(2), async {
@@ -1383,7 +1400,11 @@ mod tests {
         .await
         .expect("the ask goes on to the core");
         assert!(matches!(reached, CoreMsg::OpenSession { .. }));
-        assert!(at.elapsed() < std::time::Duration::from_secs(3), "{:?}", at.elapsed());
+        assert!(
+            at.elapsed() < std::time::Duration::from_secs(3),
+            "{:?}",
+            at.elapsed()
+        );
         ask.abort();
         let asks = ctx.core.adapters().asks.take();
         assert_eq!(

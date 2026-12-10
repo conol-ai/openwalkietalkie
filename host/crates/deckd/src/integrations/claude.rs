@@ -314,7 +314,12 @@ pub fn resolve_channel_exe(exe: &Path, data: &Path, verify: bool) -> PathBuf {
     if !transient(exe) {
         return exe.to_path_buf();
     }
-    channel_exe(exe, Path::new(INSTALLED_EXE), live_daemon_exe(data).as_deref(), verify)
+    channel_exe(
+        exe,
+        Path::new(INSTALLED_EXE),
+        live_daemon_exe(data).as_deref(),
+        verify,
+    )
 }
 
 pub fn mcp_json(env: &Env) -> serde_json::Value {
@@ -854,13 +859,19 @@ mod tests {
     #[test]
     fn transient_paths_are_matched_by_prefix_or_component() {
         let t = |p: &str| transient(Path::new(p));
-        assert!(t("/var/folders/x/T/OpenWalkieTalkie.app/Contents/MacOS/deckd"));
+        assert!(t(
+            "/var/folders/x/T/OpenWalkieTalkie.app/Contents/MacOS/deckd"
+        ));
         assert!(t("/private/var/folders/x/T/Sparkle/a/deckd"));
-        assert!(t("/Users/x/Library/Caches/id/org.sparkle-project.Sparkle/Installation/a/deckd"));
+        assert!(t(
+            "/Users/x/Library/Caches/id/org.sparkle-project.Sparkle/Installation/a/deckd"
+        ));
         assert!(t("/Users/x/Sparkle/a/deckd"));
         assert!(!t("/Users/x/SparkleFork/target/debug/deckd"));
         assert!(!t("/private/var/tmp/build/deckd"));
-        assert!(!t("/Applications/OpenWalkieTalkie.app/Contents/MacOS/deckd"));
+        assert!(!t(
+            "/Applications/OpenWalkieTalkie.app/Contents/MacOS/deckd"
+        ));
     }
 
     #[test]
@@ -872,12 +883,19 @@ mod tests {
         std::fs::write(&installed, b"#!/bin/sh\nexit 0\n").unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let staged = Path::new("/private/var/folders/x/T/Sparkle/OpenWalkieTalkie.app/Contents/MacOS/deckd");
+        let staged =
+            Path::new("/private/var/folders/x/T/Sparkle/OpenWalkieTalkie.app/Contents/MacOS/deckd");
         let stable = Path::new("/Users/x/Applications/OpenWalkieTalkie.app/Contents/MacOS/deckd");
         // Replacement branch: transient exe, daemon on the installed copy.
-        assert_eq!(channel_exe(staged, &installed, Some(&installed), true), installed);
+        assert_eq!(
+            channel_exe(staged, &installed, Some(&installed), true),
+            installed
+        );
         // Not transient: untouched.
-        assert_eq!(channel_exe(stable, &installed, Some(&installed), true), stable);
+        assert_eq!(
+            channel_exe(stable, &installed, Some(&installed), true),
+            stable
+        );
         // Daemon elsewhere (staged, ~/Applications) or unknown: keep exe.
         assert_eq!(channel_exe(staged, &installed, Some(staged), true), staged);
         assert_eq!(channel_exe(staged, &installed, Some(stable), true), staged);
@@ -887,8 +905,14 @@ mod tests {
         assert_eq!(channel_exe(staged, &missing, Some(&missing), false), staged);
         // Installed binary that fails the hook check: keep exe.
         std::fs::write(&installed, b"#!/bin/sh\nexit 2\n").unwrap();
-        assert_eq!(channel_exe(staged, &installed, Some(&installed), true), staged);
-        assert_eq!(channel_exe(staged, &installed, Some(&installed), false), installed);
+        assert_eq!(
+            channel_exe(staged, &installed, Some(&installed), true),
+            staged
+        );
+        assert_eq!(
+            channel_exe(staged, &installed, Some(&installed), false),
+            installed
+        );
     }
 
     fn repair(env: &Env) -> crate::integrations::Receipt {
@@ -1044,8 +1068,8 @@ mod tests {
             "{:?}",
             report.detail
         );
-        let plan = crate::integrations::plan(&env, Target::Claude, Verb::Repair { trust: false })
-            .unwrap();
+        let plan =
+            crate::integrations::plan(&env, Target::Claude, Verb::Repair { trust: false }).unwrap();
         assert_eq!(
             plan.changes(),
             [serde_json::json!({"path": mcp_json_path(&env), "action": "remove"})]

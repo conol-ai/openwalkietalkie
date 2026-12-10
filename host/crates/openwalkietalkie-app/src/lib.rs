@@ -45,10 +45,6 @@ pub mod present;
 pub(crate) mod run_key;
 #[cfg(windows)]
 pub mod service_host;
-#[cfg(windows)]
-pub mod win_update;
-#[cfg(windows)]
-mod win_window;
 pub mod shell;
 pub mod shots;
 #[cfg(target_os = "macos")]
@@ -56,6 +52,10 @@ pub mod snapshot;
 pub mod style;
 pub mod ui;
 pub mod updater;
+#[cfg(windows)]
+pub mod win_update;
+#[cfg(windows)]
+mod win_window;
 
 // ---- the frame, and the pages with the modules that are theirs alone ------
 

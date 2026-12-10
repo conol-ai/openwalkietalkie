@@ -176,11 +176,7 @@ pub struct CredentialManager;
 
 #[cfg(windows)]
 fn credential(account: &str) -> crate::secrets::CredentialStore {
-    crate::secrets::CredentialStore::named(&format!(
-        "{}/{}",
-        crate::secrets::SERVICE,
-        account
-    ))
+    crate::secrets::CredentialStore::named(&format!("{}/{}", crate::secrets::SERVICE, account))
 }
 
 #[cfg(windows)]
@@ -512,7 +508,10 @@ impl KeyFile {
         let failed =
             |at: &Path, e: std::io::Error| StoreError::Refused(format!("{}: {e}", at.display()));
         std::fs::create_dir_all(dir).map_err(|e| failed(dir, e))?;
-        let name = self.path.file_name().map_or_else(|| "keys".into(), |n| n.to_string_lossy());
+        let name = self
+            .path
+            .file_name()
+            .map_or_else(|| "keys".into(), |n| n.to_string_lossy());
         let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
         {
             use std::io::Write as _;
@@ -903,8 +902,14 @@ mod tests {
 
         keys.set(Role::Scene, SCENE_KEY).unwrap();
         keys.set(Role::Edit, EDIT_KEY).unwrap();
-        assert_eq!(store.get(&Role::Scene.account()).unwrap().as_deref(), Some(SCENE_KEY));
-        assert_eq!(store.get(&Role::Edit.account()).unwrap().as_deref(), Some(EDIT_KEY));
+        assert_eq!(
+            store.get(&Role::Scene.account()).unwrap().as_deref(),
+            Some(SCENE_KEY)
+        );
+        assert_eq!(
+            store.get(&Role::Edit.account()).unwrap().as_deref(),
+            Some(EDIT_KEY)
+        );
         let text = file_text(&dir);
         assert!(
             !text.contains(SCENE_KEY) && !text.contains(EDIT_KEY),
@@ -989,7 +994,10 @@ mod tests {
         assert_eq!(keys.word(), "secret_service");
         let _ = keys.clear(Role::Scene);
         keys.set(Role::Scene, SCENE_KEY).unwrap();
-        assert_eq!(tool.get(&Role::Scene.account()).unwrap().as_deref(), Some(SCENE_KEY));
+        assert_eq!(
+            tool.get(&Role::Scene.account()).unwrap().as_deref(),
+            Some(SCENE_KEY)
+        );
         assert!(!file_text(&dir).contains(SCENE_KEY));
         assert!(keys.clear(Role::Scene).unwrap());
         assert_eq!(tool.get(&Role::Scene.account()).unwrap(), None);

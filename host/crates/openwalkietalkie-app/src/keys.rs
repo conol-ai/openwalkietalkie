@@ -1068,7 +1068,11 @@ impl Shell {
         let keys = self.macro_face().map(|face| face.keys).unwrap_or_default();
         // Beside the grid the inspector has the room the design gives it; in a
         // narrower page (a tiled window) it goes under the grid, full width.
-        let row = if self.page_narrow() { v_flex() } else { h_flex().items_start() };
+        let row = if self.page_narrow() {
+            v_flex()
+        } else {
+            h_flex().items_start()
+        };
         row.w_full()
             .gap(px(20.))
             .child(self.key_grid(&keys, p, cx))
@@ -1232,7 +1236,11 @@ impl Shell {
             // Windows: the deck types ⌃ and ⌘ alike as Ctrl and ⌥ as Alt
             // (deckd's `winwin::modifiers`), so the chips are the keys' own
             // names, and Ctrl stands for both of the Mac's.
-            let shown = [(Mod::Command, "Ctrl"), (Mod::Option, "Alt"), (Mod::Shift, "Shift")];
+            let shown = [
+                (Mod::Command, "Ctrl"),
+                (Mod::Option, "Alt"),
+                (Mod::Shift, "Shift"),
+            ];
             h_flex()
                 .gap(px(4.))
                 .children(shown.into_iter().enumerate().map(|(i, (m, word))| {

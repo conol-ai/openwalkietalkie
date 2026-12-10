@@ -386,7 +386,8 @@ fn windows_high_contrast() -> bool {
     }
     #[link(name = "user32")]
     extern "system" {
-        fn SystemParametersInfoW(action: u32, param: u32, data: *mut HighContrast, ini: u32) -> i32;
+        fn SystemParametersInfoW(action: u32, param: u32, data: *mut HighContrast, ini: u32)
+            -> i32;
     }
     const SPI_GETHIGHCONTRAST: u32 = 0x0042;
     const HCF_HIGHCONTRASTON: u32 = 0x0000_0001;

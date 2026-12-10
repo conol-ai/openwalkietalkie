@@ -397,19 +397,25 @@ impl Core {
             device_image: None,
             audio_devices: None,
             audio_policy: None,
-            tts_settings: Arc::new(arc_swap::ArcSwap::from_pointee(crate::audio::cloud::Settings::default())),
+            tts_settings: Arc::new(arc_swap::ArcSwap::from_pointee(
+                crate::audio::cloud::Settings::default(),
+            )),
             voice_key: crate::secrets::VoiceKey::file(),
             keeper: crate::secrets::Keeper::none(),
             context: crate::context::rewrite::Worker::new(paths.clone()),
             held: VecDeque::new(),
             context_seen: None,
-            stt_settings: Arc::new(arc_swap::ArcSwap::from_pointee(crate::stt::Settings::default())),
+            stt_settings: Arc::new(arc_swap::ArcSwap::from_pointee(
+                crate::stt::Settings::default(),
+            )),
             stt_install,
             firmware,
             executable: std::env::current_exe().ok(),
             #[cfg(any(target_os = "macos", target_os = "linux", windows))]
             whisper: None,
-            kokoro_settings: Arc::new(arc_swap::ArcSwap::from_pointee(crate::kokoro::Settings::default())),
+            kokoro_settings: Arc::new(arc_swap::ArcSwap::from_pointee(
+                crate::kokoro::Settings::default(),
+            )),
             tts_install,
             #[cfg(any(target_os = "macos", windows))]
             kokoro: None,
@@ -733,7 +739,8 @@ impl Core {
         // from (`sources.list`), by something it did, never by the lease
         // renewals and reclaims that only keep its agents alive.
         if crate::care::sources::activity(&req) {
-            self.sources.heard(&self.sessions, session, self.store.ts(now));
+            self.sources
+                .heard(&self.sessions, session, self.store.ts(now));
         }
         if matches!(req, Request::DeviceWsSet { .. }) {
             self.sources.drew_face(&self.sessions, session);
@@ -1014,9 +1021,24 @@ impl Core {
     /// One message from a door.
     pub fn on_msg(&mut self, msg: CoreMsg, now: Instant) {
         match msg {
-            CoreMsg::SystemStatus(status) => { self.step(Command::SystemStatus(status), now); },
-            CoreMsg::SessionControls { agent, session, settled, controls } => {
-                self.step(Command::SessionControls { agent, session, settled, controls }, now);
+            CoreMsg::SystemStatus(status) => {
+                self.step(Command::SystemStatus(status), now);
+            }
+            CoreMsg::SessionControls {
+                agent,
+                session,
+                settled,
+                controls,
+            } => {
+                self.step(
+                    Command::SessionControls {
+                        agent,
+                        session,
+                        settled,
+                        controls,
+                    },
+                    now,
+                );
             }
             CoreMsg::Api {
                 principal,
@@ -1129,10 +1151,22 @@ impl Core {
                 let _ = reply.send(id);
             }
             CoreMsg::CloseSession(id) => self.close_session(id, now),
-            CoreMsg::Usage { provider, windows, account, partial, resets } => {
-                if partial { self.usage.set_partial(provider, windows, account, crate::usage::unix_now()); }
-                else { self.usage.set(provider, windows, account); }
-                if let Some(resets) = resets { self.usage.set_resets(provider, resets); }
+            CoreMsg::Usage {
+                provider,
+                windows,
+                account,
+                partial,
+                resets,
+            } => {
+                if partial {
+                    self.usage
+                        .set_partial(provider, windows, account, crate::usage::unix_now());
+                } else {
+                    self.usage.set(provider, windows, account);
+                }
+                if let Some(resets) = resets {
+                    self.usage.set_resets(provider, resets);
+                }
                 self.push_usage(now);
             }
             CoreMsg::Config(config) => {
@@ -1232,7 +1266,9 @@ impl Core {
             now,
         ) {
             Ok(_) => self.usage.note_pushed(line, now),
-            Err(e) => tracing::warn!(code = e.code, why = %e.message, "usage: device.usage.set refused"),
+            Err(e) => {
+                tracing::warn!(code = e.code, why = %e.message, "usage: device.usage.set refused")
+            }
         }
     }
 
@@ -1531,7 +1567,8 @@ impl Core {
         let agent = cmd.agent.clone();
         // A held question is a hook event like any other, but it comes this
         // way and not through `api_call`.
-        self.sources.heard(&self.sessions, session, self.store.ts(now));
+        self.sources
+            .heard(&self.sessions, session, self.store.ts(now));
         self.hold_seq += 1;
         let (result, mut events, effects) =
             self.store
@@ -2147,7 +2184,15 @@ impl Core {
             return;
         }
         let dictate = agent
-            .and_then(|agent| self.store.snapshot().agents.get(&agent)?.session.key.clone())
+            .and_then(|agent| {
+                self.store
+                    .snapshot()
+                    .agents
+                    .get(&agent)?
+                    .session
+                    .key
+                    .clone()
+            })
             .is_some_and(|key| crate::context::is_dictate(&key));
         if dictate {
             self.context.capture(&utterance);
@@ -2254,7 +2299,13 @@ impl Core {
         // The delivery record reads every line first: an image request is
         // answered here and never reaches the store.
         self.deliveries.device_line(&line, now);
-        if let DeviceLine::Image { slot, rev, index, offset } = &line {
+        if let DeviceLine::Image {
+            slot,
+            rev,
+            index,
+            offset,
+        } = &line
+        {
             self.on_device_image(*slot, *rev, *index, *offset, now);
             return Vec::new();
         }
@@ -2284,7 +2335,11 @@ impl Core {
                         self.send_op(DeviceOp::Control(Control::Transcript {
                             slot,
                             text,
-                            last: true, press: None, failed: false, channel_tip: false, rec: false,
+                            last: true,
+                            press: None,
+                            failed: false,
+                            channel_tip: false,
+                            rec: false,
                         }));
                     }
                 }
@@ -2496,19 +2551,32 @@ impl Core {
     /// [`deck_model::AudioCmd::retry_when_refused`]) and this is where that
     /// policy is applied.
     fn send_audio(&mut self, cmd: deck_model::AudioCmd) {
-        if let deck_model::AudioCmd::Listen { agent, ctx, from_deck, .. } = &cmd {
+        if let deck_model::AudioCmd::Listen {
+            agent,
+            ctx,
+            from_deck,
+            ..
+        } = &cmd
+        {
             self.device_channel_tip_target = if *from_deck && *ctx == deck_model::PttCtx::Talk {
                 agent.as_ref().and_then(|id| {
                     let a = self.store.snapshot().agents.get(id)?;
                     let press = self.store.snapshot().voice.ptt.as_ref()?.device_press?;
                     (a.kind == deck_model::Kind::Claude).then(|| (press, id.clone()))
                 })
-            } else { None };
+            } else {
+                None
+            };
             if let Some((press, id)) = &self.device_channel_tip_target {
                 if let Some(slot) = self.store.snapshot().agents.get(id).and_then(|a| a.slot) {
                     self.send_op(DeviceOp::Control(Control::Transcript {
-                        slot, text: String::new(), last: false, press: Some(*press),
-                        failed: false, channel_tip: false, rec: false,
+                        slot,
+                        text: String::new(),
+                        last: false,
+                        press: Some(*press),
+                        failed: false,
+                        channel_tip: false,
+                        rec: false,
                     }));
                 }
             }
@@ -2731,7 +2799,9 @@ impl Core {
             }
             FromDesktop::Accessibility { granted } => {
                 if granted {
-                    tracing::info!("desktop: Accessibility is granted; Macropad keystrokes go through");
+                    tracing::info!(
+                        "desktop: Accessibility is granted; Macropad keystrokes go through"
+                    );
                 } else {
                     tracing::warn!(
                         "desktop: Accessibility is not granted; Macropad keystrokes are refused until it is \
@@ -2844,14 +2914,23 @@ impl Core {
             return None;
         }
         let agent = ptt.agent.clone()?;
-        let key = self.store.snapshot().agents.get(&agent)?.session.key.clone()?;
+        let key = self
+            .store
+            .snapshot()
+            .agents
+            .get(&agent)?
+            .session
+            .key
+            .clone()?;
         if !crate::context::is_dictate(&key)
             || deck_model::voice::talk_intent(text) != deck_model::voice::TalkIntent::Order
         {
             return None;
         }
         let utterance = ptt.utterance.clone();
-        let id = self.context.start(text, settings, budget, Some(&utterance))?;
+        let id = self
+            .context
+            .start(text, settings, budget, Some(&utterance))?;
         Some((id, now + budget + crate::context::rewrite::GRACE))
     }
 
@@ -2865,7 +2944,9 @@ impl Core {
         {
             held.rewrite = None;
             if done.outcome.rewritten {
-                held.voice = VoiceIn::Final { text: done.outcome.text };
+                held.voice = VoiceIn::Final {
+                    text: done.outcome.text,
+                };
             }
         }
         self.release_held(now);
@@ -2903,13 +2984,19 @@ impl Core {
     /// offer, and the engine uses its local final straight away.
     pub fn offer_transcription(&mut self, id: u64) {
         use crate::audio::companion::{offer_id, PAGE, WAV_RATE};
-        let Some(info) = self.transcribe.info(id) else { return };
+        let Some(info) = self.transcribe.info(id) else {
+            return;
+        };
         let snapshot = self.store.snapshot();
         let owner = snapshot.agents.get(&info.agent).and_then(|agent| {
-            (agent.caps.transcribe == deck_model::TranscribeCap::Push).then_some(agent.owner.session)
+            (agent.caps.transcribe == deck_model::TranscribeCap::Push)
+                .then_some(agent.owner.session)
         });
         let live = owner.filter(|session| {
-            matches!(self.sessions.get(*session).map(|e| &e.kind), Some(SessionKind::Live { .. }))
+            matches!(
+                self.sessions.get(*session).map(|e| &e.kind),
+                Some(SessionKind::Live { .. })
+            )
         });
         let Some(session) = live else {
             tracing::debug!(agent = %info.agent.0, "companion transcription: no live owner");
@@ -2962,11 +3049,23 @@ impl Core {
 
     /// `try_send` only (§2.3): on overflow drop, remember, re-project later.
     pub fn send_op(&mut self, mut op: DeviceOp) {
-        if let DeviceOp::Control(Control::Transcript { slot, press, failed, channel_tip, .. }) = &mut op {
-            *channel_tip = !*failed && self.device_channel_tip_target.as_ref()
-                .filter(|(p, _)| Some(*p) == *press)
-                .and_then(|(_, id)| self.store.snapshot().agents.get(id))
-                .is_some_and(|agent| agent.slot == Some(*slot) && !self.adapters.claude_channels.ready(agent));
+        if let DeviceOp::Control(Control::Transcript {
+            slot,
+            press,
+            failed,
+            channel_tip,
+            ..
+        }) = &mut op
+        {
+            *channel_tip = !*failed
+                && self
+                    .device_channel_tip_target
+                    .as_ref()
+                    .filter(|(p, _)| Some(*p) == *press)
+                    .and_then(|(_, id)| self.store.snapshot().agents.get(id))
+                    .is_some_and(|agent| {
+                        agent.slot == Some(*slot) && !self.adapters.claude_channels.ready(agent)
+                    });
         }
         if self.needs_resync {
             self.drop_op(op);
@@ -3192,7 +3291,11 @@ impl Core {
             self.state_dirty.get_or_insert(now);
         }
         let deck = self.state.deck_label();
-        tracing::info!(deck = deck.as_deref().unwrap_or_default(), ?selected, "deck identified");
+        tracing::info!(
+            deck = deck.as_deref().unwrap_or_default(),
+            ?selected,
+            "deck identified"
+        );
         let profile = self.state.profile();
         self.step(Command::DeckProfile { deck, profile }, now);
         self.send_op(DeviceOp::Control(Control::ProfileReady));
@@ -3348,7 +3451,9 @@ pub fn run(mut opts: RunOptions) -> Result<i32, CoreError> {
     #[cfg(target_os = "macos")]
     if !opts.no_device {
         core.tts_settings
-            .store(Arc::new(crate::audio::cloud::Settings::from_config(&in_force)));
+            .store(Arc::new(crate::audio::cloud::Settings::from_config(
+                &in_force,
+            )));
         core.stt_settings
             .store(Arc::new(crate::stt::Settings::from_config(&opts.config)));
         // The local recogniser over Apple's: a pass-through until the
@@ -3419,7 +3524,9 @@ pub fn run(mut opts: RunOptions) -> Result<i32, CoreError> {
     #[cfg(windows)]
     if !opts.no_device {
         core.tts_settings
-            .store(Arc::new(crate::audio::cloud::Settings::from_config(&in_force)));
+            .store(Arc::new(crate::audio::cloud::Settings::from_config(
+                &in_force,
+            )));
         core.stt_settings
             .store(Arc::new(crate::stt::Settings::from_config(&opts.config)));
         let whisper = Arc::new(crate::audio::whisper::WhisperStt::new(
@@ -3590,7 +3697,10 @@ pub fn run(mut opts: RunOptions) -> Result<i32, CoreError> {
             channels_on,
             stop_liveness.subscribe(),
         ));
-        let system = tokio::spawn(crate::system_status::run(api.core.clone(), stop_liveness.subscribe()));
+        let system = tokio::spawn(crate::system_status::run(
+            api.core.clone(),
+            stop_liveness.subscribe(),
+        ));
         // The doors' half of the quiet: the transcript watchers and the
         // Claude adapter's memo go when the collectors stop.
         let follower = tokio::spawn(crate::dormancy::follow(
@@ -3607,7 +3717,9 @@ pub fn run(mut opts: RunOptions) -> Result<i32, CoreError> {
         (
             served,
             stop_liveness,
-            (liveness, codexd, grokbot, usage, channels, system, follower, reader),
+            (
+                liveness, codexd, grokbot, usage, channels, system, follower, reader,
+            ),
         )
     });
     // **B10.** §2.3 requires a CFRunLoop on the main thread, and V13 makes
@@ -3987,39 +4099,88 @@ mod tests {
     #[test]
     fn device_transcription_tip_tracks_claude_channel_readiness_and_press() {
         use deck_model::{AdapterKind, Kind, OrderCap};
-        for (name, kind, ready) in [("fallback", Kind::Claude, false),
-            ("channel", Kind::Claude, true), ("codex", Kind::Codex, false)] {
+        for (name, kind, ready) in [
+            ("fallback", Kind::Claude, false),
+            ("channel", Kind::Claude, true),
+            ("codex", Kind::Codex, false),
+        ] {
             let dir = temp(&format!("ptt-tip-{name}"));
             let (mut c, ops, _lines, _debug) = detached(&dir);
             let now = Instant::now();
             let principal = Principal::Adapter(AdapterKind::Claude);
             let sid = SessionId(9);
-            c.sessions.open_internal(sid, principal.clone(), "claude-adapter", now);
+            c.sessions
+                .open_internal(sid, principal.clone(), "claude-adapter", now);
             let mut reg = testkit::register(name, Some("claude:tip-target"));
             reg.kind = kind;
             reg.pid = Some(42);
             reg.pid_kind = Some(deck_model::PidKind::Cli);
             reg.slot_hint = Some(Slot(1));
             reg.caps.order = OrderCap::Inject;
-            c.api_call(principal, sid, false, Request::AgentRegister(reg), now).unwrap();
-            if ready { c.adapters.claude_channels.test_channel(42, "tip-target"); }
+            c.api_call(principal, sid, false, Request::AgentRegister(reg), now)
+                .unwrap();
+            if ready {
+                c.adapters.claude_channels.test_channel(42, "tip-target");
+            }
             ops.try_iter().for_each(drop);
-            c.step(Command::Device(DeviceLine::Ptt { act: 1, slot: 1, ctx: PttCtx::Talk,
-                card: None, abort: false, press: Some(5) }), now);
-            let start: Vec<_> = ops.try_iter().filter_map(|op| match op {
-                DeviceOp::Control(Control::Transcript { channel_tip, press: Some(5), .. }) => Some(channel_tip),
-                _ => None,
-            }).collect();
-            assert_eq!(start, if kind == Kind::Claude { vec![!ready] } else { vec![] }, "{name}");
+            c.step(
+                Command::Device(DeviceLine::Ptt {
+                    act: 1,
+                    slot: 1,
+                    ctx: PttCtx::Talk,
+                    card: None,
+                    abort: false,
+                    press: Some(5),
+                }),
+                now,
+            );
+            let start: Vec<_> = ops
+                .try_iter()
+                .filter_map(|op| match op {
+                    DeviceOp::Control(Control::Transcript {
+                        channel_tip,
+                        press: Some(5),
+                        ..
+                    }) => Some(channel_tip),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                start,
+                if kind == Kind::Claude {
+                    vec![!ready]
+                } else {
+                    vec![]
+                },
+                "{name}"
+            );
             // The target is retained while ASR finishes after the PTT release.
-            c.step(Command::Device(DeviceLine::Ptt { act: 0, slot: 1, ctx: PttCtx::Talk,
-                card: None, abort: false, press: Some(5) }), now);
+            c.step(
+                Command::Device(DeviceLine::Ptt {
+                    act: 0,
+                    slot: 1,
+                    ctx: PttCtx::Talk,
+                    card: None,
+                    abort: false,
+                    press: Some(5),
+                }),
+                now,
+            );
             ops.try_iter().for_each(drop);
             for (press, failed) in [(5, false), (4, false), (5, true)] {
-                c.send_op(DeviceOp::Control(Control::Transcript { slot: Slot(1), text: "hello".into(),
-                    last: false, press: Some(press), failed, channel_tip: false , rec: false}));
-                assert!(matches!(ops.recv().unwrap(), DeviceOp::Control(Control::Transcript { channel_tip, .. })
-                    if channel_tip == (kind == Kind::Claude && !ready && press == 5 && !failed)));
+                c.send_op(DeviceOp::Control(Control::Transcript {
+                    slot: Slot(1),
+                    text: "hello".into(),
+                    last: false,
+                    press: Some(press),
+                    failed,
+                    channel_tip: false,
+                    rec: false,
+                }));
+                assert!(
+                    matches!(ops.recv().unwrap(), DeviceOp::Control(Control::Transcript { channel_tip, .. })
+                    if channel_tip == (kind == Kind::Claude && !ready && press == 5 && !failed))
+                );
             }
             let _ = std::fs::remove_dir_all(dir);
         }
@@ -4072,7 +4233,8 @@ mod tests {
                     token: Some("test-token".into()),
                 },
             );
-            let received = channel.then(|| c.adapters.claude_channels.test_channel(42, "voice-target"));
+            let received =
+                channel.then(|| c.adapters.claude_channels.test_channel(42, "voice-target"));
             let text = "Please continue. 请继续。";
             c.api_call(
                 Principal::Device,
@@ -4158,7 +4320,8 @@ mod tests {
                 slot: 1,
                 ctx: PttCtx::Talk,
                 card: None,
-                abort: false, press: None,
+                abort: false,
+                press: None,
             }),
             t0,
         );
@@ -4173,7 +4336,8 @@ mod tests {
                 slot: 1,
                 ctx: PttCtx::Talk,
                 card: None,
-                abort: true, press: None,
+                abort: true,
+                press: None,
             }),
             t0,
         );
@@ -4219,7 +4383,8 @@ mod tests {
                 slot: 1,
                 ctx: PttCtx::Talk,
                 card: None,
-                abort: false, press: None,
+                abort: false,
+                press: None,
             }),
             t0,
         );
@@ -4334,7 +4499,8 @@ mod tests {
             slot,
             ctx,
             card: None,
-            abort: false, press: None,
+            abort: false,
+            press: None,
         }
     }
 
@@ -4864,17 +5030,30 @@ mod tests {
         // opens it, and a connected app on a socket of its own.
         let claude = SessionId(91);
         let adapter = Principal::Adapter(AdapterKind::Claude);
-        c.sessions.open_internal(claude, adapter, "claude-adapter", t0);
+        c.sessions
+            .open_internal(claude, adapter, "claude-adapter", t0);
         let (app, _app_rx) = live(&mut c, t0);
         let a = register_on(&mut c, claude, "a", t0);
         let b = register_on(&mut c, app, "b", t0);
         let other = register_on(&mut c, app, "other", t0);
         let slot_a = c.store.snapshot().agents[&a].slot.unwrap();
-        c.on_from_hid(FromHid::Line(DeviceLine::Channel { slot: slot_a.0, seq: 1 }), t0);
+        c.on_from_hid(
+            FromHid::Line(DeviceLine::Channel {
+                slot: slot_a.0,
+                seq: 1,
+            }),
+            t0,
+        );
         assert!(read(&c, &[&a]), "a channel line: at once");
         let principal = Principal::Uid(501);
         let card = c
-            .api_call(principal.clone(), app, false, Request::CardSet(testkit::card(&b, "Ship?")), t0)
+            .api_call(
+                principal.clone(),
+                app,
+                false,
+                Request::CardSet(testkit::card(&b, "Ship?")),
+                t0,
+            )
             .unwrap();
         c.tick(t0);
         assert!(read(&c, &[&a, &b]), "a card on the deck: at the next look");
@@ -4925,7 +5104,13 @@ mod tests {
         // minute, then A loses its runs and keeps its history, and B keeps
         // the runs it published.
         let slot_other = c.store.snapshot().agents[&other].slot.unwrap();
-        c.on_from_hid(FromHid::Line(DeviceLine::Channel { slot: slot_other.0, seq: 2 }), t0);
+        c.on_from_hid(
+            FromHid::Line(DeviceLine::Channel {
+                slot: slot_other.0,
+                seq: 2,
+            }),
+            t0,
+        );
         let clear = CardClear {
             agent: b.clone(),
             card: CardId(u16::try_from(card["card"]["id"].as_u64().unwrap()).unwrap()),
@@ -4941,7 +5126,10 @@ mod tests {
         c.tick(t0 + LINGER);
         assert!(read(&c, &[&other]));
         let agents = &c.store.snapshot().agents;
-        assert_eq!((agents[&a].active_work(), agents[&a].messages.len()), (0, 1));
+        assert_eq!(
+            (agents[&a].active_work(), agents[&a].messages.len()),
+            (0, 1)
+        );
         assert_eq!(agents[&b].active_work(), 1, "an app's own runs stay");
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -4953,9 +5141,7 @@ mod tests {
     /// keeps both.
     #[test]
     fn two_decks_each_keep_their_own_strip_settings_and_keys() {
-        use deck_model::{
-            Binding, DeviceSet, FaceEntry, FaceId, MacroKey, Template, Transport,
-        };
+        use deck_model::{Binding, DeviceSet, FaceEntry, FaceId, MacroKey, Template, Transport};
         const A: &str = "AAAAAAAAAAAA";
         const B: &str = "BBBBBBBBBBBB";
         let dir = temp("two-decks");
@@ -5012,7 +5198,12 @@ mod tests {
         let label_a = c.store.snapshot().device.deck.clone().expect("A is named");
         c.on_from_hid(hello(false, strip_a.clone()), t);
         let principal = Principal::Uid(501);
-        let speaker = |v| Request::DeviceSet(DeviceSet { key: SetKey::Speaker, value: v });
+        let speaker = |v| {
+            Request::DeviceSet(DeviceSet {
+                key: SetKey::Speaker,
+                value: v,
+            })
+        };
         c.api_call(principal.clone(), SessionId(2), false, speaker(3), t)
             .expect("device.set");
         let build = MacroKey {
@@ -5076,7 +5267,10 @@ mod tests {
         assert_eq!(sent.last(), Some(&ready));
         let snap = c.store.snapshot();
         assert_eq!(snap.device.deck.as_ref(), Some(&label_a));
-        assert_eq!((snap.faces.clone(), snap.settings.speaker), (strip_a.clone(), 3));
+        assert_eq!(
+            (snap.faces.clone(), snap.settings.speaker),
+            (strip_a.clone(), 3)
+        );
         assert_eq!(snap.macros[&3].keys[0].label, "build");
         // The same deck again is no news: only the word for the hello.
         lose(&mut c);
@@ -5580,7 +5774,9 @@ mod tests {
                 title_source: None,
                 since: None,
                 name: None,
-                meta: None, task: None, subagents: None,
+                meta: None,
+                task: None,
+                subagents: None,
             }),
             now,
         )
@@ -6108,7 +6304,15 @@ mod tests {
         reg.caps.order = deck_model::OrderCap::Push;
         reg.caps.transcribe = deck_model::TranscribeCap::Push;
         let agent: AgentId = serde_json::from_value(
-            c.api_call(Principal::Uid(501), owner, false, Request::AgentRegister(reg), t0).unwrap()["agent"].clone(),
+            c.api_call(
+                Principal::Uid(501),
+                owner,
+                false,
+                Request::AgentRegister(reg),
+                t0,
+            )
+            .unwrap()["agent"]
+                .clone(),
         )
         .unwrap();
         let call = |c: &mut Core, session: SessionId, method: &str, params: serde_json::Value| {
@@ -6125,29 +6329,76 @@ mod tests {
         let wav = crate::audio::companion::wav16(&vec![0.1; 120_000], 16_000);
         let id = c.transcribe.offer(agent.clone(), wav.clone(), 7_500);
         c.on_from_audio(FromAudio::Transcribe { id }, t0);
-        let Outbound::Line(line) = outbound.try_recv().expect("the owner was offered the press") else {
+        let Outbound::Line(line) = outbound
+            .try_recv()
+            .expect("the owner was offered the press")
+        else {
             panic!("an offer is a notification");
         };
         assert!(quiet.try_recv().is_err(), "nobody else hears of it");
         let line: serde_json::Value = serde_json::from_str(&line).unwrap();
         assert_eq!(line["params"]["type"], "agent.transcribe");
         let data = &line["params"]["data"];
-        assert_eq!((data["agent"].as_str(), data["mime"].as_str(), data["ms"].as_u64()), (Some(agent.0.as_str()), Some("audio/wav"), Some(7_500)));
+        assert_eq!(
+            (
+                data["agent"].as_str(),
+                data["mime"].as_str(),
+                data["ms"].as_u64()
+            ),
+            (Some(agent.0.as_str()), Some("audio/wav"), Some(7_500))
+        );
         let tr = data["transcription"].clone();
 
         // Paged out to the owner, refused to anyone else.
-        assert!(call(&mut c, other, "agent.transcribe.audio", serde_json::json!({"transcription": tr})).is_err());
+        assert!(call(
+            &mut c,
+            other,
+            "agent.transcribe.audio",
+            serde_json::json!({"transcription": tr})
+        )
+        .is_err());
         let mut got = Vec::new();
         while got.len() < wav.len() {
-            let page = call(&mut c, owner, "agent.transcribe.audio", serde_json::json!({"transcription": tr, "offset": got.len()})).unwrap();
-            assert!(serde_json::to_vec(&page).unwrap().len() < 256 * 1024, "a page fits the API's line");
-            got.extend(base64::engine::general_purpose::STANDARD.decode(page["data"].as_str().unwrap()).unwrap());
+            let page = call(
+                &mut c,
+                owner,
+                "agent.transcribe.audio",
+                serde_json::json!({"transcription": tr, "offset": got.len()}),
+            )
+            .unwrap();
+            assert!(
+                serde_json::to_vec(&page).unwrap().len() < 256 * 1024,
+                "a page fits the API's line"
+            );
+            got.extend(
+                base64::engine::general_purpose::STANDARD
+                    .decode(page["data"].as_str().unwrap())
+                    .unwrap(),
+            );
         }
         assert_eq!(got, wav);
-        assert!(call(&mut c, other, "agent.transcribe.result", serde_json::json!({"transcription": tr, "text": "hijack"})).is_err());
-        call(&mut c, owner, "agent.transcribe.result", serde_json::json!({"transcription": tr, "text": "ship it"})).unwrap();
+        assert!(call(
+            &mut c,
+            other,
+            "agent.transcribe.result",
+            serde_json::json!({"transcription": tr, "text": "hijack"})
+        )
+        .is_err());
+        call(
+            &mut c,
+            owner,
+            "agent.transcribe.result",
+            serde_json::json!({"transcription": tr, "text": "ship it"}),
+        )
+        .unwrap();
         assert!(
-            call(&mut c, owner, "agent.transcribe.result", serde_json::json!({"transcription": tr, "text": "again"})).is_err(),
+            call(
+                &mut c,
+                owner,
+                "agent.transcribe.result",
+                serde_json::json!({"transcription": tr, "text": "again"})
+            )
+            .is_err(),
             "the first answer stands"
         );
 
@@ -6156,10 +6407,18 @@ mod tests {
         c.on_from_audio(FromAudio::Transcribe { id: second }, t0);
         c.close_session(owner, t0);
         let tr2 = crate::audio::companion::offer_id(second);
-        assert!(call(&mut c, owner, "agent.transcribe.result", serde_json::json!({"transcription": tr2, "text": "late"})).is_err());
+        assert!(call(
+            &mut c,
+            owner,
+            "agent.transcribe.result",
+            serde_json::json!({"transcription": tr2, "text": "late"})
+        )
+        .is_err());
 
         // No live owner with the cap: nothing is sent, the offer fails.
-        let third = c.transcribe.offer(AgentId("ag_missing".into()), vec![0; 64], 1_000);
+        let third = c
+            .transcribe
+            .offer(AgentId("ag_missing".into()), vec![0; 64], 1_000);
         c.on_from_audio(FromAudio::Transcribe { id: third }, t0);
         assert!(quiet.try_recv().is_err());
     }
@@ -6742,7 +7001,13 @@ mod tests {
             ..deck_model::Terminal::default()
         });
         let r = c
-            .api_call(Principal::Uid(501), session, false, Request::AgentRegister(reg), t0)
+            .api_call(
+                Principal::Uid(501),
+                session,
+                false,
+                Request::AgentRegister(reg),
+                t0,
+            )
             .unwrap();
         let agent: AgentId = serde_json::from_value(r["agent"].clone()).unwrap();
         assert_eq!(
@@ -7261,7 +7526,11 @@ mod tests {
             .unwrap();
         assert_eq!(forgotten["forgotten"], true);
         assert_eq!(deliveries_of(&mut c, t0), before, "the record is the Mac's");
-        assert_eq!(c.store.snapshot().faces, strip, "the deck in use keeps its strip");
+        assert_eq!(
+            c.store.snapshot().faces,
+            strip,
+            "the deck in use keeps its strip"
+        );
         c.tick(t0 + STATE_DEBOUNCE);
         let (saved, _) = State::load(&dir.join("state.json"));
         assert_eq!(saved.decks.keys().collect::<Vec<_>>(), vec![b]);
@@ -7269,7 +7538,12 @@ mod tests {
         assert_eq!((&saved.faces, &saved.decks[b].faces), (&strip, &strip));
         let outcome = |record: &crate::deliveries::Record| record.outcome.clone();
         assert_eq!(
-            saved.deliveries.recent.iter().map(outcome).collect::<Vec<_>>(),
+            saved
+                .deliveries
+                .recent
+                .iter()
+                .map(outcome)
+                .collect::<Vec<_>>(),
             vec!["answered".to_string()]
         );
         assert_eq!(saved.deliveries.cards.total, 1);
@@ -7333,7 +7607,13 @@ mod context_tests {
         std::mem::forget((commands, events));
         let now = Instant::now();
         let registered = c
-            .api_call(Principal::Uid(501), SessionId(2), false, Request::AgentRegister(register("Dictate", Some(key))), now)
+            .api_call(
+                Principal::Uid(501),
+                SessionId(2),
+                false,
+                Request::AgentRegister(register("Dictate", Some(key))),
+                now,
+            )
             .unwrap();
         let agent: AgentId = serde_json::from_value(registered["agent"].clone()).unwrap();
         let slot = c.store.snapshot().agents[&agent].slot.expect("on a slot").0;
@@ -7346,7 +7626,11 @@ mod context_tests {
             enabled: true,
             budget_ms: 3000,
             scene: crate::config::ContextModel::default(),
-            edit: crate::config::ContextModel { endpoint: endpoint.into(), model: "m".into(), ..Default::default() },
+            edit: crate::config::ContextModel {
+                endpoint: endpoint.into(),
+                model: "m".into(),
+                ..Default::default()
+            },
         };
         c.take_config(Arc::new(config), Instant::now());
         c.context = crate::context::rewrite::Worker::with(c.paths.clone(), deps(None, None));
@@ -7355,9 +7639,22 @@ mod context_tests {
     fn press(c: &mut Core, slot: u8) {
         let now = Instant::now();
         for act in [1, 0] {
-            c.step(Command::Device(DeviceLine::Ptt { act, slot, ctx: PttCtx::Talk, card: None, abort: false, press: None }), now);
+            c.step(
+                Command::Device(DeviceLine::Ptt {
+                    act,
+                    slot,
+                    ctx: PttCtx::Talk,
+                    card: None,
+                    abort: false,
+                    press: None,
+                }),
+                now,
+            );
         }
-        assert!(c.store.is_finalizing(), "the press was released and waits for its words");
+        assert!(
+            c.store.is_finalizing(),
+            "the press was released and waits for its words"
+        );
     }
 
     /// The texts of `transcript.final`, in order.
@@ -7402,7 +7699,13 @@ mod context_tests {
         let (url, _) = server(vec![Reply::ByBody(vec![
             // The transcript's own line in the JSON body (the prompt's
             // examples say "get status" too).
-            ("Transcript:\\nget status", Reply::After(Duration::from_millis(300), Box::new(Reply::Says("git status")))),
+            (
+                "Transcript:\\nget status",
+                Reply::After(
+                    Duration::from_millis(300),
+                    Box::new(Reply::Says("git status")),
+                ),
+            ),
             ("Transcript:\\nL. S. dash a l", Reply::Says("ls -la")),
         ])]);
         let (mut c, slot, dir) = core_with("context-on", DICTATE);
@@ -7415,7 +7718,11 @@ mod context_tests {
         assert_eq!(c.held.len(), 2);
         // The second rewrite (fast) ends first; nothing goes until the first.
         for _ in 0..2 {
-            let done = c.context.events.recv_timeout(Duration::from_secs(5)).unwrap();
+            let done = c
+                .context
+                .events
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
             c.on_rewritten(done, Instant::now());
         }
         assert_eq!(finals(&mut c), ["git status", "ls -la"]);
@@ -7425,7 +7732,10 @@ mod context_tests {
 
     #[test]
     fn a_rewrite_past_its_deadline_lets_the_transcript_go_as_heard() {
-        let (url, _) = server(vec![Reply::After(Duration::from_secs(20), Box::new(Reply::Says("git status")))]);
+        let (url, _) = server(vec![Reply::After(
+            Duration::from_secs(20),
+            Box::new(Reply::Says("git status")),
+        )]);
         let (mut c, slot, dir) = core_with("context-deadline", DICTATE);
         switch_on(&mut c, &url);
         // The stub is on loopback, so a local provider: given a short timeout
@@ -7433,9 +7743,18 @@ mod context_tests {
         let mut config = (*c.config()).clone();
         config.providers.insert(
             "stub".into(),
-            crate::config::ProviderEntry { kind: "custom".into(), base_url: url.clone(), timeout_ms: Some(1000), ..Default::default() },
+            crate::config::ProviderEntry {
+                kind: "custom".into(),
+                base_url: url.clone(),
+                timeout_ms: Some(1000),
+                ..Default::default()
+            },
         );
-        config.context.edit = crate::config::ContextModel { provider: "stub".into(), model: "m".into(), ..Default::default() };
+        config.context.edit = crate::config::ContextModel {
+            provider: "stub".into(),
+            model: "m".into(),
+            ..Default::default()
+        };
         c.take_config(Arc::new(config), Instant::now());
         press(&mut c, slot);
         let now = Instant::now();
@@ -7445,7 +7764,11 @@ mod context_tests {
         c.tick(now + Duration::from_millis(3000) + crate::context::rewrite::GRACE);
         assert_eq!(finals(&mut c), ["get status"]);
         // The worker's late answer changes nothing.
-        let done = c.context.events.recv_timeout(Duration::from_secs(5)).unwrap();
+        let done = c
+            .context
+            .events
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
         assert!(!done.outcome.rewritten);
         c.on_rewritten(done, Instant::now());
         assert_eq!(finals(&mut c), ["get status"]);
@@ -7476,7 +7799,10 @@ mod context_tests {
         ])]);
         let (mut c, slot, dir) = core_with("context-press-focus", DICTATE);
         switch_on(&mut c, &url);
-        let focused = Arc::new(std::sync::Mutex::new(Focus { app: "foot".into(), title: "tony@host:~".into() }));
+        let focused = Arc::new(std::sync::Mutex::new(Focus {
+            app: "foot".into(),
+            title: "tony@host:~".into(),
+        }));
         let now_focused = focused.clone();
         c.context = crate::context::rewrite::Worker::with(
             c.paths.clone(),
@@ -7489,15 +7815,45 @@ mod context_tests {
             },
         );
         let now = Instant::now();
-        c.step(Command::Device(DeviceLine::Ptt { act: 1, slot, ctx: PttCtx::Talk, card: None, abort: false, press: None }), now);
+        c.step(
+            Command::Device(DeviceLine::Ptt {
+                act: 1,
+                slot,
+                ctx: PttCtx::Talk,
+                card: None,
+                abort: false,
+                press: None,
+            }),
+            now,
+        );
         // Let the press-time read land, then move to another window while
         // the words are recognised.
         std::thread::sleep(Duration::from_millis(100));
-        *focused.lock().unwrap() = Focus { app: "ai.cohdl.openwalkietalkie".into(), title: "OpenWalkieTalkie".into() };
-        c.step(Command::Device(DeviceLine::Ptt { act: 0, slot, ctx: PttCtx::Talk, card: None, abort: false, press: None }), now);
+        *focused.lock().unwrap() = Focus {
+            app: "ai.cohdl.openwalkietalkie".into(),
+            title: "OpenWalkieTalkie".into(),
+        };
+        c.step(
+            Command::Device(DeviceLine::Ptt {
+                act: 0,
+                slot,
+                ctx: PttCtx::Talk,
+                card: None,
+                abort: false,
+                press: None,
+            }),
+            now,
+        );
         c.on_from_audio(final_report("get status"), Instant::now());
-        let done = c.context.events.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert_eq!((done.outcome.focus_at, done.outcome.app.as_str()), ("press", "foot"));
+        let done = c
+            .context
+            .events
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(
+            (done.outcome.focus_at, done.outcome.app.as_str()),
+            ("press", "foot")
+        );
         c.on_rewritten(done, Instant::now());
         assert_eq!(finals(&mut c), ["git status"]);
         std::fs::remove_dir_all(dir).unwrap();

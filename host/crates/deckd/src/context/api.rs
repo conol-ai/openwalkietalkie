@@ -41,7 +41,10 @@ pub async fn api_dispatch(
         if provider.is_empty() {
             call.answer(&ContextKeys::home(&paths))
         } else {
-            call.answer_for(&crate::providers::keys::ProviderKeys::home(&paths), &provider)
+            call.answer_for(
+                &crate::providers::keys::ProviderKeys::home(&paths),
+                &provider,
+            )
         }
     })
     .await
@@ -114,12 +117,17 @@ impl Call {
         id: &str,
     ) -> Result<Value, ApiError> {
         let refused = |why: crate::secrets::StoreError| {
-            ApiError::invalid("keychain", &format!("{} did not take it: {why}", keys.place()))
+            ApiError::invalid(
+                "keychain",
+                &format!("{} did not take it: {why}", keys.place()),
+            )
         };
         match self {
             Call::Set { role, key } => {
                 let recorded = keys.set(id, key).map_err(refused)?;
-                Ok(json!({"role": role.name(), "provider": id, "key": recorded.hint, "key_store": recorded.store}))
+                Ok(
+                    json!({"role": role.name(), "provider": id, "key": recorded.hint, "key_store": recorded.store}),
+                )
             }
             Call::Clear { role } => {
                 let removed = keys.clear(id).map_err(refused)?;
@@ -152,7 +160,11 @@ impl Call {
             }
             Call::Clear { role } => {
                 let removed = keys.clear(*role).map_err(refused)?;
-                tracing::info!(role = role.name(), removed, "context: a key was removed from the app");
+                tracing::info!(
+                    role = role.name(),
+                    removed,
+                    "context: a key was removed from the app"
+                );
                 Ok(json!({ "role": role.name(), "removed": removed }))
             }
         }
@@ -173,13 +185,23 @@ mod tests {
         let dir = TestDir::new("context-api");
         let store = Arc::new(MemoryStore::default());
         let keys = ContextKeys::with(dir.path(), Some(store.clone()));
-        let set = Call::parse("key.set", &json!({"role": "edit", "key": format!(" {KEY} ")})).unwrap();
+        let set = Call::parse(
+            "key.set",
+            &json!({"role": "edit", "key": format!(" {KEY} ")}),
+        )
+        .unwrap();
         assert!(!format!("{set:?}").contains("WXYZ"));
         let reply = set.answer(&keys).unwrap();
-        assert_eq!(reply, json!({"role": "edit", "key": "…WXYZ (31 chars)", "key_store": "memory"}));
+        assert_eq!(
+            reply,
+            json!({"role": "edit", "key": "…WXYZ (31 chars)", "key_store": "memory"})
+        );
         assert!(!reply.to_string().contains(KEY));
         use crate::context::keys::SecretStore as _;
-        assert_eq!(store.get(&Role::Edit.account()).unwrap().as_deref(), Some(KEY));
+        assert_eq!(
+            store.get(&Role::Edit.account()).unwrap().as_deref(),
+            Some(KEY)
+        );
         let clear = Call::parse("key.clear", &json!({"role": "edit"})).unwrap();
         assert_eq!(clear.answer(&keys).unwrap()["removed"], true);
         assert_eq!(store.get(&Role::Edit.account()).unwrap(), None);
@@ -193,13 +215,20 @@ mod tests {
             ("key.set", json!({"role": "scene"}), "key"),
             ("key.set", json!({"role": "scene", "key": "   "}), "key"),
             ("key.set", json!({"role": "scene", "key": "a\nb"}), "key"),
-            ("key.set", json!({"role": "scene", "key": "k".repeat(KEY_MAX + 1)}), "key"),
+            (
+                "key.set",
+                json!({"role": "scene", "key": "k".repeat(KEY_MAX + 1)}),
+                "key",
+            ),
         ] {
             let refused = Call::parse(verb, &params).unwrap_err();
             assert_eq!(refused.data["field"], field, "{params}");
             assert!(!refused.to_string().contains(KEY));
         }
-        assert!(Call::parse("key.get", &json!({"role": "edit"})).is_err(), "no call reads a key");
+        assert!(
+            Call::parse("key.get", &json!({"role": "edit"})).is_err(),
+            "no call reads a key"
+        );
     }
 
     #[test]

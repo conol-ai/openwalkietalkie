@@ -248,10 +248,7 @@ mod tests {
             ]
         );
         let app = [Scope::Voice, Scope::Device, Scope::Admin];
-        assert_eq!(
-            Scope::without_content(&app),
-            [Scope::Voice, Scope::Device]
-        );
+        assert_eq!(Scope::without_content(&app), [Scope::Voice, Scope::Device]);
         assert!(Scope::without_content(&[]).is_empty());
     }
 }

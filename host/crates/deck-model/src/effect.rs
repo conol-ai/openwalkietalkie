@@ -1,8 +1,8 @@
 //! Every observable change (`Event`) and every side effect (`Effect`) the
 //! reducer produces, as data (design §3).
 use crate::{
-    AgentId, Answer, CardId, Deliver, DeviceOp, FaceEntry, LastLinked, Principal, SetKey, Slot,
-    Ts, Usage,
+    AgentId, Answer, CardId, Deliver, DeviceOp, FaceEntry, LastLinked, Principal, SetKey, Slot, Ts,
+    Usage,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -305,7 +305,10 @@ pub enum DesktopCmd {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "patch", rename_all = "snake_case")]
 pub enum StatePatch {
-    Language { value: u16, revision: u32 },
+    Language {
+        value: u16,
+        revision: u32,
+    },
     Faces(Vec<FaceEntry>),
     Setting {
         key: SetKey,

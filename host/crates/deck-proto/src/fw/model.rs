@@ -114,7 +114,10 @@ impl Deck {
             .or_else(|| self.macros.iter().position(|set| set.face == 0))?;
         let set = &mut self.macros[slot];
         if set.face != face {
-            *set = MacroSet { face, ..MacroSet::EMPTY };
+            *set = MacroSet {
+                face,
+                ..MacroSet::EMPTY
+            };
         }
         Some(set)
     }

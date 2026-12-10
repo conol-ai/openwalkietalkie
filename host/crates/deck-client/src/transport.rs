@@ -32,7 +32,9 @@ pub mod uds {
     use super::{LineReader, LineWriter, Lines};
     use crate::ClientError;
     use std::path::Path;
-    use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+    use tokio::io::{
+        AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
+    };
 
     #[cfg(unix)]
     pub type Stream = tokio::net::UnixStream;

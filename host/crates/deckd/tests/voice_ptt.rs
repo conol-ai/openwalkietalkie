@@ -174,7 +174,8 @@ impl Rig {
                 slot: 1,
                 ctx,
                 card,
-                abort, press: None,
+                abort,
+                press: None,
             },
             self.now,
         );
@@ -526,14 +527,25 @@ fn finalizing_waits_for_the_complete_transcript_instead_of_sending_a_partial() {
     // Past the old cutoff there is still no message to the agent.
     rig.now += Duration::from_secs(3);
     rig.core.tick(rig.now);
-    assert!(!rig.all().iter().any(|e| matches!(e.kind, EventKind::OrderDispatched | EventKind::TranscriptFinal)));
+    assert!(!rig.all().iter().any(|e| matches!(
+        e.kind,
+        EventKind::OrderDispatched | EventKind::TranscriptFinal
+    )));
     rig.voice(VoiceIn::Final {
         text: "restart the build with the cache disabled".into(),
     });
     let all = rig.all();
-    let orders: Vec<_> = all.iter().filter(|e| e.kind == EventKind::OrderDispatched).collect();
+    let orders: Vec<_> = all
+        .iter()
+        .filter(|e| e.kind == EventKind::OrderDispatched)
+        .collect();
     assert_eq!(orders.len(), 1);
-    assert_eq!(orders[0].data["text"], "restart the build with the cache disabled");
-    assert!(all.iter().any(|e| e.kind == EventKind::VoiceState && e.data["state"] == "ended"));
+    assert_eq!(
+        orders[0].data["text"],
+        "restart the build with the cache disabled"
+    );
+    assert!(all
+        .iter()
+        .any(|e| e.kind == EventKind::VoiceState && e.data["state"] == "ended"));
     rig.cleanup();
 }

@@ -239,7 +239,10 @@ mod tests {
             sim.apply(report(each.clone()));
             assert_eq!(sim.kinds(), vec![EventKind::DeviceStatus], "{each:?}");
             sim.apply(report(each.clone()));
-            assert!(sim.events.is_empty() && sim.effects.is_empty(), "{each:?} again");
+            assert!(
+                sim.events.is_empty() && sim.effects.is_empty(),
+                "{each:?} again"
+            );
         }
         let dev = &sim.store.snapshot().device;
         assert_eq!(dev.transport, Some(Transport::Bluetooth));
@@ -312,11 +315,17 @@ mod tests {
             transport: Some(Transport::Usb),
         };
         assert_eq!(sim.store.snapshot().device.last, Some(last.clone()));
-        assert_eq!(sim.effects, vec![Effect::Persist(StatePatch::LastLinked(last))]);
+        assert_eq!(
+            sim.effects,
+            vec![Effect::Persist(StatePatch::LastLinked(last))]
+        );
         assert_eq!(sim.events[1].data["last"]["fw"], FW);
         // A barrier's `Synced` and the `Live` after it are the same live link.
         sim.t += Duration::from_secs(1);
-        for again in [LinkEvent::Synced { sid: 314_159 }, LinkEvent::Live { sid: 314_159 }] {
+        for again in [
+            LinkEvent::Synced { sid: 314_159 },
+            LinkEvent::Live { sid: 314_159 },
+        ] {
             sim.apply(link(again.clone()));
             assert!(sim.events.is_empty() && sim.effects.is_empty(), "{again:?}");
         }
@@ -339,7 +348,10 @@ mod tests {
         assert_eq!(sim.store.snapshot().device.last, Some(last));
         assert_eq!(sim.events[0].data["last"]["board"], "Rev B");
         sim.apply(report(DeviceReport::Transport(Some(Transport::Bluetooth))));
-        assert_eq!(persisted_last(&sim)[0].transport, Some(Transport::Bluetooth));
+        assert_eq!(
+            persisted_last(&sim)[0].transport,
+            Some(Transport::Bluetooth)
+        );
         assert_eq!(persisted_last(&sim)[0].at, went_live);
         // The charge is not part of what is remembered.
         sim.apply(report(DeviceReport::Power {
@@ -363,7 +375,10 @@ mod tests {
         sim.apply(link(LinkEvent::Overflow));
         sim.apply(link(LinkEvent::Synced { sid: 314_159 }));
         assert!(persisted_last(&sim).is_empty());
-        assert_eq!(sim.store.snapshot().device.last.as_ref().unwrap().at, went_live);
+        assert_eq!(
+            sim.store.snapshot().device.last.as_ref().unwrap().at,
+            went_live
+        );
     }
 
     #[test]
@@ -379,10 +394,20 @@ mod tests {
         let lost = sim.store.ts(sim.t);
         let before = sim.store.snapshot().clone();
         sim.apply(drop_("write_stall"));
-        assert!(sim.events.is_empty() && sim.effects.is_empty(), "the Down says it");
-        assert_eq!(sim.store.snapshot(), &before, "and nothing changes before it does");
+        assert!(
+            sim.events.is_empty() && sim.effects.is_empty(),
+            "the Down says it"
+        );
+        assert_eq!(
+            sim.store.snapshot(),
+            &before,
+            "and nothing changes before it does"
+        );
         sim.apply(link(LinkEvent::Down));
-        assert_eq!(sim.kinds(), vec![EventKind::DeviceLink, EventKind::DeviceStatus]);
+        assert_eq!(
+            sim.kinds(),
+            vec![EventKind::DeviceLink, EventKind::DeviceStatus]
+        );
         let last = LastLinked {
             at: lost,
             fw: Some(FW.into()),
@@ -391,12 +416,27 @@ mod tests {
         };
         let dev = &sim.store.snapshot().device;
         assert_eq!(
-            (dev.transport, dev.battery, dev.charging, dev.board.as_deref()),
+            (
+                dev.transport,
+                dev.battery,
+                dev.charging,
+                dev.board.as_deref()
+            ),
             (None, None, None, None)
         );
         assert_eq!(dev.fw, None, "the link's own firmware goes with it");
-        assert_eq!(dev.last, Some(last.clone()), "and the remembered deck keeps it");
-        assert_eq!(dev.drops, vec![LinkDrop { at: lost, why: "write_stall".into() }]);
+        assert_eq!(
+            dev.last,
+            Some(last.clone()),
+            "and the remembered deck keeps it"
+        );
+        assert_eq!(
+            dev.drops,
+            vec![LinkDrop {
+                at: lost,
+                why: "write_stall".into()
+            }]
+        );
         assert_eq!(persisted_last(&sim), vec![last]);
         assert_eq!(
             sim.events[1].data,
@@ -418,8 +458,14 @@ mod tests {
         sim.apply(link(LinkEvent::Down));
         let dev = &sim.store.snapshot().device;
         assert!(dev.drops.is_empty());
-        assert_eq!(dev.last.as_ref().map(|last| last.at), Some(sim.store.ts(sim.t)));
-        assert_eq!(sim.kinds(), vec![EventKind::DeviceLink, EventKind::DeviceStatus]);
+        assert_eq!(
+            dev.last.as_ref().map(|last| last.at),
+            Some(sim.store.ts(sim.t))
+        );
+        assert_eq!(
+            sim.kinds(),
+            vec![EventKind::DeviceLink, EventKind::DeviceStatus]
+        );
     }
 
     #[test]
@@ -438,13 +484,27 @@ mod tests {
         }
         let drops = &sim.store.snapshot().device.drops;
         assert_eq!(drops.len(), LINK_DROPS_KEPT);
-        assert_eq!(drops[0].at, first.plus(Duration::from_secs(30)), "the oldest went");
-        assert!(drops.windows(2).all(|pair| pair[0].at < pair[1].at), "oldest first");
+        assert_eq!(
+            drops[0].at,
+            first.plus(Duration::from_secs(30)),
+            "the oldest went"
+        );
+        assert!(
+            drops.windows(2).all(|pair| pair[0].at < pair[1].at),
+            "oldest first"
+        );
         // A drop exactly an hour after the newest still has it for company…
         let newest = drops[LINK_DROPS_KEPT - 1].at;
         sim.t += LINK_DROP_WINDOW - Duration::from_secs(30);
         lose(&mut sim, "removed");
-        let ats: Vec<Ts> = sim.store.snapshot().device.drops.iter().map(|d| d.at).collect();
+        let ats: Vec<Ts> = sim
+            .store
+            .snapshot()
+            .device
+            .drops
+            .iter()
+            .map(|d| d.at)
+            .collect();
         assert_eq!(ats, vec![newest, newest.plus(LINK_DROP_WINDOW)]);
         // …and a millisecond later it is past the window.
         sim.t += Duration::from_millis(1);
@@ -463,7 +523,11 @@ mod tests {
             transport: Some(Transport::Bluetooth),
         };
         let mut sim = Sim::with(|cfg| cfg.persisted.last_linked = Some(yesterday.clone()));
-        assert_eq!(sim.store.snapshot().device.last, Some(yesterday.clone()), "seeded");
+        assert_eq!(
+            sim.store.snapshot().device.last,
+            Some(yesterday.clone()),
+            "seeded"
+        );
         // Opened on the cable, and it never answered: six misses end it.
         sim.apply(link(LinkEvent::Linked));
         sim.apply(report(DeviceReport::Transport(Some(Transport::Usb))));
@@ -475,7 +539,10 @@ mod tests {
         assert_eq!(dev.last, Some(yesterday));
         assert_eq!(dev.transport, None);
         assert_eq!(dev.drops.len(), 1);
-        assert_eq!(sim.kinds(), vec![EventKind::DeviceLink, EventKind::DeviceStatus]);
+        assert_eq!(
+            sim.kinds(),
+            vec![EventKind::DeviceLink, EventKind::DeviceStatus]
+        );
     }
 
     #[test]
@@ -492,7 +559,10 @@ mod tests {
             sim.apply(report(stale.clone()));
             assert!(sim.events.is_empty() && sim.effects.is_empty(), "{stale:?}");
         }
-        assert_eq!(sim.store.snapshot().device, Sim::new().store.snapshot().device);
+        assert_eq!(
+            sim.store.snapshot().device,
+            Sim::new().store.snapshot().device
+        );
         sim.apply(link(LinkEvent::Down));
         assert!(sim.events.is_empty(), "no link, nothing ended");
         // Nothing is coming to say this one, so it says itself.
@@ -508,7 +578,10 @@ mod tests {
         sim.t += Duration::from_secs(3600);
         sim.apply(Command::Shutdown);
         let kinds = sim.kinds();
-        let link_at = kinds.iter().position(|k| *k == EventKind::DeviceLink).unwrap();
+        let link_at = kinds
+            .iter()
+            .position(|k| *k == EventKind::DeviceLink)
+            .unwrap();
         assert_eq!(kinds.get(link_at + 1), Some(&EventKind::DeviceStatus));
         assert_eq!(sim.events[link_at + 1].principal, Principal::Uid(0));
         let stamped = persisted_last(&sim);

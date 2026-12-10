@@ -21,8 +21,11 @@ use deck_model::{
 use deck_proto::{Assembler, ErrWhy, REPORT_ID, REPORT_LEN};
 use hidapi::{HidApi, HidDevice};
 use std::collections::HashMap;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::time::{Duration, Instant};
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 pub const VID: u16 = 0x1209;
 pub const PID: u16 = 0x5754;
@@ -723,12 +726,20 @@ impl Link {
         self.out.push(FromHid::Line(line.clone()));
         match &line {
             DeviceLine::Hello {
-                sid, boot, faces, lang, lang_rev, ..
+                sid,
+                boot,
+                faces,
+                lang,
+                lang_rev,
+                ..
             } => {
                 self.stats.hello_replies += 1;
                 self.view.set_faces(faces.clone());
-                self.view.set_language_supported(lang.zip(*lang_rev).is_some());
-                if lang.zip(*lang_rev).is_some() { self.outbox.language_hello(&self.view, now); }
+                self.view
+                    .set_language_supported(lang.zip(*lang_rev).is_some());
+                if lang.zip(*lang_rev).is_some() {
+                    self.outbox.language_hello(&self.view, now);
+                }
                 if !boot {
                     // boot:0 → the device's strip is the truth (P:95-99).
                     let faces_line = HostLine::Faces {
@@ -1104,7 +1115,9 @@ fn thread_main(
             // if it cannot close; the update times out before sending anything.
             if let Some(w) = writer.take() {
                 if !w.close(CLOSE_BUDGET) {
-                    for msg in link.drain() { let _ = to_core.send(msg); }
+                    for msg in link.drain() {
+                        let _ = to_core.send(msg);
+                    }
                     while maintenance.requested.load(Ordering::Acquire) {
                         std::thread::sleep(POLL);
                     }
@@ -1112,7 +1125,9 @@ fn thread_main(
                 }
             }
             maintenance.ready.store(true, Ordering::Release);
-            for msg in link.drain() { let _ = to_core.send(msg); }
+            for msg in link.drain() {
+                let _ = to_core.send(msg);
+            }
             std::thread::sleep(POLL);
             continue;
         }
@@ -1261,9 +1276,7 @@ fn park(
     let op_arm = select.recv(ops);
     // Only while a write is actually in flight: an idle writer's `done` is
     // empty forever, and a closed one would be ready forever.
-    let write_arm = writer
-        .filter(|w| !w.idle())
-        .map(|w| select.recv(&w.done));
+    let write_arm = writer.filter(|w| !w.idle()).map(|w| select.recv(&w.done));
     if let Some(voice) = voice {
         let _ = select.recv(voice);
     }
@@ -1844,7 +1857,12 @@ pub(crate) mod tests {
     /// one waiting.
     #[test]
     fn a_deck_that_names_no_serial_is_not_waited_for() {
-        for serial in [None, Some(""), Some("000000000000"), Some("OpenWalkieTalkie")] {
+        for serial in [
+            None,
+            Some(""),
+            Some("000000000000"),
+            Some("OpenWalkieTalkie"),
+        ] {
             let mut link = Link::new(&waiting());
             let mut t = Instant::now();
             link.link_up(t);
@@ -1866,24 +1884,40 @@ pub(crate) mod tests {
         for modern in [false, true] {
             let mut link = Link::new(&cfg());
             let mut t = Instant::now();
-            let sound = |value| DeviceOp::Put(
-                Key::Set(deck_proto::SetKey::Arcadesound),
-                HostLine::Set { key: deck_proto::SetKey::Arcadesound, value },
-            );
+            let sound = |value| {
+                DeviceOp::Put(
+                    Key::Set(deck_proto::SetKey::Arcadesound),
+                    HostLine::Set {
+                        key: deck_proto::SetKey::Arcadesound,
+                        value,
+                    },
+                )
+            };
             link.apply(sound(2), t);
             link.link_up(t);
             written(&mut link, &mut t);
             let mut hello: serde_json::Value = serde_json::from_str(HELLO_BOOT).unwrap();
             if modern {
                 hello["fw"] = "0.6.0".into();
-                hello["faces"].as_array_mut().unwrap().push(serde_json::json!({"f":6,"t":"arcade","n":"Arcade"}));
+                hello["faces"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(serde_json::json!({"f":6,"t":"arcade","n":"Arcade"}));
             }
             feed(&mut link, &hello.to_string(), t);
             let lines = written(&mut link, &mut t);
-            assert_eq!(lines.iter().any(|l| l.contains("arcadesound")), modern, "boot barrier");
+            assert_eq!(
+                lines.iter().any(|l| l.contains("arcadesound")),
+                modern,
+                "boot barrier"
+            );
             link.apply(sound(1), t);
             let lines = written(&mut link, &mut t);
-            assert_eq!(lines.iter().any(|l| l.contains("arcadesound")), modern, "live settings lane");
+            assert_eq!(
+                lines.iter().any(|l| l.contains("arcadesound")),
+                modern,
+                "live settings lane"
+            );
         }
     }
 
@@ -2255,7 +2289,10 @@ pub(crate) mod tests {
         assert_eq!(link.metric(t).voice_reports, 1);
         // A frame for the deck: due now, inside the lines' pace.
         ble.mic(codec::MIC_ON, 5).unwrap();
-        assert!(link.sleep_for(t, true) < POLL, "a queued voice frame ends the wait");
+        assert!(
+            link.sleep_for(t, true) < POLL,
+            "a queued voice frame ends the wait"
+        );
         let report = handed(&mut link, &mut writer);
         assert_eq!(&report[..6], &[6, codec::CHANNEL, 3, codec::KIND_MIC, 1, 5]);
         assert_eq!(link.sleep_for(t, true), POLL);
@@ -2276,7 +2313,11 @@ pub(crate) mod tests {
                 reason: END_ERROR
             })
         );
-        assert_eq!(link.farewell(), None, "nothing to say to a deck that is gone");
+        assert_eq!(
+            link.farewell(),
+            None,
+            "nothing to say to a deck that is gone"
+        );
         writer.close(CLOSE_BUDGET);
     }
 
@@ -2447,7 +2488,10 @@ pub(crate) mod tests {
         assert_eq!(writer.drain().len(), 1);
         assert!(writer.idle());
         // No device open: only the ops arm is in the wait.
-        assert_eq!(park(&ops_rx, None, None, Duration::from_millis(1)), Woke::Timeout);
+        assert_eq!(
+            park(&ops_rx, None, None, Duration::from_millis(1)),
+            Woke::Timeout
+        );
         writer.close(CLOSE_BUDGET);
     }
 
@@ -2616,24 +2660,54 @@ pub(crate) mod tests {
     fn language_requires_complete_capability_and_syncs_on_boot_zero_and_reconnect() {
         let mut link = Link::new(&cfg());
         let mut now = Instant::now();
-        link.apply(DeviceOp::Put(Key::Set(deck_proto::SetKey::Language), HostLine::Language { value: 3, revision: 2 }), now);
+        link.apply(
+            DeviceOp::Put(
+                Key::Set(deck_proto::SetKey::Language),
+                HostLine::Language {
+                    value: 3,
+                    revision: 2,
+                },
+            ),
+            now,
+        );
         link.link_up(now);
         let opening = written(&mut link, &mut now);
         assert!(opening.iter().all(|line| !line.contains("language")));
         feed(&mut link, HELLO_BOOT, now);
-        assert!(written(&mut link, &mut now).iter().all(|line| !line.contains("language")), "legacy firmware rejects this new message");
-        feed(&mut link, r#"{"m":"hello","v":1,"fw":"sync","sid":314159,"boot":0,"rx":1024,"lang":1,"lang_rev":1,"faces":[]}"#, now);
-        assert!(written(&mut link, &mut now).iter().any(|line| line == r#"{"m":"language","v":3,"rev":2}"#));
+        assert!(
+            written(&mut link, &mut now)
+                .iter()
+                .all(|line| !line.contains("language")),
+            "legacy firmware rejects this new message"
+        );
+        feed(
+            &mut link,
+            r#"{"m":"hello","v":1,"fw":"sync","sid":314159,"boot":0,"rx":1024,"lang":1,"lang_rev":1,"faces":[]}"#,
+            now,
+        );
+        assert!(written(&mut link, &mut now)
+            .iter()
+            .any(|line| line == r#"{"m":"language","v":3,"rev":2}"#));
         // A same-value hello still acknowledges the protocol after a timeout,
         // when the device may have cleared its host-support flag.
-        feed(&mut link, r#"{"m":"hello","v":1,"fw":"sync","sid":314159,"boot":0,"rx":1024,"lang":3,"lang_rev":2,"faces":[]}"#, now);
-        assert!(written(&mut link, &mut now).iter().any(|line| line.contains("language")));
+        feed(
+            &mut link,
+            r#"{"m":"hello","v":1,"fw":"sync","sid":314159,"boot":0,"rx":1024,"lang":3,"lang_rev":2,"faces":[]}"#,
+            now,
+        );
+        assert!(written(&mut link, &mut now)
+            .iter()
+            .any(|line| line.contains("language")));
         link.link_down(now, "test");
         assert!(!link.view().set_allowed(deck_proto::SetKey::Language));
         link.link_up(now);
         written(&mut link, &mut now);
         feed(&mut link, HELLO_BOOT, now);
-        assert!(written(&mut link, &mut now).iter().all(|line| !line.contains("language")), "a previous capable deck must not authorize a legacy replacement");
+        assert!(
+            written(&mut link, &mut now)
+                .iter()
+                .all(|line| !line.contains("language")),
+            "a previous capable deck must not authorize a legacy replacement"
+        );
     }
-
 }

@@ -272,7 +272,10 @@ impl Inner {
                         continue;
                     }
                     let lower = line.to_ascii_lowercase();
-                    if lower.contains("error") || lower.contains("traceback") || lower.contains("failed") {
+                    if lower.contains("error")
+                        || lower.contains("traceback")
+                        || lower.contains("failed")
+                    {
                         tracing::warn!(pid, "mlx tts: {line}");
                     } else {
                         tracing::debug!(pid, "mlx tts: {line}");
@@ -330,7 +333,11 @@ impl Inner {
                 b'H' => {
                     let v: serde_json::Value = serde_json::from_slice(&payload).unwrap_or_default();
                     current = v["id"].as_u64();
-                    tracing::debug!(id = current, first_ms = v["first_ms"].as_u64(), "mlx tts: audio starts");
+                    tracing::debug!(
+                        id = current,
+                        first_ms = v["first_ms"].as_u64(),
+                        "mlx tts: audio starts"
+                    );
                 }
                 b'P' => {
                     let Some(id) = current else { continue };
@@ -384,7 +391,11 @@ impl Inner {
             .as_mut()
             .and_then(|c| c.try_wait().ok().flatten())
             .and_then(|s| s.code());
-        tracing::warn!(why, code, "mlx tts: sidecar ended; the fallback engine speaks until it is back");
+        tracing::warn!(
+            why,
+            code,
+            "mlx tts: sidecar ended; the fallback engine speaks until it is back"
+        );
         st.child = None;
         st.stdin = None;
         st.ready = None;
@@ -524,7 +535,10 @@ impl TtsEngine for SidecarTts {
         }
         let (id, format, voice) = {
             let mut st = self.inner.state.lock().unwrap();
-            let ready = st.ready.clone().ok_or_else(|| AudioError::Engine("mlx tts: not ready".into()))?;
+            let ready = st
+                .ready
+                .clone()
+                .ok_or_else(|| AudioError::Engine("mlx tts: not ready".into()))?;
             let id = st.next_id;
             st.next_id += 1;
             let voice = Self::map_voice(&self.voice_list(Some(&ready)), req.voice.as_deref());
@@ -629,10 +643,14 @@ while True:
 "#;
 
     fn python() -> Option<PathBuf> {
-        ["/usr/bin/python3", "/usr/local/bin/python3", "/opt/homebrew/bin/python3"]
-            .iter()
-            .map(PathBuf::from)
-            .find(|p| p.exists())
+        [
+            "/usr/bin/python3",
+            "/usr/local/bin/python3",
+            "/opt/homebrew/bin/python3",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .find(|p| p.exists())
     }
 
     fn fake_cfg(model: &str) -> Option<SidecarConfig> {
@@ -665,10 +683,21 @@ while True:
 
     #[test]
     fn voices_map_exactly_or_stably_by_name() {
-        let voices: Vec<String> = ["Ryan", "Aiden", "Vivian", "Serena"].map(String::from).to_vec();
-        assert_eq!(SidecarTts::map_voice(&voices, Some("aiden")).as_deref(), Some("Aiden"));
-        assert_eq!(SidecarTts::map_voice(&voices, None).as_deref(), Some("Ryan"));
-        assert_eq!(SidecarTts::map_voice(&voices, Some("  ")).as_deref(), Some("Ryan"));
+        let voices: Vec<String> = ["Ryan", "Aiden", "Vivian", "Serena"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(
+            SidecarTts::map_voice(&voices, Some("aiden")).as_deref(),
+            Some("Aiden")
+        );
+        assert_eq!(
+            SidecarTts::map_voice(&voices, None).as_deref(),
+            Some("Ryan")
+        );
+        assert_eq!(
+            SidecarTts::map_voice(&voices, Some("  ")).as_deref(),
+            Some("Ryan")
+        );
         let a = SidecarTts::map_voice(&voices, Some("Samantha")).unwrap();
         let b = SidecarTts::map_voice(&voices, Some("Samantha")).unwrap();
         assert_eq!(a, b, "stable");
@@ -678,8 +707,14 @@ while True:
             .iter()
             .map(|n| SidecarTts::map_voice(&voices, Some(n)).unwrap())
             .collect();
-        assert!(mapped.len() >= 2, "four pool names do not all collapse onto one voice: {mapped:?}");
-        assert_eq!(SidecarTts::map_voice(&[], Some("Kore")).as_deref(), Some("Kore"));
+        assert!(
+            mapped.len() >= 2,
+            "four pool names do not all collapse onto one voice: {mapped:?}"
+        );
+        assert_eq!(
+            SidecarTts::map_voice(&[], Some("Kore")).as_deref(),
+            Some("Kore")
+        );
         assert_eq!(SidecarTts::map_voice(&[], None), None);
     }
 
@@ -703,11 +738,19 @@ while True:
             return;
         };
         let engine = SidecarTts::new(cfg, None);
-        assert!(engine.wait_ready(Duration::from_secs(10)), "{:?}", engine.health());
+        assert!(
+            engine.wait_ready(Duration::from_secs(10)),
+            "{:?}",
+            engine.health()
+        );
         assert_eq!(engine.health(), Health::Ready);
         assert_eq!(engine.info().name, "mlx");
         assert_eq!(
-            engine.voices().iter().map(|v| v.id.as_str()).collect::<Vec<_>>(),
+            engine
+                .voices()
+                .iter()
+                .map(|v| v.id.as_str())
+                .collect::<Vec<_>>(),
             ["Ryan", "Aiden", "Vivian"]
         );
 
@@ -775,7 +818,11 @@ while True:
         let (fake, _handle) = super::super::fakes::FakeTts::new();
         let engine = SidecarTts::new(cfg, Some(Arc::new(fake)));
         assert!(!engine.wait_ready(Duration::from_secs(10)));
-        assert!(matches!(engine.health(), Health::Down(_)), "{:?}", engine.health());
+        assert!(
+            matches!(engine.health(), Health::Down(_)),
+            "{:?}",
+            engine.health()
+        );
         // The fallback takes the utterance rather than it being dropped.
         let job = engine.synthesize(&TtsRequest {
             text: "hello".into(),

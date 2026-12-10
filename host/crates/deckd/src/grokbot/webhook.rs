@@ -109,7 +109,10 @@ pub fn url_problem(url: &str) -> Option<&'static str> {
     if url.len() > 2048 {
         return Some("the webhook URL is longer than 2048 characters");
     }
-    if url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '\\') {
+    if url
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '\\')
+    {
         return Some("the webhook URL has a space, a quote or a control character in it");
     }
     let lower = url.to_ascii_lowercase();
@@ -203,7 +206,9 @@ pub fn curl() -> PathBuf {
 pub fn status_of(output: &[u8]) -> Option<u16> {
     let text = String::from_utf8_lossy(output);
     let last = text.trim_end().rsplit('\n').next()?.trim();
-    last.parse::<u16>().ok().filter(|status| (100..600).contains(status))
+    last.parse::<u16>()
+        .ok()
+        .filter(|status| (100..600).contains(status))
 }
 
 /// Make the call. Blocking: the module runs it on the blocking pool.
@@ -277,13 +282,20 @@ mod tests {
         assert!(cfg.contains("url = \"https://hooks.example.com/routines/abc?x=1\"\n"));
         assert!(cfg.contains("header = \"Authorization: Bearer sk-secret\"\n"));
         // JSON's own escapes survive curl's quoting.
-        assert!(cfg.contains(r#"data-binary = "{\"text\":\"say \\\"hi\\\"\\nnow\"}""#), "{cfg}");
+        assert!(
+            cfg.contains(r#"data-binary = "{\"text\":\"say \\\"hi\\\"\\nnow\"}""#),
+            "{cfg}"
+        );
         assert!(cfg.contains("proto = \"=https,http\"\n"));
         assert!(cfg.contains("write-out = \"\\n%{http_code}\"\n"));
         assert!(cfg.contains("max-time = 15\n"));
         // Debug shows the host and nothing else.
         let shown = format!("{:?}", post());
-        assert!(shown.contains("hooks.example.com") && !shown.contains("secret") && !shown.contains("abc"));
+        assert!(
+            shown.contains("hooks.example.com")
+                && !shown.contains("secret")
+                && !shown.contains("abc")
+        );
     }
 
     #[test]
@@ -297,7 +309,10 @@ mod tests {
         assert!(url_problem("https://a.example/x y").is_some());
         assert!(url_problem("https://a.example/\"x").is_some());
         assert!(url_problem("").is_some());
-        assert_eq!(host("https://user:pw@hooks.example.com:8443/a/b?c"), "hooks.example.com:8443");
+        assert_eq!(
+            host("https://user:pw@hooks.example.com:8443/a/b?c"),
+            "hooks.example.com:8443"
+        );
     }
 
     #[test]
@@ -306,11 +321,20 @@ mod tests {
         assert_eq!(status_of(b"\n401"), Some(401));
         assert_eq!(status_of(b"\n000"), None);
         assert_eq!(status_of(b""), None);
-        assert_eq!(Outcome::Refused(401).reason().as_deref(), Some("webhook_401"));
+        assert_eq!(
+            Outcome::Refused(401).reason().as_deref(),
+            Some("webhook_401")
+        );
         assert_eq!(Outcome::Accepted(200).reason(), None);
-        let timeout = Outcome::Failed { exit: Some(28), why: "timed out".into() };
+        let timeout = Outcome::Failed {
+            exit: Some(28),
+            why: "timed out".into(),
+        };
         assert_eq!(timeout.reason().as_deref(), Some("webhook_timeout"));
-        let gone = Outcome::Failed { exit: Some(6), why: "no host".into() };
+        let gone = Outcome::Failed {
+            exit: Some(6),
+            why: "no host".into(),
+        };
         assert_eq!(gone.reason().as_deref(), Some("webhook_unreachable"));
     }
 
@@ -335,7 +359,11 @@ mod tests {
             }
             let length: usize = head
                 .iter()
-                .find_map(|h| h.to_ascii_lowercase().strip_prefix("content-length: ").map(str::to_string))
+                .find_map(|h| {
+                    h.to_ascii_lowercase()
+                        .strip_prefix("content-length: ")
+                        .map(str::to_string)
+                })
                 .and_then(|n| n.parse().ok())
                 .unwrap_or(0);
             let mut body = vec![0; length];
@@ -357,7 +385,10 @@ mod tests {
         let (head, body) = server.join().unwrap();
         assert_eq!(outcome, Outcome::Refused(401));
         assert_eq!(head[0], "POST /routine HTTP/1.1");
-        assert!(head.iter().any(|h| h == "Authorization: Bearer k-123"), "{head:?}");
+        assert!(
+            head.iter().any(|h| h == "Authorization: Bearer k-123"),
+            "{head:?}"
+        );
         assert!(head.iter().any(|h| h == "Content-Type: application/json"));
         assert_eq!(body, r#"{"text":"hello"}"#);
     }

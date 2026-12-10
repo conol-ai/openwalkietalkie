@@ -39,7 +39,9 @@ fn the_deck_page_says_only_that_the_deck_is_linked_and_every_other_page_says_how
     for screen in OTHER_PAGES {
         let card = foot(&device, true, screen);
         assert_eq!((card.linked, card.tone), (true, Tone::Green), "{screen:?}");
-        let details = card.details.expect("every other page says how it is linked");
+        let details = card
+            .details
+            .expect("every other page says how it is linked");
         assert_eq!(
             details,
             FootDetails {
@@ -160,22 +162,41 @@ fn the_service_strip_is_over_every_page_but_the_deck_and_the_boards() {
         Screen::LocalApi,
     ] {
         let absent = Some(Strip::NoService(not_running));
-        assert_eq!(strip(false, false, not_running, screen), absent, "{screen:?}");
+        assert_eq!(
+            strip(false, false, not_running, screen),
+            absent,
+            "{screen:?}"
+        );
         // Not running says it all: there is nothing to read again from.
-        assert_eq!(strip(false, true, not_running, screen), absent, "{screen:?}");
-        assert_eq!(strip(true, true, not_running, screen), Some(Strip::Resync), "{screen:?}");
+        assert_eq!(
+            strip(false, true, not_running, screen),
+            absent,
+            "{screen:?}"
+        );
+        assert_eq!(
+            strip(true, true, not_running, screen),
+            Some(Strip::Resync),
+            "{screen:?}"
+        );
         assert_eq!(strip(true, false, not_running, screen), None, "{screen:?}");
     }
     // The Deck page says the service is not running in a section of its
     // own; a mirror being read again it says nothing about, so the strip
     // does.
     assert_eq!(strip(false, false, not_running, Screen::Deck), None);
-    assert_eq!(strip(true, true, not_running, Screen::Deck), Some(Strip::Resync));
+    assert_eq!(
+        strip(true, true, not_running, Screen::Deck),
+        Some(Strip::Resync)
+    );
     assert_eq!(strip(true, false, not_running, Screen::Deck), None);
     // The harness's boards draw parts and the menu, never the frame's state.
     for screen in [Screen::Kit, Screen::MenuPreview] {
         for (connected, resyncing) in [(false, false), (false, true), (true, true)] {
-            assert_eq!(strip(connected, resyncing, not_running, screen), None, "{screen:?}");
+            assert_eq!(
+                strip(connected, resyncing, not_running, screen),
+                None,
+                "{screen:?}"
+            );
         }
     }
 }
@@ -186,8 +207,14 @@ fn the_strip_says_why_no_service_answers_as_the_deck_page_does() {
     // Never set up, held by macOS for the owner's approval, set up and
     // stopped: each is its own strip, in the Deck page's own words.
     for (absent, said) in [
-        (NoService::NotRunning, "The background service is not running"),
-        (NoService::NotInstalled, "The background service is not installed"),
+        (
+            NoService::NotRunning,
+            "The background service is not running",
+        ),
+        (
+            NoService::NotInstalled,
+            "The background service is not installed",
+        ),
         (
             NoService::AwaitingApproval,
             "The background service is waiting for your approval",

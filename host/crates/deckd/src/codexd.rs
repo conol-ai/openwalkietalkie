@@ -118,11 +118,22 @@ pub fn socket_path(configured: Option<&str>) -> Option<PathBuf> {
 /// What the shell does with the core or the socket.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
-    Controls { thread: String, settled: bool, controls: SessionControls },
-    Message { thread: String, message: deck_model::MessageMeta, text: String },
+    Controls {
+        thread: String,
+        settled: bool,
+        controls: SessionControls,
+    },
+    Message {
+        thread: String,
+        message: deck_model::MessageMeta,
+        text: String,
+    },
     /// The thread's history, read again when the deck started reading it
     /// (`crate::reader`), in place of the one the store kept.
-    Replace { thread: String, messages: Vec<(deck_model::MessageMeta, String)> },
+    Replace {
+        thread: String,
+        messages: Vec<(deck_model::MessageMeta, String)>,
+    },
     /// `agent.register` for this thread; the shell calls back
     /// [`Model::registered`] with the id.
     Register {
@@ -169,7 +180,11 @@ pub enum Effect {
         params: Value,
     },
     /// Deliver an async question reply, retaining the question on failure.
-    AsyncReply { thread: String, key: String, text: String },
+    AsyncReply {
+        thread: String,
+        key: String,
+        text: String,
+    },
     /// The account's rate-limit windows, for the Usage face
     /// (`crate::usage`): `account/rateLimits/updated`.
     Usage(Vec<crate::usage::Window>),
@@ -274,44 +289,82 @@ pub struct Model {
 
 impl Model {
     fn settings(&mut self, thread: &str, value: &Value) -> Vec<Effect> {
-        let Some(t) = self.threads.get_mut(thread) else { return Vec::new(); };
-        let Some(model) = value["model"].as_str() else { return Vec::new(); };
+        let Some(t) = self.threads.get_mut(thread) else {
+            return Vec::new();
+        };
+        let Some(model) = value["model"].as_str() else {
+            return Vec::new();
+        };
         let controls = SessionControls {
             model: model.into(),
-            effort: value.get("effort").and_then(Value::as_str).or_else(|| value.get("reasoningEffort").and_then(Value::as_str)).unwrap_or_default().into(),
+            effort: value
+                .get("effort")
+                .and_then(Value::as_str)
+                .or_else(|| value.get("reasoningEffort").and_then(Value::as_str))
+                .unwrap_or_default()
+                .into(),
             models: self.catalog.clone(),
             editable: !self.settings_unavailable && !self.catalog.is_empty(),
-            note: if self.settings_unavailable { "Update Codex to enable model and effort selection.".into() }
-                else if self.catalog.is_empty() { "Model catalog unavailable. Reconnect Codex and try again.".into() }
-                else { String::new() },
+            note: if self.settings_unavailable {
+                "Update Codex to enable model and effort selection.".into()
+            } else if self.catalog.is_empty() {
+                "Model catalog unavailable. Reconnect Codex and try again.".into()
+            } else {
+                String::new()
+            },
         };
-        if t.controls == controls { return Vec::new(); }
+        if t.controls == controls {
+            return Vec::new();
+        }
         t.controls = controls.clone();
-        vec![Effect::Controls { thread: thread.into(), settled: false, controls }]
+        vec![Effect::Controls {
+            thread: thread.into(),
+            settled: false,
+            controls,
+        }]
     }
 
     /// Validate a device event against this connection's own thread and catalog.
     fn settings_change(&self, agent: &str, model: &str, effort: &str) -> Option<(String, Value)> {
-        let (thread, t) = self.threads.iter().find(|(_, t)| t.agent.as_ref().is_some_and(|a| a.0 == agent))?;
-        if !t.controls.editable { return None; }
+        let (thread, t) = self
+            .threads
+            .iter()
+            .find(|(_, t)| t.agent.as_ref().is_some_and(|a| a.0 == agent))?;
+        if !t.controls.editable {
+            return None;
+        }
         let option = self.catalog.iter().find(|m| m.id == model)?;
-        if !option.efforts.iter().any(|e| e == effort) && !(effort.is_empty() && option.efforts.is_empty()) { return None; }
+        if !option.efforts.iter().any(|e| e == effort)
+            && !(effort.is_empty() && option.efforts.is_empty())
+        {
+            return None;
+        }
         let mut params = json!({"threadId": thread, "model": model});
-        if !effort.is_empty() { params["effort"] = json!(effort); }
+        if !effort.is_empty() {
+            params["effort"] = json!(effort);
+        }
         Some((thread.clone(), params))
     }
 
     fn record_message(&mut self, thread: &str, message: deck_model::MessageMeta, text: String) {
-        let Some(t) = self.threads.get_mut(thread) else { return; };
+        let Some(t) = self.threads.get_mut(thread) else {
+            return;
+        };
         let text = sanitize::cut(&text, 64 * 1024);
         if let Some(old) = t.messages.iter_mut().find(|(m, _)| m.id == message.id) {
-            if old == &(message.clone(), text.clone()) { return; }
+            if old == &(message.clone(), text.clone()) {
+                return;
+            }
             *old = (message.clone(), text);
         } else {
             t.messages.push((message.clone(), text));
-            if t.messages.len() > 64 { t.messages.remove(0); }
+            if t.messages.len() > 64 {
+                t.messages.remove(0);
+            }
         }
-        if !t.dirty_messages.contains(&message.id) { t.dirty_messages.push(message.id); }
+        if !t.dirty_messages.contains(&message.id) {
+            t.dirty_messages.push(message.id);
+        }
     }
 
     /// At most one delivery per item per 400 ms, retaining arrival order.
@@ -320,7 +373,11 @@ impl Model {
         for (thread, t) in &mut self.threads {
             for id in std::mem::take(&mut t.dirty_messages) {
                 if let Some((message, text)) = t.messages.iter().find(|(m, _)| m.id == id) {
-                    effects.push(Effect::Message { thread: thread.clone(), message: message.clone(), text: text.clone() });
+                    effects.push(Effect::Message {
+                        thread: thread.clone(),
+                        message: message.clone(),
+                        text: text.clone(),
+                    });
                 }
             }
         }
@@ -354,7 +411,9 @@ impl Model {
         let mut entered = Vec::new();
         for (id, was) in before {
             let now = self.reads(&id);
-            let Some(t) = self.threads.get_mut(&id) else { continue; };
+            let Some(t) = self.threads.get_mut(&id) else {
+                continue;
+            };
             if now && !was {
                 t.refill = true;
                 t.frozen.clear();
@@ -376,18 +435,31 @@ impl Model {
             return;
         }
         if method == "turn/plan/updated" {
-            if let (Some(turn), Some(plan)) = (params["turnId"].as_str(), deck_model::workflow::Plan::codex(params)) {
-                if self.active_turn(thread).is_some_and(|active| active != turn) {
+            if let (Some(turn), Some(plan)) = (
+                params["turnId"].as_str(),
+                deck_model::workflow::Plan::codex(params),
+            ) {
+                if self
+                    .active_turn(thread)
+                    .is_some_and(|active| active != turn)
+                {
                     return;
                 }
                 let text = plan.text();
-                self.record_message(thread, deck_model::MessageMeta { summary: None, images: Vec::new(),
-                    activity: None,
-                    id: format!("plan:{turn}"),
-                    role: deck_model::ChatRole::Tool,
-                    streaming: false,
-                    runs: None, plan: Some(plan),
-                }, text);
+                self.record_message(
+                    thread,
+                    deck_model::MessageMeta {
+                        summary: None,
+                        images: Vec::new(),
+                        activity: None,
+                        id: format!("plan:{turn}"),
+                        role: deck_model::ChatRole::Tool,
+                        streaming: false,
+                        runs: None,
+                        plan: Some(plan),
+                    },
+                    text,
+                );
             }
         } else if matches!(method, "item/started" | "item/completed") {
             // A completed item comes whole, so it takes the place of a
@@ -402,10 +474,19 @@ impl Model {
             if let Some((meta, text)) = chat_item(&params["item"], method == "item/started") {
                 self.record_message(thread, meta, text);
             }
-        } else if matches!(method, "item/agentMessage/delta" | "item/commandExecution/outputDelta") {
-            let Some(id) = params["itemId"].as_str() else { return; };
-            let Some(delta) = params["delta"].as_str() else { return; };
-            let Some(t) = self.threads.get_mut(thread) else { return; };
+        } else if matches!(
+            method,
+            "item/agentMessage/delta" | "item/commandExecution/outputDelta"
+        ) {
+            let Some(id) = params["itemId"].as_str() else {
+                return;
+            };
+            let Some(delta) = params["delta"].as_str() else {
+                return;
+            };
+            let Some(t) = self.threads.get_mut(thread) else {
+                return;
+            };
             if t.frozen.contains(id) {
                 return;
             }
@@ -422,13 +503,31 @@ impl Model {
                 t.frozen.insert(id.to_string());
                 return;
             }
-            let (meta, mut text) = previous.unwrap_or_else(|| (deck_model::MessageMeta { summary: None, images: Vec::new(),
-                activity: None,
-                runs: None, plan: None,
-                id: id.into(), role: if method == "item/agentMessage/delta" { deck_model::ChatRole::Assistant } else { deck_model::ChatRole::Tool }, streaming: true,
-            }, String::new()));
-            if text == "Working…" { text.clear(); }
-            if text.len() < 64 * 1024 { text.push_str(delta); }
+            let (meta, mut text) = previous.unwrap_or_else(|| {
+                (
+                    deck_model::MessageMeta {
+                        summary: None,
+                        images: Vec::new(),
+                        activity: None,
+                        runs: None,
+                        plan: None,
+                        id: id.into(),
+                        role: if method == "item/agentMessage/delta" {
+                            deck_model::ChatRole::Assistant
+                        } else {
+                            deck_model::ChatRole::Tool
+                        },
+                        streaming: true,
+                    },
+                    String::new(),
+                )
+            });
+            if text == "Working…" {
+                text.clear();
+            }
+            if text.len() < 64 * 1024 {
+                text.push_str(delta);
+            }
             self.record_message(thread, meta, text);
         } else if matches!(method, "turn/completed" | "turn/failed" | "turn/aborted") {
             if let Some(t) = self.threads.get_mut(thread) {
@@ -438,7 +537,9 @@ impl Model {
                         if meta.role == deck_model::ChatRole::Tool {
                             meta.activity = Some(deck_model::workflow::ActivityStatus::Stopped);
                         }
-                        if !t.dirty_messages.contains(&meta.id) { t.dirty_messages.push(meta.id.clone()); }
+                        if !t.dirty_messages.contains(&meta.id) {
+                            t.dirty_messages.push(meta.id.clone());
+                        }
                     }
                 }
             }
@@ -498,13 +599,20 @@ impl Model {
         for thread in listed {
             let known = self.threads.contains_key(&thread.id);
             if !known {
-                let state = if thread.active { AgentState::Working } else { AgentState::Idle };
-                self.threads.insert(thread.id.clone(), Thread {
-                    async_questions: thread.async_questions.clone(),
-                    active_turn: thread.active_turn.clone(),
-                    base_state: Some(state),
-                    ..Thread::default()
-                });
+                let state = if thread.active {
+                    AgentState::Working
+                } else {
+                    AgentState::Idle
+                };
+                self.threads.insert(
+                    thread.id.clone(),
+                    Thread {
+                        async_questions: thread.async_questions.clone(),
+                        active_turn: thread.active_turn.clone(),
+                        base_state: Some(state),
+                        ..Thread::default()
+                    },
+                );
                 effects.push(Effect::Register {
                     thread: thread.id.clone(),
                     name: name_of(thread.name.as_deref(), thread.cwd.as_deref(), &thread.id),
@@ -516,11 +624,15 @@ impl Model {
                     title: None,
                 });
                 if self.reads(&thread.id) {
-                    for (meta, text) in &thread.messages { self.record_message(&thread.id, meta.clone(), text.clone()); }
+                    for (meta, text) in &thread.messages {
+                        self.record_message(&thread.id, meta.clone(), text.clone());
+                    }
                 }
                 effects.extend(self.show_async_question(&thread.id));
             }
-            if let Some(settings) = &thread.settings { effects.extend(self.settings(&thread.id, settings)); }
+            if let Some(settings) = &thread.settings {
+                effects.extend(self.settings(&thread.id, settings));
+            }
         }
         effects.extend(self.flush_messages());
         effects
@@ -533,15 +645,24 @@ impl Model {
             if matches!(method, "item/started" | "item/completed") {
                 if let Some(t) = self.threads.get_mut(&thread) {
                     if let Some(card) = t.async_questions.observe(&params["item"]) {
-                        effects.push(Effect::Clear { thread: thread.clone(), agent: t.agent.clone(), card });
+                        effects.push(Effect::Clear {
+                            thread: thread.clone(),
+                            agent: t.agent.clone(),
+                            card,
+                        });
                     }
                 }
             }
             if let Some(t) = self.threads.get_mut(&thread) {
                 for effect in &mut effects {
-                    if let Effect::Update { state: Some(state), .. } = effect {
+                    if let Effect::Update {
+                        state: Some(state), ..
+                    } = effect
+                    {
                         t.base_state = Some(*state);
-                        if t.async_questions.is_visible() { *state = AgentState::Question; }
+                        if t.async_questions.is_visible() {
+                            *state = AgentState::Question;
+                        }
                     }
                 }
             }
@@ -551,18 +672,38 @@ impl Model {
     }
 
     fn show_async_question(&mut self, thread: &str) -> Vec<Effect> {
-        let Some(t) = self.threads.get_mut(thread) else { return Vec::new(); };
-        if !t.pending.is_empty() { return Vec::new(); }
-        t.async_questions.show().map(|spec| Effect::Card { thread: thread.into(), spec }).into_iter().collect()
+        let Some(t) = self.threads.get_mut(thread) else {
+            return Vec::new();
+        };
+        if !t.pending.is_empty() {
+            return Vec::new();
+        }
+        t.async_questions
+            .show()
+            .map(|spec| Effect::Card {
+                thread: thread.into(),
+                spec,
+            })
+            .into_iter()
+            .collect()
     }
 
     fn async_reply_finished(&mut self, thread: &str, key: &str, delivered: bool) -> Vec<Effect> {
         if delivered {
-            if let Some(t) = self.threads.get_mut(thread) { t.async_questions.resolve(key); }
+            if let Some(t) = self.threads.get_mut(thread) {
+                t.async_questions.resolve(key);
+            }
         }
-        let mut effects = self.threads.get(thread).map(|t| Effect::Update {
-            thread: thread.into(), state: t.base_state, title: None,
-        }).into_iter().collect::<Vec<_>>();
+        let mut effects = self
+            .threads
+            .get(thread)
+            .map(|t| Effect::Update {
+                thread: thread.into(),
+                state: t.base_state,
+                title: None,
+            })
+            .into_iter()
+            .collect::<Vec<_>>();
         effects.extend(self.show_async_question(thread));
         effects
     }
@@ -584,16 +725,23 @@ impl Model {
             };
         }
         let thread = thread_id(method, params).or_else(|| {
-            if method != "turn/plan/updated" { return None; }
+            if method != "turn/plan/updated" {
+                return None;
+            }
             let turn = params["turnId"].as_str()?;
-            let mut matches = self.threads.iter().filter(|(_, t)| t.active_turn.as_deref() == Some(turn));
+            let mut matches = self
+                .threads
+                .iter()
+                .filter(|(_, t)| t.active_turn.as_deref() == Some(turn));
             let (id, _) = matches.next()?;
             matches.next().is_none().then(|| id.clone())
         });
         let Some(thread) = thread else {
             return Vec::new();
         };
-        if method == "thread/settings/updated" { return self.settings(&thread, &params["threadSettings"]); }
+        if method == "thread/settings/updated" {
+            return self.settings(&thread, &params["threadSettings"]);
+        }
         self.chat_notification(&thread, method, params);
         match method {
             "thread/started" => {
@@ -758,7 +906,8 @@ impl Model {
                             state: Some(AgentState::Working),
                             // A clarification answer continues the same task;
                             // its transport envelope is never a roster title.
-                            title: questions::parse_reply(&text).is_none()
+                            title: questions::parse_reply(&text)
+                                .is_none()
                                 .then(|| sanitize::cut(&sanitize::collapse(&text), TITLE_MAX)),
                         }]
                     }
@@ -826,7 +975,14 @@ impl Model {
             if let Some(thread) = thread_id(method, params) {
                 if let Some(t) = self.threads.get_mut(&thread) {
                     if let Some(card) = t.async_questions.pause() {
-                        effects.insert(0, Effect::Clear { thread, agent: t.agent.clone(), card });
+                        effects.insert(
+                            0,
+                            Effect::Clear {
+                                thread,
+                                agent: t.agent.clone(),
+                                card,
+                            },
+                        );
                     }
                 }
             }
@@ -907,9 +1063,17 @@ impl Model {
 
     /// The operator answered a card of this thread.
     pub fn answered(&mut self, thread: &str, card: CardId, answer: &Answer) -> Vec<Effect> {
-        if let Some(q) = self.threads.get_mut(thread).and_then(|t| t.async_questions.answered(card)) {
+        if let Some(q) = self
+            .threads
+            .get_mut(thread)
+            .and_then(|t| t.async_questions.answered(card))
+        {
             return match q.reply(answer) {
-                Some(text) => vec![Effect::AsyncReply { thread: thread.into(), key: q.key, text }],
+                Some(text) => vec![Effect::AsyncReply {
+                    thread: thread.into(),
+                    key: q.key,
+                    text,
+                }],
                 None => self.show_async_question(thread),
             };
         }
@@ -1037,7 +1201,11 @@ impl Model {
                     })
                     .collect();
                 if let Some(card) = t.async_questions.pause() {
-                    effects.push(Effect::Clear { thread: thread.into(), agent: t.agent.clone(), card });
+                    effects.push(Effect::Clear {
+                        thread: thread.into(),
+                        agent: t.agent.clone(),
+                        card,
+                    });
                 }
                 effects.push(Effect::Release {
                     thread: thread.to_string(),
@@ -1057,38 +1225,100 @@ fn chat_item(item: &Value, streaming: bool) -> Option<(deck_model::MessageMeta, 
     let images = crate::chat_images::codex(item);
     let (role, text) = match item["type"].as_str()? {
         "userMessage" | "user_message" => {
-            let text = user_message_text(item).or_else(|| (!images.is_empty()).then(String::new))
-                .or_else(|| crate::chat_images::has_images(&item["content"]).then(|| "[Image preview unavailable]".into()))?;
+            let text = user_message_text(item)
+                .or_else(|| (!images.is_empty()).then(String::new))
+                .or_else(|| {
+                    crate::chat_images::has_images(&item["content"])
+                        .then(|| "[Image preview unavailable]".into())
+                })?;
             (ChatRole::User, questions::reply_text(&text).unwrap_or(text))
         }
-        "agentMessage" | "agent_message" => (ChatRole::Assistant, questions::question_text(item)
-            .unwrap_or_else(|| item["text"].as_str().filter(|s| !s.is_empty()).unwrap_or("Working…").to_string())),
+        "agentMessage" | "agent_message" => (
+            ChatRole::Assistant,
+            questions::question_text(item).unwrap_or_else(|| {
+                item["text"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Working…")
+                    .to_string()
+            }),
+        ),
         "commandExecution" => {
             let command = item["command"].as_str().unwrap_or("Command");
             let output = item["aggregatedOutput"].as_str().unwrap_or_default();
-            let status = item["status"].as_str().unwrap_or(if streaming { "in progress" } else { "completed" });
-            (ChatRole::Tool, format!("**Command · {status}**\n\n```\n{command}\n```\n\n{}", sanitize::cut(output, 8192)))
+            let status = item["status"].as_str().unwrap_or(if streaming {
+                "in progress"
+            } else {
+                "completed"
+            });
+            (
+                ChatRole::Tool,
+                format!(
+                    "**Command · {status}**\n\n```\n{command}\n```\n\n{}",
+                    sanitize::cut(output, 8192)
+                ),
+            )
         }
         "fileChange" => {
             let mut text = String::from("**File changes**\n");
             for change in item["changes"].as_array().into_iter().flatten() {
-                if let Some(path) = change["path"].as_str() { text.push_str(&format!("\n- `{path}`")); }
-                if let Some(diff) = change["diff"].as_str() { text.push_str(&format!("\n\n```diff\n{}\n```", sanitize::cut(diff, 4096))); }
+                if let Some(path) = change["path"].as_str() {
+                    text.push_str(&format!("\n- `{path}`"));
+                }
+                if let Some(diff) = change["diff"].as_str() {
+                    text.push_str(&format!("\n\n```diff\n{}\n```", sanitize::cut(diff, 4096)));
+                }
             }
             (ChatRole::Tool, sanitize::cut(&text, 8192))
         }
         "mcpToolCall" | "dynamicToolCall" => {
-            let name = item["tool"].as_str().or_else(|| item["name"].as_str()).unwrap_or("Tool call");
-            let status = item["status"].as_str().unwrap_or(if streaming { "in progress" } else { "completed" });
-            let output = item["result"]["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("\n");
-            (ChatRole::Tool, format!("**{name} · {status}**\n\n{}", sanitize::cut(&output, 8192)))
+            let name = item["tool"]
+                .as_str()
+                .or_else(|| item["name"].as_str())
+                .unwrap_or("Tool call");
+            let status = item["status"].as_str().unwrap_or(if streaming {
+                "in progress"
+            } else {
+                "completed"
+            });
+            let output = item["result"]["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| c["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            (
+                ChatRole::Tool,
+                format!("**{name} · {status}**\n\n{}", sanitize::cut(&output, 8192)),
+            )
         }
         "imageView" | "imageGeneration" => (ChatRole::Tool, "**Image**".into()),
-        "webSearch" => (ChatRole::Tool, format!("**Web search**\n\n{}", item["query"].as_str().unwrap_or("Searching the web"))),
+        "webSearch" => (
+            ChatRole::Tool,
+            format!(
+                "**Web search**\n\n{}",
+                item["query"].as_str().unwrap_or("Searching the web")
+            ),
+        ),
         _ => return None,
     };
-    let activity = (role == ChatRole::Tool).then(|| deck_model::workflow::ActivityStatus::provider(item["status"].as_str(), streaming));
-    Some((deck_model::MessageMeta { summary: None, images, activity, runs: None, plan: None, id, role, streaming: streaming && role != ChatRole::User }, sanitize::cut(&text, 64 * 1024)))
+    let activity = (role == ChatRole::Tool).then(|| {
+        deck_model::workflow::ActivityStatus::provider(item["status"].as_str(), streaming)
+    });
+    Some((
+        deck_model::MessageMeta {
+            summary: None,
+            images,
+            activity,
+            runs: None,
+            plan: None,
+            id,
+            role,
+            streaming: streaming && role != ChatRole::User,
+        },
+        sanitize::cut(&text, 64 * 1024),
+    ))
 }
 
 /// One row of the daemon's loaded-thread list, as [`Model::loaded`] takes it.
@@ -1110,11 +1340,16 @@ impl LoadedThread {
     pub fn from_thread(value: &Value) -> Option<LoadedThread> {
         let id = value["id"].as_str().filter(|s| !s.is_empty())?;
         let mut async_questions = questions::Questions::default();
-        for item in value["turns"].as_array().into_iter().flatten()
-            .flat_map(|turn| turn["items"].as_array().into_iter().flatten()) {
+        for item in value["turns"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|turn| turn["items"].as_array().into_iter().flatten())
+        {
             async_questions.observe(item);
         }
-        Some(LoadedThread { settings: None,
+        Some(LoadedThread {
+            settings: None,
             async_questions,
             id: id.to_string(),
             name: value["name"]
@@ -1130,13 +1365,26 @@ impl LoadedThread {
                 }),
             cwd: value["cwd"].as_str().map(str::to_string),
             active: value["status"]["type"].as_str() == Some("active"),
-            active_turn: value["turns"].as_array().into_iter().flatten().rev()
+            active_turn: value["turns"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .rev()
                 .find(|turn| turn["status"] == "inProgress")
-                .and_then(|turn| turn["id"].as_str()).map(str::to_string),
-            messages: value["turns"].as_array().into_iter().flatten().rev()
+                .and_then(|turn| turn["id"].as_str())
+                .map(str::to_string),
+            messages: value["turns"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .rev()
                 .flat_map(|turn| turn["items"].as_array().into_iter().flatten().rev())
                 .filter_map(|item| chat_item(item, item["status"].as_str() == Some("inProgress")))
-                .take(64).collect::<Vec<_>>().into_iter().rev().collect(),
+                .take(64)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect(),
         })
     }
 }
@@ -1554,7 +1802,11 @@ async fn connect(
         .spawn(move || {
             let mut buf = [0u8; 16 * 1024];
             while let Ok(n @ 1..) = runtime.block_on(from_us.read(&mut buf)) {
-                if stdin.write_all(&buf[..n]).and_then(|()| stdin.flush()).is_err() {
+                if stdin
+                    .write_all(&buf[..n])
+                    .and_then(|()| stdin.flush())
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -2017,18 +2269,44 @@ fn ending(model: &mut Model, end: &End) -> Vec<Effect> {
 }
 
 fn model_options(value: &Value) -> Vec<ModelOption> {
-    value["data"].as_array().into_iter().flatten().filter(|m| m["hidden"] != true)
+    value["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["hidden"] != true)
         .filter_map(|m| {
             let id = m["model"].as_str()?.to_string();
-            if id.is_empty() || id.len() > 128 { return None; }
-            let efforts: Vec<String> = m["supportedReasoningEfforts"].as_array().into_iter().flatten()
-                .filter_map(|e| e["reasoningEffort"].as_str()).filter(|e| e.len() <= 16)
-                .take(16).map(str::to_string).collect();
-            let default_effort = m["defaultReasoningEffort"].as_str().filter(|e| efforts.iter().any(|v| v == e))
-                .map(str::to_string).or_else(|| efforts.first().cloned()).unwrap_or_default();
-            Some(ModelOption { label: m["displayName"].as_str().filter(|s| !s.is_empty()).unwrap_or(&id).into(),
-                id, efforts, default_effort })
-        }).take(64).collect()
+            if id.is_empty() || id.len() > 128 {
+                return None;
+            }
+            let efforts: Vec<String> = m["supportedReasoningEfforts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|e| e["reasoningEffort"].as_str())
+                .filter(|e| e.len() <= 16)
+                .take(16)
+                .map(str::to_string)
+                .collect();
+            let default_effort = m["defaultReasoningEffort"]
+                .as_str()
+                .filter(|e| efforts.iter().any(|v| v == e))
+                .map(str::to_string)
+                .or_else(|| efforts.first().cloned())
+                .unwrap_or_default();
+            Some(ModelOption {
+                label: m["displayName"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&id)
+                    .into(),
+                id,
+                efforts,
+                default_effort,
+            })
+        })
+        .take(64)
+        .collect()
 }
 
 async fn read_models(rpc: &Rpc) -> Result<Vec<ModelOption>, String> {
@@ -2036,13 +2314,27 @@ async fn read_models(rpc: &Rpc) -> Result<Vec<ModelOption>, String> {
     let mut cursor = Value::Null;
     let mut seen = std::collections::BTreeSet::new();
     loop {
-        let result = rpc.request("model/list", json!({"limit": 64, "includeHidden": false, "cursor": cursor})).await?;
+        let result = rpc
+            .request(
+                "model/list",
+                json!({"limit": 64, "includeHidden": false, "cursor": cursor}),
+            )
+            .await?;
         for option in model_options(&result) {
-            if !models.iter().any(|m: &ModelOption| m.id == option.id) { models.push(option); }
+            if !models.iter().any(|m: &ModelOption| m.id == option.id) {
+                models.push(option);
+            }
         }
-        if models.len() >= 64 { models.truncate(64); break; }
-        let Some(next) = result["nextCursor"].as_str() else { break; };
-        if !seen.insert(next.to_owned()) { break; }
+        if models.len() >= 64 {
+            models.truncate(64);
+            break;
+        }
+        let Some(next) = result["nextCursor"].as_str() else {
+            break;
+        };
+        if !seen.insert(next.to_owned()) {
+            break;
+        }
         cursor = json!(next);
     }
     Ok(models)
@@ -2057,12 +2349,22 @@ async fn change_settings(rpc: &Rpc, model: &mut Model, thread: &str, params: Val
         Ok(_) => {
             // Read back actual session defaults, without creating a turn or
             // changing any permission, collaboration or terminal settings.
-            match rpc.request("thread/resume", json!({"threadId": thread, "excludeTurns": true})).await {
+            match rpc
+                .request(
+                    "thread/resume",
+                    json!({"threadId": thread, "excludeTurns": true}),
+                )
+                .await
+            {
                 Ok(value) => {
                     let verified = value["model"].as_str() == Some(expected_model.as_str())
-                        && expected_effort.as_deref().is_none_or(|e| value["reasoningEffort"].as_str() == Some(e));
+                        && expected_effort
+                            .as_deref()
+                            .is_none_or(|e| value["reasoningEffort"].as_str() == Some(e));
                     let _ = model.settings(thread, &value);
-                    if !verified { note = Some("Change not confirmed. Refresh and try again."); }
+                    if !verified {
+                        note = Some("Change not confirmed. Refresh and try again.");
+                    }
                 }
                 Err(_) => note = Some("Could not confirm the change. Check the session."),
             }
@@ -2072,13 +2374,25 @@ async fn change_settings(rpc: &Rpc, model: &mut Model, thread: &str, params: Val
             if why.contains("-32601") {
                 model.settings_unavailable = true;
                 note = Some("Update Codex to enable model and effort selection.");
-            } else { note = Some("Codex could not apply this choice. Try another option."); }
+            } else {
+                note = Some("Codex could not apply this choice. Try another option.");
+            }
         }
     }
-    let Some(t) = model.threads.get_mut(thread) else { return Vec::new(); };
-    if let Some(note) = note { t.controls.note = note.into(); }
-    if model.settings_unavailable { t.controls.editable = false; }
-    vec![Effect::Controls { thread: thread.into(), settled: true, controls: t.controls.clone() }]
+    let Some(t) = model.threads.get_mut(thread) else {
+        return Vec::new();
+    };
+    if let Some(note) = note {
+        t.controls.note = note.into();
+    }
+    if model.settings_unavailable {
+        t.controls.editable = false;
+    }
+    vec![Effect::Controls {
+        thread: thread.into(),
+        settled: true,
+        controls: t.controls.clone(),
+    }]
 }
 
 /// `thread/loaded/list`, then `thread/resume` on each id for its name and
@@ -2137,8 +2451,10 @@ async fn loaded_threads(rpc: &Rpc) -> Result<LoadedRoster, String> {
             }
             Err(why) => {
                 tracing::debug!(why, "codexd: thread/resume failed");
-                out.push(LoadedThread { settings: None,
-                    async_questions: questions::Questions::default(), active_turn: None,
+                out.push(LoadedThread {
+                    settings: None,
+                    async_questions: questions::Questions::default(),
+                    active_turn: None,
                     id,
                     name: None,
                     cwd: None,
@@ -2163,7 +2479,12 @@ const USAGE_READ_GAP: Duration = Duration::from_secs(10);
 /// (`crate::dormancy`). A daemon signed in with an API key has no windows
 /// to report, and that is a debug line. What the server pushes on its own
 /// (`account/rateLimits/updated`) is not asked for, and is taken as it is.
-async fn read_rate_limits(api: &Arc<Api>, rpc: &Arc<Rpc>, last: &mut Option<std::time::Instant>, model: &mut Model) {
+async fn read_rate_limits(
+    api: &Arc<Api>,
+    rpc: &Arc<Rpc>,
+    last: &mut Option<std::time::Instant>,
+    model: &mut Model,
+) {
     if !crate::usage::Provider::Codex.enabled(&api.config.load().usage)
         || !api.core.adapters().gate().usage
     {
@@ -2173,7 +2494,10 @@ async fn read_rate_limits(api: &Arc<Api>, rpc: &Arc<Rpc>, last: &mut Option<std:
         return;
     }
     *last = Some(std::time::Instant::now());
-    let account = match rpc.request("account/read", json!({"refreshToken": false})).await {
+    let account = match rpc
+        .request("account/read", json!({"refreshToken": false}))
+        .await
+    {
         Ok(result) => crate::usage::codex_account(&result),
         Err(_) => None,
     };
@@ -2185,7 +2509,11 @@ async fn read_rate_limits(api: &Arc<Api>, rpc: &Arc<Rpc>, last: &mut Option<std:
         Ok(result) => {
             let windows = crate::usage::codex_windows(&result);
             let resets = crate::usage::codex_reset_grants(&result);
-            tracing::debug!(windows = windows.len(), resets = resets.len(), "codexd: account/rateLimits/read");
+            tracing::debug!(
+                windows = windows.len(),
+                resets = resets.len(),
+                "codexd: account/rateLimits/read"
+            );
             feed_usage(api, windows, model.usage_account.clone(), Some(resets)).await;
         }
         Err(why) => {
@@ -2195,7 +2523,12 @@ async fn read_rate_limits(api: &Arc<Api>, rpc: &Arc<Rpc>, last: &mut Option<std:
     }
 }
 
-async fn feed_usage(api: &Arc<Api>, windows: Vec<crate::usage::Window>, account: Option<String>, resets: Option<Vec<crate::usage::ResetGrant>>) {
+async fn feed_usage(
+    api: &Arc<Api>,
+    windows: Vec<crate::usage::Window>,
+    account: Option<String>,
+    resets: Option<Vec<crate::usage::ResetGrant>>,
+) {
     if let Err(e) = api
         .core
         .send(crate::core::handle::CoreMsg::Usage {
@@ -2207,7 +2540,10 @@ async fn feed_usage(api: &Arc<Api>, windows: Vec<crate::usage::Window>, account:
         })
         .await
     {
-        tracing::debug!(code = e.code, "codexd: the core did not take the usage windows");
+        tracing::debug!(
+            code = e.code,
+            "codexd: the core did not take the usage windows"
+        );
     }
 }
 
@@ -2261,7 +2597,11 @@ async fn report_undelivered(
         ok: false,
         reason: Some(why.to_string()),
     });
-    if let Err(e) = api.core.api(principal.clone(), session, false, report).await {
+    if let Err(e) = api
+        .core
+        .api(principal.clone(), session, false, report)
+        .await
+    {
         tracing::debug!(code = e.code, "codexd: agent.order.result refused");
     }
 }
@@ -2282,9 +2622,21 @@ async fn apply(
     let mut effects = std::collections::VecDeque::from(effects);
     while let Some(effect) = effects.pop_front() {
         match effect {
-            Effect::Controls { thread, settled, controls } => {
+            Effect::Controls {
+                thread,
+                settled,
+                controls,
+            } => {
                 if let Some(agent) = model.agent(&thread).cloned() {
-                    let _ = api.core.send(crate::core::CoreMsg::SessionControls { agent, session, settled, controls }).await;
+                    let _ = api
+                        .core
+                        .send(crate::core::CoreMsg::SessionControls {
+                            agent,
+                            session,
+                            settled,
+                            controls,
+                        })
+                        .await;
                 }
             }
             Effect::Register { thread, name, cwd } => {
@@ -2412,19 +2764,42 @@ async fn apply(
                             title_source,
                             since: None,
                             name: None,
-                            meta: None, task: None, subagents: None,
+                            meta: None,
+                            task: None,
+                            subagents: None,
                         }),
                     )
                     .await;
             }
-            Effect::Message { thread, message, text } => {
-                let Some(agent) = model.agent(&thread).cloned() else { continue; };
-                let _ = api.core.api(principal.clone(), session, false, Request::Reply(ReplySet {
-                    agent, text, message: Some(message), speak: false, announce: None, lane: None,
-                })).await;
+            Effect::Message {
+                thread,
+                message,
+                text,
+            } => {
+                let Some(agent) = model.agent(&thread).cloned() else {
+                    continue;
+                };
+                let _ = api
+                    .core
+                    .api(
+                        principal.clone(),
+                        session,
+                        false,
+                        Request::Reply(ReplySet {
+                            agent,
+                            text,
+                            message: Some(message),
+                            speak: false,
+                            announce: None,
+                            lane: None,
+                        }),
+                    )
+                    .await;
             }
             Effect::Replace { thread, messages } => {
-                let Some(agent) = model.agent(&thread).cloned() else { continue; };
+                let Some(agent) = model.agent(&thread).cloned() else {
+                    continue;
+                };
                 if let Err(e) = api.core.chat_replace(session, agent, messages).await {
                     tracing::debug!(code = e.code, "codexd: the history read again was refused");
                 }
@@ -2546,7 +2921,9 @@ async fn apply(
                 // As with a spoken order, the active turn may have completed
                 // between tapping the choice and delivery.
                 let sent = send_to_thread(rpc, model, &thread, &text, &key).await;
-                if let Err(why) = sent { tracing::debug!(why, "codexd: async question reply refused; keeping card"); }
+                if let Err(why) = sent {
+                    tracing::debug!(why, "codexd: async question reply refused; keeping card");
+                }
                 effects.extend(model.async_reply_finished(&thread, &key, sent.is_ok()));
             }
             Effect::Request { method, params } => {
@@ -2584,8 +2961,8 @@ mod tests {
             json!({"id":"g","type":"imageGeneration","result":data}),
             json!({"id":"d","type":"dynamicToolCall","contentItems":[{"type":"inputImage","imageUrl":format!("data:image/png;base64,{data}")}]}),
         ] {
-            let (meta,text) = chat_item(&item,false).unwrap();
-            assert_eq!(meta.images.len(),1);
+            let (meta, text) = chat_item(&item, false).unwrap();
+            assert_eq!(meta.images.len(), 1);
             assert!(!text.contains(&data));
         }
     }
@@ -2595,31 +2972,59 @@ mod tests {
         let mut model = Model::default();
         model.loaded(&[loaded("t1", None, false)]);
         model.registered("t1", AgentId("ag_1".into()));
-        model.notification("turn/started", &json!({"threadId":"t1", "turn":{"id":"turn-1"}}));
+        model.notification(
+            "turn/started",
+            &json!({"threadId":"t1", "turn":{"id":"turn-1"}}),
+        );
         for status in ["pending", "inProgress", "completed"] {
-            model.notification("turn/plan/updated", &json!({"turnId":"turn-1", "plan":[{"step":"Verify", "status":status}]}));
+            model.notification(
+                "turn/plan/updated",
+                &json!({"turnId":"turn-1", "plan":[{"step":"Verify", "status":status}]}),
+            );
         }
         let messages = model.flush_messages();
         assert_eq!(messages.len(), 1);
-        let Effect::Message { thread, message, .. } = &messages[0] else { panic!("plan message"); };
+        let Effect::Message {
+            thread, message, ..
+        } = &messages[0]
+        else {
+            panic!("plan message");
+        };
         assert_eq!(thread, "t1");
         assert_eq!(message.id, "plan:turn-1");
         assert_eq!(message.plan.as_ref().unwrap().completed(), 1);
-        model.notification("turn/started", &json!({"threadId":"t1", "turn":{"id":"turn-2"}}));
+        model.notification(
+            "turn/started",
+            &json!({"threadId":"t1", "turn":{"id":"turn-2"}}),
+        );
         model.notification("turn/plan/updated", &json!({"threadId":"t1", "turnId":"turn-1", "plan":[{"step":"Old plan", "status":"pending"}]}));
         assert!(model.flush_messages().is_empty());
-        model.notification("turn/plan/updated", &json!({"threadId":"t1", "turnId":"turn-2", "plan":[]}));
+        model.notification(
+            "turn/plan/updated",
+            &json!({"threadId":"t1", "turnId":"turn-2", "plan":[]}),
+        );
         let messages = model.flush_messages();
-        let Effect::Message { message, .. } = &messages[0] else { panic!("clear plan"); };
+        let Effect::Message { message, .. } = &messages[0] else {
+            panic!("clear plan");
+        };
         assert!(message.plan.as_ref().unwrap().steps.is_empty());
     }
 
     #[test]
     fn an_account_change_discards_the_old_identity_and_requests_fresh_usage() {
-        let mut model = Model { usage_account: Some("old@example.com".into()), ..Model::default() };
-        assert_eq!(model.notification("account/updated", &json!({"authMode": "chatgpt"})), vec![Effect::RefreshUsage]);
+        let mut model = Model {
+            usage_account: Some("old@example.com".into()),
+            ..Model::default()
+        };
+        assert_eq!(
+            model.notification("account/updated", &json!({"authMode": "chatgpt"})),
+            vec![Effect::RefreshUsage]
+        );
         assert_eq!(model.usage_account, None);
-        assert_eq!(model.notification("account/updated", &json!({"authMode": null})), vec![Effect::RefreshUsage]);
+        assert_eq!(
+            model.notification("account/updated", &json!({"authMode": null})),
+            vec![Effect::RefreshUsage]
+        );
     }
 
     fn answer(choice: Option<u8>, label: Option<&str>, text: Option<&str>) -> Answer {
@@ -2635,8 +3040,10 @@ mod tests {
     }
 
     fn loaded(id: &str, name: Option<&str>, active: bool) -> LoadedThread {
-        LoadedThread { settings: None,
-            async_questions: questions::Questions::default(), active_turn: None,
+        LoadedThread {
+            settings: None,
+            async_questions: questions::Questions::default(),
+            active_turn: None,
             id: id.into(),
             name: name.map(str::to_string),
             cwd: Some("/Users/t/code/api".into()),
@@ -2653,9 +3060,12 @@ mod tests {
 
     #[test]
     fn structured_answers_have_the_same_readable_view_live_and_after_reconnect() {
-        let raw = format!("<send_user_message_question_reply>{}</send_user_message_question_reply>",
-            json!([{"question":"Which database?", "answer":"SQLite", "questionItemId":"private-id"}]));
-        let item = json!({"id":"answer","type":"userMessage","content":[{"type":"text","text":raw}]});
+        let raw = format!(
+            "<send_user_message_question_reply>{}</send_user_message_question_reply>",
+            json!([{"question":"Which database?", "answer":"SQLite", "questionItemId":"private-id"}])
+        );
+        let item =
+            json!({"id":"answer","type":"userMessage","content":[{"type":"text","text":raw}]});
         let (meta, shown) = chat_item(&item, false).unwrap();
         assert_eq!(meta.role, deck_model::ChatRole::User);
         assert!(shown.starts_with("### Your answer"));
@@ -2663,8 +3073,10 @@ mod tests {
         // The underlying text still carries the exact protocol needed by Codex.
         assert_eq!(user_message_text(&item).unwrap(), raw);
 
-        let history = LoadedThread::from_thread(&json!({"id":"t1", "cwd":"/projects/demo", "preview":raw,
-            "turns":[{"items":[item]}]})).unwrap();
+        let history =
+            LoadedThread::from_thread(&json!({"id":"t1", "cwd":"/projects/demo", "preview":raw,
+            "turns":[{"items":[item]}]}))
+            .unwrap();
         assert_eq!(history.name, None);
         assert_eq!(history.messages[0].1, shown);
 
@@ -2672,16 +3084,28 @@ mod tests {
         model.loaded(&[loaded("t1", None, false)]);
         let params = json!({"threadId":"t1","item":item});
         let effects = model.notification("item/started", &params);
-        assert!(effects.iter().any(|e| matches!(e, Effect::Update { title: None, .. })));
-        assert!(!effects.iter().any(|e| matches!(e, Effect::Update { title: Some(_), .. })));
+        assert!(effects
+            .iter()
+            .any(|e| matches!(e, Effect::Update { title: None, .. })));
+        assert!(!effects
+            .iter()
+            .any(|e| matches!(e, Effect::Update { title: Some(_), .. })));
         let messages = model.flush_messages();
-        assert!(messages.iter().any(|e| matches!(e, Effect::Message { text, .. } if text == &shown)));
+        assert!(messages
+            .iter()
+            .any(|e| matches!(e, Effect::Message { text, .. } if text == &shown)));
         model.notification("item/completed", &params);
         assert!(model.flush_messages().is_empty());
     }
 
     fn card_spec(effects: &[Effect]) -> CardSpec {
-        effects.iter().find_map(|e| match e { Effect::Card { spec, .. } => Some(spec.clone()), _ => None }).expect("question card")
+        effects
+            .iter()
+            .find_map(|e| match e {
+                Effect::Card { spec, .. } => Some(spec.clone()),
+                _ => None,
+            })
+            .expect("question card")
     }
 
     /// When the service goes quiet the core has already released every
@@ -2744,14 +3168,30 @@ mod tests {
         assert_eq!(first.rec, None); // A suggested option is not an answer.
         model.carded("t1", &first.request, CardId(1));
         assert!(model.notification("item/completed", &params).is_empty());
-        let done = model.notification("turn/completed", &json!({"threadId":"t1","turn":{"status":"completed"}}));
-        assert!(!done.iter().any(|e| matches!(e, Effect::Clear { .. } | Effect::Card { .. })));
+        let done = model.notification(
+            "turn/completed",
+            &json!({"threadId":"t1","turn":{"status":"completed"}}),
+        );
+        assert!(!done
+            .iter()
+            .any(|e| matches!(e, Effect::Clear { .. } | Effect::Card { .. })));
         let effects = model.answered("t1", CardId(1), &answer(Some(0), Some("Postgres"), None));
-        let [Effect::AsyncReply { key, text, .. }] = effects.as_slice() else { panic!("{effects:?}"); };
+        let [Effect::AsyncReply { key, text, .. }] = effects.as_slice() else {
+            panic!("{effects:?}");
+        };
         assert_eq!(key, "[\"request_user_input_async\",\"call_async\",0]");
-        let body: Value = serde_json::from_str(text.trim().strip_prefix("<send_user_message_question_reply>").unwrap()
-            .strip_suffix("</send_user_message_question_reply>").unwrap()).unwrap();
-        assert_eq!(body, json!([{"answer":"Postgres (Recommended)","question":"Which database?","questionItemId":key}]));
+        let body: Value = serde_json::from_str(
+            text.trim()
+                .strip_prefix("<send_user_message_question_reply>")
+                .unwrap()
+                .strip_suffix("</send_user_message_question_reply>")
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            body,
+            json!([{"answer":"Postgres (Recommended)","question":"Which database?","questionItemId":key}])
+        );
         // A failed delivery restores the same question, with a fresh card.
         let retry = card_spec(&model.async_reply_finished("t1", key, false));
         assert_eq!(retry, first);
@@ -2761,35 +3201,63 @@ mod tests {
         assert_eq!(second.text, "Project name?");
         assert!(second.choices.is_empty() && second.free_text);
         model.carded("t1", &second.request, CardId(3));
-        let effects = model.answered("t1", CardId(3), &answer(None, None, Some("My \"project\"\n第二行")));
-        let [Effect::AsyncReply { key, text, .. }] = effects.as_slice() else { panic!("{effects:?}"); };
+        let effects = model.answered(
+            "t1",
+            CardId(3),
+            &answer(None, None, Some("My \"project\"\n第二行")),
+        );
+        let [Effect::AsyncReply { key, text, .. }] = effects.as_slice() else {
+            panic!("{effects:?}");
+        };
         assert!(text.contains("My \\\"project\\\"\\n第二行"));
-        assert!(!model.async_reply_finished("t1", key, true).iter().any(|e| matches!(e, Effect::Card { .. })));
+        assert!(!model
+            .async_reply_finished("t1", key, true)
+            .iter()
+            .any(|e| matches!(e, Effect::Card { .. })));
         assert!(model.notification("item/completed", &params).is_empty());
-        assert!(model.answered("t1", CardId(1), &answer(Some(1), None, None)).is_empty());
+        assert!(model
+            .answered("t1", CardId(1), &answer(Some(1), None, None))
+            .is_empty());
     }
 
     #[test]
     fn permissions_take_priority_then_return_to_unanswered_async_questions() {
         let mut model = Model::default();
         model.loaded(&[loaded("t1", None, false)]);
-        let first = card_spec(&model.notification("item/completed", &json!({"threadId":"t1","item":async_item()})));
+        let first = card_spec(&model.notification(
+            "item/completed",
+            &json!({"threadId":"t1","item":async_item()}),
+        ));
         model.carded("t1", &first.request, CardId(1));
-        let effects = model.server_request(&json!(42), "item/commandExecution/requestApproval", &json!({"threadId":"t1","command":"ls"}));
-        assert!(matches!(effects.first(), Some(Effect::Clear { card: CardId(1), .. })));
+        let effects = model.server_request(
+            &json!(42),
+            "item/commandExecution/requestApproval",
+            &json!({"threadId":"t1","command":"ls"}),
+        );
+        assert!(matches!(
+            effects.first(),
+            Some(Effect::Clear {
+                card: CardId(1),
+                ..
+            })
+        ));
         let approval = card_spec(&effects);
         assert_eq!(approval.origin, OriginKind::Permission);
         model.carded("t1", &approval.request, CardId(2));
         let effects = model.answered("t1", CardId(2), &answer(Some(2), None, None));
-        assert!(matches!(&effects[0], Effect::Respond { result, .. } if result["decision"] == "decline"));
+        assert!(
+            matches!(&effects[0], Effect::Respond { result, .. } if result["decision"] == "decline")
+        );
         assert_eq!(card_spec(&effects), first);
     }
 
     #[test]
     fn history_restores_only_pending_questions_and_external_answers_clear_them() {
-        let key = json!(["request_user_input_async","call_async",0]).to_string();
-        let reply = format!("<send_user_message_question_reply>\n{}\n</send_user_message_question_reply>",
-            json!([{"answer":"SQLite","question":"Which database?","questionItemId":key}]));
+        let key = json!(["request_user_input_async", "call_async", 0]).to_string();
+        let reply = format!(
+            "<send_user_message_question_reply>\n{}\n</send_user_message_question_reply>",
+            json!([{"answer":"SQLite","question":"Which database?","questionItemId":key}])
+        );
         let thread = LoadedThread::from_thread(&json!({"id":"t1","status":{"type":"active"},"turns":[
             {"id":"old","status":"completed","items":[async_item(),{"id":"reply","type":"userMessage","content":[{"type":"text","text":reply}]}]},
             {"id":"running","status":"inProgress","items":[]}
@@ -2799,16 +3267,29 @@ mod tests {
         let spec = card_spec(&effects);
         assert_eq!(spec.text, "Project name?");
         assert_eq!(model.active_turn("t1"), Some("running"));
-        assert!(!model.loaded(&[thread]).iter().any(|e| matches!(e, Effect::Card { .. })));
+        assert!(!model
+            .loaded(&[thread])
+            .iter()
+            .any(|e| matches!(e, Effect::Card { .. })));
         model.carded("t1", &spec.request, CardId(5));
-        let reply = format!("<send_user_message_question_reply>{}</send_user_message_question_reply>",
-            json!([{"answer":"Walkie","question":"Project name?","questionItemId":spec.request}]));
+        let reply = format!(
+            "<send_user_message_question_reply>{}</send_user_message_question_reply>",
+            json!([{"answer":"Walkie","question":"Project name?","questionItemId":spec.request}])
+        );
         let params = json!({"threadId":"t1","item":{"id":"elsewhere","type":"userMessage","content":[{"type":"text","text":reply}]}});
         let effects = model.notification("item/started", &params);
-        assert!(effects.iter().any(|e| matches!(e, Effect::Clear { card: CardId(5), .. })));
+        assert!(effects.iter().any(|e| matches!(
+            e,
+            Effect::Clear {
+                card: CardId(5),
+                ..
+            }
+        )));
         assert!(!effects.iter().any(|e| matches!(e, Effect::Card { .. })));
         assert!(model.notification("item/completed", &params).is_empty());
-        assert!(model.answered("t1", CardId(5), &answer(None, None, Some("stale"))).is_empty());
+        assert!(model
+            .answered("t1", CardId(5), &answer(None, None, Some("stale")))
+            .is_empty());
     }
 
     #[test]
@@ -2820,21 +3301,35 @@ mod tests {
             {"model": "model-b", "displayName": "Model B", "supportedReasoningEfforts": []}
         ]}));
         assert_eq!(catalog.len(), 2);
-        let mut model = Model { catalog, ..Default::default() };
+        let mut model = Model {
+            catalog,
+            ..Default::default()
+        };
         model.loaded(&[loaded("t1", Some("Session"), true)]);
         model.registered("t1", AgentId("ag_1".into()));
         let before = model.threads["t1"].active_turn.clone();
-        let effects = model.notification("thread/settings/updated", &json!({
-            "threadId": "t1", "threadSettings": {"model": "model-a", "effort": "high"}
-        }));
-        assert!(matches!(effects.as_slice(), [Effect::Controls { settled: false, controls, .. }]
-            if controls.model == "model-a" && controls.effort == "high" && controls.editable));
+        let effects = model.notification(
+            "thread/settings/updated",
+            &json!({
+                "threadId": "t1", "threadSettings": {"model": "model-a", "effort": "high"}
+            }),
+        );
+        assert!(
+            matches!(effects.as_slice(), [Effect::Controls { settled: false, controls, .. }]
+            if controls.model == "model-a" && controls.effort == "high" && controls.editable)
+        );
         assert_eq!(model.threads["t1"].active_turn, before);
-        assert_eq!(model.settings_change("ag_1", "model-a", "low").unwrap().1,
-            json!({"threadId": "t1", "model": "model-a", "effort": "low"}));
-        assert_eq!(model.settings_change("ag_1", "model-b", "").unwrap().1,
-            json!({"threadId": "t1", "model": "model-b"}));
-        assert!(model.settings_change("another-agent", "model-a", "low").is_none());
+        assert_eq!(
+            model.settings_change("ag_1", "model-a", "low").unwrap().1,
+            json!({"threadId": "t1", "model": "model-a", "effort": "low"})
+        );
+        assert_eq!(
+            model.settings_change("ag_1", "model-b", "").unwrap().1,
+            json!({"threadId": "t1", "model": "model-b"})
+        );
+        assert!(model
+            .settings_change("another-agent", "model-a", "low")
+            .is_none());
         assert!(model.settings_change("ag_1", "hidden", "low").is_none());
         assert!(model.settings_change("ag_1", "model-b", "high").is_none());
         model.catalog.clear();
@@ -2902,10 +3397,16 @@ mod tests {
         }];
         let review = json!({"threadId": "t1", "turnId": "turn-1", "reviewId": "r1",
             "review": {"status": "approved"}});
-        assert_eq!(model.notification("item/autoApprovalReview/completed", &review), working);
+        assert_eq!(
+            model.notification("item/autoApprovalReview/completed", &review),
+            working
+        );
         let tool = json!({"threadId": "t1", "item": {"type": "commandExecution", "id": "c1"}});
         assert_eq!(model.notification("item/started", &tool), working);
-        assert!(model.notification("item/completed", &tool).is_empty(), "only the start");
+        assert!(
+            model.notification("item/completed", &tool).is_empty(),
+            "only the start"
+        );
         // An escalated ask is on the deck: nothing says working over it.
         let effects = model.server_request(
             &json!(7),
@@ -2914,7 +3415,9 @@ mod tests {
         );
         assert!(effects.iter().any(|e| matches!(e, Effect::Card { .. })));
         assert!(model.notification("item/started", &tool).is_empty());
-        assert!(model.notification("item/autoApprovalReview/completed", &review).is_empty());
+        assert!(model
+            .notification("item/autoApprovalReview/completed", &review)
+            .is_empty());
     }
 
     #[test]
@@ -3299,7 +3802,10 @@ mod tests {
             panic!("{out:?}")
         };
         assert_eq!(
-            windows.iter().map(|w| (w.label.as_str(), w.percent)).collect::<Vec<_>>(),
+            windows
+                .iter()
+                .map(|w| (w.label.as_str(), w.percent))
+                .collect::<Vec<_>>(),
             vec![("session", 17), ("week", 63)]
         );
         assert!(model
@@ -3346,14 +3852,27 @@ mod tests {
     fn chat_deltas_are_coalesced_and_completed_items_keep_their_identity() {
         let mut model = Model::default();
         model.loaded(&[loaded("t", None, false)]);
-        model.notification("item/started", &json!({"threadId":"t","item":{"type":"agentMessage","id":"a","text":""}}));
-        model.notification("item/agentMessage/delta", &json!({"threadId":"t","itemId":"a","delta":"Hello "}));
-        model.notification("item/agentMessage/delta", &json!({"threadId":"t","itemId":"a","delta":"**world**"}));
+        model.notification(
+            "item/started",
+            &json!({"threadId":"t","item":{"type":"agentMessage","id":"a","text":""}}),
+        );
+        model.notification(
+            "item/agentMessage/delta",
+            &json!({"threadId":"t","itemId":"a","delta":"Hello "}),
+        );
+        model.notification(
+            "item/agentMessage/delta",
+            &json!({"threadId":"t","itemId":"a","delta":"**world**"}),
+        );
         let effects = model.flush_messages();
-        assert!(matches!(&effects[..], [Effect::Message { message, text, .. }] if message.id == "a" && message.streaming && text == "Hello **world**"));
+        assert!(
+            matches!(&effects[..], [Effect::Message { message, text, .. }] if message.id == "a" && message.streaming && text == "Hello **world**")
+        );
         assert!(model.flush_messages().is_empty());
         model.notification("item/completed", &json!({"threadId":"t","item":{"type":"agentMessage","id":"a","text":"Hello **world**!"}}));
-        assert!(matches!(&model.flush_messages()[..], [Effect::Message { message, text, .. }] if message.id == "a" && !message.streaming && text.ends_with('!')));
+        assert!(
+            matches!(&model.flush_messages()[..], [Effect::Message { message, text, .. }] if message.id == "a" && !message.streaming && text.ends_with('!'))
+        );
     }
 
     /// R6, the lazy reader feed: a thread the deck does not read records no
@@ -3369,16 +3888,27 @@ mod tests {
         model.registered("t1", one.clone());
         model.registered("t2", two.clone());
         assert!(
-            model.set_reader(Reader::only([two.clone()].into())).is_empty(),
+            model
+                .set_reader(Reader::only([two.clone()].into()))
+                .is_empty(),
             "every thread was read until now"
         );
-        model.notification("turn/started", &json!({"threadId": "t1", "turn": {"id": "turn-1"}}));
-        model.notification("item/agentMessage/delta", &json!({"threadId": "t1", "itemId": "a1", "delta": "Work"}));
+        model.notification(
+            "turn/started",
+            &json!({"threadId": "t1", "turn": {"id": "turn-1"}}),
+        );
+        model.notification(
+            "item/agentMessage/delta",
+            &json!({"threadId": "t1", "itemId": "a1", "delta": "Work"}),
+        );
         model.notification(
             "item/completed",
             &json!({"threadId": "t1", "item": {"id": "a1", "type": "agentMessage", "text": "Done."}}),
         );
-        assert!(model.flush_messages().is_empty(), "no chat of an unread thread");
+        assert!(
+            model.flush_messages().is_empty(),
+            "no chat of an unread thread"
+        );
         let done = model.notification(
             "turn/completed",
             &json!({"threadId": "t1", "turn": {"id": "turn-1", "status": "completed"}}),
@@ -3386,15 +3916,24 @@ mod tests {
         assert_eq!(
             done,
             vec![
-                Effect::Reply { thread: "t1".into(), text: "Done.".into() },
-                Effect::Update { thread: "t1".into(), state: Some(AgentState::Ready), title: None },
+                Effect::Reply {
+                    thread: "t1".into(),
+                    text: "Done.".into()
+                },
+                Effect::Update {
+                    thread: "t1".into(),
+                    state: Some(AgentState::Ready),
+                    title: None
+                },
             ]
         );
         model.notification(
             "item/completed",
             &json!({"threadId": "t2", "item": {"id": "b1", "type": "agentMessage", "text": "Hi."}}),
         );
-        assert!(matches!(&model.flush_messages()[..], [Effect::Message { thread, .. }] if thread == "t2"));
+        assert!(
+            matches!(&model.flush_messages()[..], [Effect::Message { thread, .. }] if thread == "t2")
+        );
         // The deck opens t1 and leaves t2.
         assert_eq!(model.set_reader(Reader::only([one].into())), ["t1"]);
         assert!(model.threads["t1"].refill);
@@ -3413,9 +3952,14 @@ mod tests {
         ]}]})).unwrap();
         let mut model = Model::default();
         let effects = model.loaded(std::slice::from_ref(&thread));
-        let ids = effects.iter().filter_map(|e| match e { Effect::Message { message, .. } => Some(message.id.as_str()), _ => None }).collect::<Vec<_>>();
+        let ids = effects
+            .iter()
+            .filter_map(|e| match e {
+                Effect::Message { message, .. } => Some(message.id.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
         assert_eq!(ids, ["u", "c", "a"]);
         assert!(model.loaded(&[thread]).is_empty());
     }
-
 }

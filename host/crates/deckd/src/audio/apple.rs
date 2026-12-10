@@ -898,7 +898,10 @@ mod tests {
     #[test]
     fn the_microphone_grant_is_said_in_the_words_of_every_other_grant() {
         for (status, said) in [
-            (AVAuthorizationStatus::NotDetermined, Permission::NotDetermined),
+            (
+                AVAuthorizationStatus::NotDetermined,
+                Permission::NotDetermined,
+            ),
             (AVAuthorizationStatus::Denied, Permission::Denied),
             (AVAuthorizationStatus::Restricted, Permission::Denied),
             (AVAuthorizationStatus::Authorized, Permission::Granted),
@@ -936,10 +939,22 @@ mod tests {
                 SFSpeechRecognizerAuthorizationStatus::NotDetermined,
                 Permission::NotDetermined,
             ),
-            (SFSpeechRecognizerAuthorizationStatus::Denied, Permission::Denied),
-            (SFSpeechRecognizerAuthorizationStatus::Restricted, Permission::Denied),
-            (SFSpeechRecognizerAuthorizationStatus::Authorized, Permission::Granted),
-            (SFSpeechRecognizerAuthorizationStatus(9), Permission::Unknown),
+            (
+                SFSpeechRecognizerAuthorizationStatus::Denied,
+                Permission::Denied,
+            ),
+            (
+                SFSpeechRecognizerAuthorizationStatus::Restricted,
+                Permission::Denied,
+            ),
+            (
+                SFSpeechRecognizerAuthorizationStatus::Authorized,
+                Permission::Granted,
+            ),
+            (
+                SFSpeechRecognizerAuthorizationStatus(9),
+                Permission::Unknown,
+            ),
         ] {
             assert_eq!(speech_permission(status), said, "{status:?}");
         }

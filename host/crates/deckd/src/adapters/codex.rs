@@ -343,7 +343,9 @@ fn working(agent: deck_model::AgentId, raw: Option<&str>, source: TitleSource) -
         title,
         since: None,
         name: None,
-        meta: None, task: None, subagents: None,
+        meta: None,
+        task: None,
+        subagents: None,
     })
 }
 
@@ -356,7 +358,9 @@ fn state(agent: deck_model::AgentId, to: AgentState) -> Request {
         title_source: None,
         since: None,
         name: None,
-        meta: None, task: None, subagents: None,
+        meta: None,
+        task: None,
+        subagents: None,
     })
 }
 

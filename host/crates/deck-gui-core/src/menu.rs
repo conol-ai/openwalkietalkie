@@ -247,9 +247,17 @@ mod tests {
     #[test]
     fn the_status_line_says_how_the_deck_is_linked_and_what_it_has_said_of_its_charge() {
         for (transport, battery, line) in [
-            (Some(Transport::Bluetooth), Some(85), "Linked over Bluetooth \u{b7} 85%"),
+            (
+                Some(Transport::Bluetooth),
+                Some(85),
+                "Linked over Bluetooth \u{b7} 85%",
+            ),
             (Some(Transport::Bluetooth), None, "Linked over Bluetooth"),
-            (Some(Transport::Usb), Some(100), "Linked by cable \u{b7} 100%"),
+            (
+                Some(Transport::Usb),
+                Some(100),
+                "Linked by cable \u{b7} 100%",
+            ),
             (Some(Transport::Usb), None, "Linked by cable"),
             (None, Some(7), "Linked \u{b7} 7%"),
             (None, None, "Linked"),
@@ -269,7 +277,13 @@ mod tests {
     fn no_deck_and_no_service_each_say_so_and_draw_the_not_linked_icon() {
         let mut gone = linked(Some(Transport::Bluetooth), Some(85));
         gone.device.link = Link::Offline;
-        let menu = model(&gone, true, &[Attention::FirmwareUpdate { version: "0.14.0".into() }]);
+        let menu = model(
+            &gone,
+            true,
+            &[Attention::FirmwareUpdate {
+                version: "0.14.0".into(),
+            }],
+        );
         assert_eq!(menu.status, "Not linked");
         assert_eq!(menu.icon, IconState::NotLinked, "no deck is never care");
         // The service has gone: whatever its last snapshot said.
@@ -277,7 +291,10 @@ mod tests {
         let menu = model(&stale, false, &[Attention::NotAnswering]);
         assert_eq!(menu.status, "Service not running");
         assert_eq!(menu.icon, IconState::NotLinked);
-        assert!(!menu.link_problem, "no details from a service that is not there");
+        assert!(
+            !menu.link_problem,
+            "no details from a service that is not there"
+        );
     }
 
     #[test]
@@ -287,7 +304,10 @@ mod tests {
             MenuModel::of(&stale, connected, absent, None, &[], Language::English).status
         };
         assert_eq!(line(false, NoService::NotRunning), "Service not running");
-        assert_eq!(line(false, NoService::NotInstalled), "Service not installed");
+        assert_eq!(
+            line(false, NoService::NotInstalled),
+            "Service not installed"
+        );
         assert_eq!(
             line(false, NoService::AwaitingApproval),
             "Service waiting for approval"
@@ -330,7 +350,9 @@ mod tests {
         let firmware = model(
             &snapshot,
             true,
-            &[Attention::FirmwareUpdate { version: "0.14.0".into() }],
+            &[Attention::FirmwareUpdate {
+                version: "0.14.0".into(),
+            }],
         );
         assert_eq!(firmware.icon, IconState::Care);
         assert!(!firmware.link_problem);
@@ -441,10 +463,26 @@ mod tests {
         let mut gone = linked(None, None);
         gone.device.link = Link::Offline;
         let cases = [
-            (linked(Some(Transport::Bluetooth), Some(85)), true, NoService::NotRunning),
-            (linked(Some(Transport::Bluetooth), None), true, NoService::NotRunning),
-            (linked(Some(Transport::Usb), Some(85)), true, NoService::NotRunning),
-            (linked(Some(Transport::Usb), None), true, NoService::NotRunning),
+            (
+                linked(Some(Transport::Bluetooth), Some(85)),
+                true,
+                NoService::NotRunning,
+            ),
+            (
+                linked(Some(Transport::Bluetooth), None),
+                true,
+                NoService::NotRunning,
+            ),
+            (
+                linked(Some(Transport::Usb), Some(85)),
+                true,
+                NoService::NotRunning,
+            ),
+            (
+                linked(Some(Transport::Usb), None),
+                true,
+                NoService::NotRunning,
+            ),
             (linked(None, Some(85)), true, NoService::NotRunning),
             (linked(None, None), true, NoService::NotRunning),
             (gone, true, NoService::NotRunning),

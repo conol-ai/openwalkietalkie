@@ -294,7 +294,9 @@ pub(crate) struct Finalizing {
 
 impl Store {
     /// A released PTT still has a final recognition result pending.
-    pub fn is_finalizing(&self) -> bool { !self.finalizing.is_empty() }
+    pub fn is_finalizing(&self) -> bool {
+        !self.finalizing.is_empty()
+    }
 
     pub fn new(cfg: StoreConfig) -> Self {
         let mut snapshot = Snapshot {
@@ -465,12 +467,21 @@ impl Store {
     pub fn apply(&mut self, cmd: Command, now: Instant) -> (Vec<Event>, Vec<Effect>) {
         self.now = now;
         match cmd {
-            Command::SystemStatus(status) => { if status.valid() { self.device_op(DeviceOp::Put(Key::System, HostLine::System(status))); } },
+            Command::SystemStatus(status) => {
+                if status.valid() {
+                    self.device_op(DeviceOp::Put(Key::System, HostLine::System(status)));
+                }
+            }
             Command::Link(link) => self.on_link(link),
             Command::DeviceReport(report) => self.on_report(report),
             Command::DeckProfile { deck, profile } => self.on_deck_profile(deck, profile),
             Command::Device(line) => self.on_device(line),
-            Command::SessionControls { agent, session, settled, controls } => self.on_session_controls(agent, session, settled, controls),
+            Command::SessionControls {
+                agent,
+                session,
+                settled,
+                controls,
+            } => self.on_session_controls(agent, session, settled, controls),
             Command::Voice(v) => self.on_voice(v),
             Command::Tick(_) => self.on_tick(),
             Command::Shutdown => self.on_shutdown(),
@@ -767,19 +778,42 @@ impl Store {
     }
 
     pub(crate) fn put_reply(&mut self, id: &AgentId) {
-        let doc = if self.aux.get(id).is_some_and(|a| a.workflow_view) { DocKind::Workflow } else { DocKind::Reply };
+        let doc = if self.aux.get(id).is_some_and(|a| a.workflow_view) {
+            DocKind::Workflow
+        } else {
+            DocKind::Reply
+        };
         let Some((slot, text, rev)) = self.snapshot.agents.get(id).and_then(|a| {
-            a.slot.zip(doc_body(a, doc))
+            a.slot
+                .zip(doc_body(a, doc))
                 .map(|(slot, (text, rev))| (slot, text, rev))
         }) else {
             return;
         };
         let size = self.text_size();
         if let Some(aux) = self.aux.get_mut(id) {
-            aux.expanded_tools.retain(|key| key.starts_with("workflow:") || self.snapshot.agents[id].messages.iter().any(|m| &m.message.id == key));
+            aux.expanded_tools.retain(|key| {
+                key.starts_with("workflow:")
+                    || self.snapshot.agents[id]
+                        .messages
+                        .iter()
+                        .any(|m| &m.message.id == key)
+            });
         }
-        let first = self.aux.get(id).and_then(|aux| aux.reply_first).unwrap_or(if doc == DocKind::Workflow { 0 } else { u16::MAX });
-        let window = agent_doc_window(&self.snapshot.agents[id], doc, first, size, self.aux.get(id).map(|a| &a.expanded_tools));
+        let first = self.aux.get(id).and_then(|aux| aux.reply_first).unwrap_or(
+            if doc == DocKind::Workflow {
+                0
+            } else {
+                u16::MAX
+            },
+        );
+        let window = agent_doc_window(
+            &self.snapshot.agents[id],
+            doc,
+            first,
+            size,
+            self.aux.get(id).map(|a| &a.expanded_tools),
+        );
         self.device_op(DeviceOp::Put(
             Key::Reply(slot),
             HostLine::Reply {
@@ -789,10 +823,7 @@ impl Store {
             },
         ));
         if let Some(window) = window {
-            self.device_op(DeviceOp::Put(
-                Key::DocText(slot, doc, rev),
-                window,
-            ));
+            self.device_op(DeviceOp::Put(Key::DocText(slot, doc, rev), window));
         }
     }
 
@@ -1137,8 +1168,14 @@ impl Store {
                 self.viewed(Slot(slot));
                 self.on_device_doc_lines(Slot(slot), doc, id, first)
             }
-            DeviceLine::Image { .. } => {},
-            DeviceLine::Session { slot, field, page, rev, choice } => {
+            DeviceLine::Image { .. } => {}
+            DeviceLine::Session {
+                slot,
+                field,
+                page,
+                rev,
+                choice,
+            } => {
                 self.viewed(Slot(slot));
                 self.on_device_session(slot, field, page, rev, choice)
             }
@@ -1206,7 +1243,11 @@ pub fn project(snapshot: &Snapshot, now: Ts) -> Vec<DeviceOp> {
     project_with(snapshot, now, None)
 }
 
-fn project_with(snapshot: &Snapshot, now: Ts, aux: Option<&BTreeMap<AgentId, AgentAux>>) -> Vec<DeviceOp> {
+fn project_with(
+    snapshot: &Snapshot,
+    now: Ts,
+    aux: Option<&BTreeMap<AgentId, AgentAux>>,
+) -> Vec<DeviceOp> {
     let mut ops = Vec::new();
     // Every document in the barrier is wrapped with the face the deck's `text`
     // setting picks, the same as the lanes do.
@@ -1248,9 +1289,24 @@ fn project_with(snapshot: &Snapshot, now: Ts, aux: Option<&BTreeMap<AgentId, Age
             }
         }
         let view = aux.and_then(|a| a.get(&agent.id));
-        let doc = if view.is_some_and(|a| a.workflow_view) { DocKind::Workflow } else { DocKind::Reply };
+        let doc = if view.is_some_and(|a| a.workflow_view) {
+            DocKind::Workflow
+        } else {
+            DocKind::Reply
+        };
         if let Some((text, rev)) = doc_body(agent, doc) {
-            let window = agent_doc_window(agent, doc, view.and_then(|a| a.reply_first).unwrap_or(if doc == DocKind::Workflow { 0 } else { u16::MAX }), size, view.map(|a| &a.expanded_tools));
+            let window = agent_doc_window(
+                agent,
+                doc,
+                view.and_then(|a| a.reply_first)
+                    .unwrap_or(if doc == DocKind::Workflow {
+                        0
+                    } else {
+                        u16::MAX
+                    }),
+                size,
+                view.map(|a| &a.expanded_tools),
+            );
             ops.push(DeviceOp::Put(
                 Key::Reply(slot),
                 HostLine::Reply {
@@ -1260,10 +1316,7 @@ fn project_with(snapshot: &Snapshot, now: Ts, aux: Option<&BTreeMap<AgentId, Age
                 },
             ));
             if let Some(window) = window {
-                ops.push(DeviceOp::Put(
-                    Key::DocText(slot, doc, rev),
-                    window,
-                ));
+                ops.push(DeviceOp::Put(Key::DocText(slot, doc, rev), window));
             }
         }
     }
@@ -1301,7 +1354,11 @@ fn project_with(snapshot: &Snapshot, now: Ts, aux: Option<&BTreeMap<AgentId, Age
         // Older firmware cannot parse this key. The power-on Arcade entry
         // advertises support even when we restore a customized legacy strip.
         if key == crate::SetKey::Arcadesound
-            && !snapshot.device.faces.iter().any(|f| f.t == crate::Template::Arcade)
+            && !snapshot
+                .device
+                .faces
+                .iter()
+                .any(|f| f.t == crate::Template::Arcade)
         {
             continue;
         }
@@ -1389,7 +1446,14 @@ pub(crate) fn card_line(slot: Slot, card: &crate::Card, open_app: &str, hook: bo
 /// transcript is not a document the store keeps, so it has no entry here.
 pub(crate) fn doc_body(agent: &crate::Agent, doc: DocKind) -> Option<(String, u16)> {
     match doc {
-        DocKind::Workflow => Some(("Workflow".into(), if agent.messages.is_empty() { agent.reply_rev } else { agent.chat_rev })),
+        DocKind::Workflow => Some((
+            "Workflow".into(),
+            if agent.messages.is_empty() {
+                agent.reply_rev
+            } else {
+                agent.chat_rev
+            },
+        )),
         DocKind::Card => agent
             .card
             .as_ref()
@@ -1398,7 +1462,9 @@ pub(crate) fn doc_body(agent: &crate::Agent, doc: DocKind) -> Option<(String, u1
         DocKind::Reply if !agent.messages.is_empty() => agent.messages.last().map(|m| {
             let text = if m.message.role == crate::ChatRole::Tool {
                 deck_wrap::tool_header(&m.text, 0, 0, false, m.message.streaming)[4..].to_string()
-            } else { m.text.clone() };
+            } else {
+                m.text.clone()
+            };
             (text, agent.chat_rev)
         }),
         DocKind::Reply => agent
@@ -1446,13 +1512,22 @@ pub(crate) fn doc_window(
         DocKind::Reply | DocKind::Workflow => caps.reply,
         DocKind::Tr => caps.transcript,
     };
-    if doc != DocKind::Reply && lines.len() <= deck_wrap::visible(doc, font) && body.len() <= flat_cap {
+    if doc != DocKind::Reply
+        && lines.len() <= deck_wrap::visible(doc, font)
+        && body.len() <= flat_cap
+    {
         return None;
     }
     lines_window(slot, doc, id, first, font, &lines)
 }
 
-pub(crate) fn agent_doc_window(agent: &crate::Agent, doc: DocKind, first: u16, size: u8, expanded: Option<&std::collections::BTreeSet<String>>) -> Option<HostLine> {
+pub(crate) fn agent_doc_window(
+    agent: &crate::Agent,
+    doc: DocKind,
+    first: u16,
+    size: u8,
+    expanded: Option<&std::collections::BTreeSet<String>>,
+) -> Option<HostLine> {
     let slot = agent.slot?;
     if doc == DocKind::Workflow {
         let (font, lines) = crate::workflow::device_lines(agent, size, expanded);
@@ -1466,34 +1541,79 @@ pub(crate) fn agent_doc_window(agent: &crate::Agent, doc: DocKind, first: u16, s
     lines_window(slot, doc, agent.chat_rev, first, font, &lines)
 }
 
-pub(crate) fn chat_lines(agent: &crate::Agent, size: u8, expanded: Option<&std::collections::BTreeSet<String>>) -> (deck_proto::DocFont, Vec<String>) {
+pub(crate) fn chat_lines(
+    agent: &crate::Agent,
+    size: u8,
+    expanded: Option<&std::collections::BTreeSet<String>>,
+) -> (deck_proto::DocFont, Vec<String>) {
     let mut lines = Vec::new();
-    let font = match size { 0 => deck_proto::DocFont::RichRow, 1 => deck_proto::DocFont::RichText, _ => deck_proto::DocFont::RichTitle };
+    let font = match size {
+        0 => deck_proto::DocFont::RichRow,
+        1 => deck_proto::DocFont::RichText,
+        _ => deck_proto::DocFont::RichTitle,
+    };
     let mut i = 0;
     let mut image_index = 0usize;
     while i < agent.messages.len() {
         let entry = &agent.messages[i];
         if entry.message.role == crate::ChatRole::Tool {
-            let end = agent.messages[i..].iter().position(|m| m.message.role != crate::ChatRole::Tool).map_or(agent.messages.len(), |n| i + n);
+            let end = agent.messages[i..]
+                .iter()
+                .position(|m| m.message.role != crate::ChatRole::Tool)
+                .map_or(agent.messages.len(), |n| i + n);
             let group = &agent.messages[i..end];
             let open = expanded.is_some_and(|set| set.contains(&entry.message.id));
             let summaries: Vec<_> = group.iter().map(crate::workflow::message_summary).collect();
-            let exploring = summaries.iter().all(|(verb, _)| matches!(verb.as_str(), "Read" | "Search" | "List"));
-            let running = matches!(agent.state, crate::AgentState::Working | crate::AgentState::Question)
-                && group.iter().any(|m| m.message.streaming);
-            let failed = group.iter().any(|m| m.text.lines().next().is_some_and(|s| s.contains("failed") || s.contains("error")));
-            let title = if failed { "Activity · failed" } else if exploring { if running { "Exploring…" } else { "Explored" } } else if running { "Working…" } else { "Activity" };
-            if !lines.is_empty() { lines.push("b0".into()); }
+            let exploring = summaries
+                .iter()
+                .all(|(verb, _)| matches!(verb.as_str(), "Read" | "Search" | "List"));
+            let running = matches!(
+                agent.state,
+                crate::AgentState::Working | crate::AgentState::Question
+            ) && group.iter().any(|m| m.message.streaming);
+            let failed = group.iter().any(|m| {
+                m.text
+                    .lines()
+                    .next()
+                    .is_some_and(|s| s.contains("failed") || s.contains("error"))
+            });
+            let title = if failed {
+                "Activity · failed"
+            } else if exploring {
+                if running {
+                    "Exploring…"
+                } else {
+                    "Explored"
+                }
+            } else if running {
+                "Working…"
+            } else {
+                "Activity"
+            };
+            if !lines.is_empty() {
+                lines.push("b0".into());
+            }
             lines.extend(deck_wrap::wrap_rich_reply(&format!("## {title}"), size).1);
             let mut seen = std::collections::BTreeSet::new();
             // A long run of tools must not hide the currently running call
             // behind the three collapsed rows reserved for older activity.
             let mut order: Vec<_> = (0..group.len()).collect();
             order.sort_by_key(|&index| !(running && group[index].message.streaming));
-            let unique: Vec<_> = order.into_iter().map(|index| &summaries[index])
-                .filter(|item| seen.insert((*item).clone())).collect();
-            for (verb, target) in unique.iter().take(3) { lines.push(deck_wrap::activity_row(verb, target, size)); }
-            if unique.len() > 3 { lines.push(deck_wrap::activity_row("+", &format!("{} more", unique.len() - 3), size)); }
+            let unique: Vec<_> = order
+                .into_iter()
+                .map(|index| &summaries[index])
+                .filter(|item| seen.insert((*item).clone()))
+                .collect();
+            for (verb, target) in unique.iter().take(3) {
+                lines.push(deck_wrap::activity_row(verb, target, size));
+            }
+            if unique.len() > 3 {
+                lines.push(deck_wrap::activity_row(
+                    "+",
+                    &format!("{} more", unique.len() - 3),
+                    size,
+                ));
+            }
             lines.push(deck_wrap::tool_disclosure(size, i as u8, open, group.len()));
             if open {
                 for item in group {
@@ -1501,14 +1621,27 @@ pub(crate) fn chat_lines(agent: &crate::Agent, size: u8, expanded: Option<&std::
                     lines.extend(deck_wrap::wrap_rich_reply(&item.text, size).1);
                 }
             }
-            for item in group { append_image_lines(&mut lines, &item.message.images, &mut image_index); }
+            for item in group {
+                append_image_lines(&mut lines, &item.message.images, &mut image_index);
+            }
             i = end;
             continue;
         }
-        let role = match entry.message.role { crate::ChatRole::User => "You", crate::ChatRole::Assistant => "Assistant", crate::ChatRole::Tool => "Tool" };
-        let status = if entry.message.streaming { "live" } else { "done" };
-        if i != 0 { lines.extend(["b0".into(), "r0".into()]); }
-        let (_, header) = deck_wrap::wrap_rich_reply(&format!("## {role} · {} · {status}", i + 1), size);
+        let role = match entry.message.role {
+            crate::ChatRole::User => "You",
+            crate::ChatRole::Assistant => "Assistant",
+            crate::ChatRole::Tool => "Tool",
+        };
+        let status = if entry.message.streaming {
+            "live"
+        } else {
+            "done"
+        };
+        if i != 0 {
+            lines.extend(["b0".into(), "r0".into()]);
+        }
+        let (_, header) =
+            deck_wrap::wrap_rich_reply(&format!("## {role} · {} · {status}", i + 1), size);
         lines.extend(header);
         lines.push("b0".into());
         // Parse each message independently: an unfinished code fence in a
@@ -1520,15 +1653,26 @@ pub(crate) fn chat_lines(agent: &crate::Agent, size: u8, expanded: Option<&std::
     (font, lines)
 }
 
-
 fn append_image_lines(lines: &mut Vec<String>, images: &[crate::ChatImage], index: &mut usize) {
     for image in images {
-        if *index < 256 { lines.push(format!("i0{:02x}Image · {} × {} · tap to view", *index, image.width, image.height)); }
+        if *index < 256 {
+            lines.push(format!(
+                "i0{:02x}Image · {} × {} · tap to view",
+                *index, image.width, image.height
+            ));
+        }
         *index += 1;
     }
 }
 
-fn lines_window(slot: Slot, doc: DocKind, id: u16, first: u16, font: deck_proto::DocFont, lines: &[String]) -> Option<HostLine> {
+fn lines_window(
+    slot: Slot,
+    doc: DocKind,
+    id: u16,
+    first: u16,
+    font: deck_proto::DocFont,
+    lines: &[String],
+) -> Option<HostLine> {
     let caps = deck_proto::caps();
     // A body past 65535 lines cannot be addressed on the wire; it is also not
     // something anyone is going to read, so it is cut rather than mis-numbered.
@@ -1594,12 +1738,21 @@ mod tests {
     fn system_samples_are_ephemeral_device_updates_without_snapshot_churn() {
         let mut s = store();
         let rev = s.snapshot().rev;
-        let status = deck_proto::SystemStatus { cpu: Some(20), sample: 1, ..deck_proto::SystemStatus::EMPTY };
+        let status = deck_proto::SystemStatus {
+            cpu: Some(20),
+            sample: 1,
+            ..deck_proto::SystemStatus::EMPTY
+        };
         let (events, effects) = s.apply(Command::SystemStatus(status), Instant::now());
         assert!(events.is_empty());
         assert_eq!(s.snapshot().rev, rev);
-        assert!(matches!(&effects[..], [Effect::Device(DeviceOp::Put(Key::System, HostLine::System(got)))] if *got == status));
-        let invalid = deck_proto::SystemStatus { gpu: Some(101), ..status };
+        assert!(
+            matches!(&effects[..], [Effect::Device(DeviceOp::Put(Key::System, HostLine::System(got)))] if *got == status)
+        );
+        let invalid = deck_proto::SystemStatus {
+            gpu: Some(101),
+            ..status
+        };
         let (events, effects) = s.apply(Command::SystemStatus(invalid), Instant::now());
         assert!(events.is_empty() && effects.is_empty());
     }
@@ -1736,7 +1889,10 @@ mod tests {
             fw: "0.1.0".into(),
             sid: 0,
             boot,
-            rx: 1024, agents: None, lang: None, lang_rev: None,
+            rx: 1024,
+            agents: None,
+            lang: None,
+            lang_rev: None,
             kinds: None,
             faces: faces.clone(),
         };
@@ -1762,7 +1918,10 @@ mod tests {
                 fw: "x".into(),
                 sid: 0,
                 boot: true,
-                rx: 512, agents: None, lang: None, lang_rev: None,
+                rx: 512,
+                agents: None,
+                lang: None,
+                lang_rev: None,
                 kinds: None,
                 faces: vec![],
             }),
@@ -1947,10 +2106,23 @@ mod tests {
     fn arcade_sound_is_projected_only_to_a_device_that_advertises_arcade() {
         let mut snapshot = Snapshot::default();
         snapshot.settings.arcadesound = 2;
-        let has_sound = |ops: Vec<DeviceOp>| ops.into_iter().any(|op| matches!(op,
-            DeviceOp::Put(Key::Set(crate::SetKey::Arcadesound), HostLine::Set { value: 2, .. })));
+        let has_sound = |ops: Vec<DeviceOp>| {
+            ops.into_iter().any(|op| {
+                matches!(
+                    op,
+                    DeviceOp::Put(
+                        Key::Set(crate::SetKey::Arcadesound),
+                        HostLine::Set { value: 2, .. }
+                    )
+                )
+            })
+        };
         assert!(!has_sound(project(&snapshot, Ts::from_millis(0))));
-        snapshot.device.faces.push(FaceEntry { f: 6, t: Template::Arcade, n: "Arcade".into() });
+        snapshot.device.faces.push(FaceEntry {
+            f: 6,
+            t: Template::Arcade,
+            n: "Arcade".into(),
+        });
         assert!(has_sound(project(&snapshot, Ts::from_millis(0))));
     }
 
@@ -2144,8 +2316,10 @@ mod tests {
         snap.agents.insert(app.id.clone(), app);
         assert_eq!(choices(&snap), vec!["Show in Conol"]);
         // An ordinary question of a hook session.
-        snap.agents
-            .insert(AgentId("ag_1".into()), agent("ag_1", 1, AgentState::Question));
+        snap.agents.insert(
+            AgentId("ag_1".into()),
+            agent("ag_1", 1, AgentState::Question),
+        );
         assert_eq!(choices(&snap), vec!["Allow", "Deny"]);
     }
 
@@ -2381,7 +2555,8 @@ mod tests {
                 slot: 1,
                 ctx: crate::PttCtx::Talk,
                 card: None,
-                abort: false, press: None,
+                abort: false,
+                press: None,
             },
         ] {
             s.apply(Command::Device(line), Instant::now());

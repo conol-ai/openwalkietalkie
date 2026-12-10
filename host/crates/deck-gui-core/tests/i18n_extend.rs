@@ -21,13 +21,23 @@ const OTHER: &[&[Entry]] = &[&[("Another row", "另一行", "另一列", "別の
 fn the_apps_tables_are_found_after_the_built_in_ones_and_added_only_once() {
     let english = "A row only this page has";
     assert!(!i18n::has_entry(english));
-    assert_eq!(Language::Japanese.text(english), english, "missing: the English");
+    assert_eq!(
+        Language::Japanese.text(english),
+        english,
+        "missing: the English"
+    );
     let before = i18n::rows().len();
 
     assert!(i18n::extend(TABLES));
     assert!(i18n::has_entry(english));
-    assert_eq!(Language::SimplifiedChinese.text(english), "只有此页面有的行");
-    assert_eq!(Language::TraditionalChinese.text(english), "只有此頁面有的列");
+    assert_eq!(
+        Language::SimplifiedChinese.text(english),
+        "只有此页面有的行"
+    );
+    assert_eq!(
+        Language::TraditionalChinese.text(english),
+        "只有此頁面有的列"
+    );
     assert_eq!(Language::Japanese.text(english), "このページだけの行");
     assert_eq!(
         Language::Japanese.format("{0} · {1}", &[english, "x"]),

@@ -299,8 +299,8 @@ fn post(stroke: Stroke) -> Result<(), KeyError> {
 /// made on a Mac does the same thing on Windows.
 #[cfg(windows)]
 fn post(stroke: Stroke) -> Result<(), KeyError> {
-    let (vk, extended) =
-        crate::winwin::virtual_key(stroke.keycode).ok_or_else(|| KeyError::Unknown(format!("{stroke:?}")))?;
+    let (vk, extended) = crate::winwin::virtual_key(stroke.keycode)
+        .ok_or_else(|| KeyError::Unknown(format!("{stroke:?}")))?;
     let held = crate::winwin::modifiers(
         stroke.flags & FLAG_CMD != 0,
         stroke.flags & FLAG_CTRL != 0,
@@ -327,9 +327,15 @@ mod tests {
         }
         assert_eq!(
             parse("shift+cmd+4"),
-            Ok(Stroke { flags: FLAG_SHIFT | FLAG_CMD, keycode: 21 })
+            Ok(Stroke {
+                flags: FLAG_SHIFT | FLAG_CMD,
+                keycode: 21
+            })
         );
-        assert_eq!(parse("ctrl+alt+delete").map(|s| s.flags), Ok(FLAG_CTRL | FLAG_OPT));
+        assert_eq!(
+            parse("ctrl+alt+delete").map(|s| s.flags),
+            Ok(FLAG_CTRL | FLAG_OPT)
+        );
         assert_eq!(parse("c").map(|s| s.keycode), Ok(8));
         for bad in ["", "cmd", "cmd+c+v", "super+c", "cmd+ptt"] {
             assert!(matches!(parse(bad), Err(KeyError::Unknown(_))), "{bad}");

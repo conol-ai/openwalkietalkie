@@ -309,7 +309,10 @@ pub fn status() -> LoginItem {
 #[cfg(windows)]
 pub fn register() -> Result<LoginItem, String> {
     if let Some(why) = refused(true) {
-        return Err(format!("{why}; nothing changed (status is {})", status().code()));
+        return Err(format!(
+            "{why}; nothing changed (status is {})",
+            status().code()
+        ));
     }
     let command = run_command(false).ok_or("this app's own path is unknown")?;
     run_key::set(APP_VALUE, &command).map(|()| status())
@@ -319,7 +322,10 @@ pub fn register() -> Result<LoginItem, String> {
 #[cfg(windows)]
 pub fn unregister() -> Result<LoginItem, String> {
     if let Some(why) = refused(true) {
-        return Err(format!("{why}; nothing changed (status is {})", status().code()));
+        return Err(format!(
+            "{why}; nothing changed (status is {})",
+            status().code()
+        ));
     }
     run_key::delete(APP_VALUE).map(|()| status())
 }
@@ -339,12 +345,17 @@ pub fn agent_status() -> LoginItem {
 #[cfg(windows)]
 pub fn register_agent() -> Result<LoginItem, String> {
     if let Some(why) = refused(false) {
-        return Err(format!("{why}; nothing changed (status is {})", agent_status().code()));
+        return Err(format!(
+            "{why}; nothing changed (status is {})",
+            agent_status().code()
+        ));
     }
     let command = run_command(true).ok_or("this app's own path is unknown")?;
     run_key::set(SERVICE_VALUE, &command)?;
     if let Err(why) = crate::service_host::start() {
-        return Err(format!("start at sign-in is set, but the service did not start: {why}"));
+        return Err(format!(
+            "start at sign-in is set, but the service did not start: {why}"
+        ));
     }
     Ok(agent_status())
 }
@@ -355,7 +366,10 @@ pub fn register_agent() -> Result<LoginItem, String> {
 #[cfg(windows)]
 pub fn unregister_agent() -> Result<LoginItem, String> {
     if let Some(why) = refused(false) {
-        return Err(format!("{why}; nothing changed (status is {})", agent_status().code()));
+        return Err(format!(
+            "{why}; nothing changed (status is {})",
+            agent_status().code()
+        ));
     }
     run_key::delete(SERVICE_VALUE)?;
     crate::service_host::stop();
@@ -367,7 +381,10 @@ pub fn unregister_agent() -> Result<LoginItem, String> {
 #[cfg(windows)]
 pub fn repair_agent_if_registered() -> Result<LoginItem, String> {
     if let Some(why) = refused(false) {
-        return Err(format!("{why}; nothing changed (status is {})", agent_status().code()));
+        return Err(format!(
+            "{why}; nothing changed (status is {})",
+            agent_status().code()
+        ));
     }
     let Some(registered) = run_key::command(SERVICE_VALUE) else {
         return Ok(LoginItem::NotRegistered);
@@ -417,7 +434,9 @@ fn config_home() -> Option<std::path::PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
         .filter(|dir| dir.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config")))
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config"))
+        })
 }
 
 #[cfg(target_os = "linux")]
@@ -481,7 +500,10 @@ pub fn status() -> LoginItem {
 #[cfg(target_os = "linux")]
 pub fn register() -> Result<LoginItem, String> {
     if let Some(why) = refused(true) {
-        return Err(format!("{why}; nothing changed (status is {})", status().code()));
+        return Err(format!(
+            "{why}; nothing changed (status is {})",
+            status().code()
+        ));
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let entry = autostart_entry().ok_or("no home folder")?;
@@ -496,7 +518,10 @@ pub fn register() -> Result<LoginItem, String> {
 #[cfg(target_os = "linux")]
 pub fn unregister() -> Result<LoginItem, String> {
     if let Some(why) = refused(true) {
-        return Err(format!("{why}; nothing changed (status is {})", status().code()));
+        return Err(format!(
+            "{why}; nothing changed (status is {})",
+            status().code()
+        ));
     }
     if let Some(entry) = autostart_entry() {
         match std::fs::remove_file(&entry) {
@@ -522,7 +547,10 @@ pub fn agent_status() -> LoginItem {
 #[cfg(target_os = "linux")]
 pub fn register_agent() -> Result<LoginItem, String> {
     if let Some(why) = refused(false) {
-        return Err(format!("{why}; nothing changed (status is {})", agent_status().code()));
+        return Err(format!(
+            "{why}; nothing changed (status is {})",
+            agent_status().code()
+        ));
     }
     systemctl(&["enable", "--now", UNIT])?;
     Ok(agent_status())
@@ -532,7 +560,10 @@ pub fn register_agent() -> Result<LoginItem, String> {
 #[cfg(target_os = "linux")]
 pub fn unregister_agent() -> Result<LoginItem, String> {
     if let Some(why) = refused(false) {
-        return Err(format!("{why}; nothing changed (status is {})", agent_status().code()));
+        return Err(format!(
+            "{why}; nothing changed (status is {})",
+            agent_status().code()
+        ));
     }
     systemctl(&["disable", "--now", UNIT])?;
     Ok(agent_status())
@@ -543,7 +574,10 @@ pub fn unregister_agent() -> Result<LoginItem, String> {
 #[cfg(target_os = "linux")]
 pub fn repair_agent_if_registered() -> Result<LoginItem, String> {
     if let Some(why) = refused(false) {
-        return Err(format!("{why}; nothing changed (status is {})", agent_status().code()));
+        return Err(format!(
+            "{why}; nothing changed (status is {})",
+            agent_status().code()
+        ));
     }
     Ok(agent_status())
 }
@@ -609,9 +643,17 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn the_autostart_entry_runs_this_copy() {
-        let text = autostart_text(std::path::Path::new("/home/u/.local/bin/openwalkietalkie-app"));
-        assert!(text.starts_with("[Desktop Entry]\nType=Application\n"), "{text}");
-        assert!(text.contains("Exec=\"/home/u/.local/bin/openwalkietalkie-app\"\n"), "{text}");
+        let text = autostart_text(std::path::Path::new(
+            "/home/u/.local/bin/openwalkietalkie-app",
+        ));
+        assert!(
+            text.starts_with("[Desktop Entry]\nType=Application\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Exec=\"/home/u/.local/bin/openwalkietalkie-app\"\n"),
+            "{text}"
+        );
     }
 
     #[test]

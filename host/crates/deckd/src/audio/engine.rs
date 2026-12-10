@@ -28,8 +28,8 @@
 use super::lanes::{Lane, Lanes, Mixer};
 use super::route::{RouteAction, RouteMachine};
 use super::traits::{
-    AudioError, BoxFuture, CaptureOpen, CaptureOpened, CaptureSink, CaptureSource, DeviceSide, RouteEvent,
-    StreamFaults, SttEngine, SttEvent, SttSession, SttStart,
+    AudioError, BoxFuture, CaptureOpen, CaptureOpened, CaptureSink, CaptureSource, DeviceSide,
+    RouteEvent, StreamFaults, SttEngine, SttEvent, SttSession, SttStart,
 };
 use super::tts::{Chime, TtsCmd, TtsHandle, TtsReport};
 use super::FromAudio;
@@ -688,7 +688,10 @@ impl Engine {
             transport: self.transport,
         };
         if self.finals.len() >= MAX_FINALS {
-            self.report(VoiceIn::Error { code: "audio_busy".into(), message: Some("Speech recognition is still finishing previous recordings".into()) });
+            self.report(VoiceIn::Error {
+                code: "audio_busy".into(),
+                message: Some("Speech recognition is still finishing previous recordings".into()),
+            });
             return;
         }
         // 1. the microphone, before anything else.
@@ -856,7 +859,9 @@ impl Engine {
         let budget = session.finish_budget();
         let started = Instant::now();
         self.finals.push_back(PendingFinal {
-            future: session.finish(), started, deadline: started + budget,
+            future: session.finish(),
+            started,
+            deadline: started + budget,
             failure_context: self.failure_context.clone(),
         });
         self.poll_finals(Instant::now());
@@ -877,7 +882,10 @@ impl Engine {
             let pending = self.finals.pop_front().unwrap();
             match result {
                 Ok(text) => {
-                    tracing::info!(decode_ms = pending.started.elapsed().as_millis() as u64, "stt: final decode completed");
+                    tracing::info!(
+                        decode_ms = pending.started.elapsed().as_millis() as u64,
+                        "stt: final decode completed"
+                    );
                     self.report(VoiceIn::Final { text });
                 }
                 Err(error) => {
@@ -1429,12 +1437,33 @@ mod tests {
         let mut rig = rig();
         rig.engine.set_companion(hub.clone());
         let t0 = Instant::now();
-        let AudioCmd::Listen { agent, ctx, card, max_s, from_deck, input, locale, contextual, .. } = listen() else {
+        let AudioCmd::Listen {
+            agent,
+            ctx,
+            card,
+            max_s,
+            from_deck,
+            input,
+            locale,
+            contextual,
+            ..
+        } = listen()
+        else {
             unreachable!()
         };
         let conol = deck_model::AgentId("ag_conol".into());
         rig.engine.on_cmd(
-            AudioCmd::Listen { agent, ctx, card, max_s, from_deck, input, locale, contextual, companion: Some(conol.clone()) },
+            AudioCmd::Listen {
+                agent,
+                ctx,
+                card,
+                max_s,
+                from_deck,
+                input,
+                locale,
+                contextual,
+                companion: Some(conol.clone()),
+            },
             t0,
         );
         for i in 0..2 {
@@ -1448,13 +1477,26 @@ mod tests {
         let reported: Vec<FromAudio> = rig.from_core.try_iter().collect();
         let id = reported
             .iter()
-            .find_map(|m| match m { FromAudio::Transcribe { id } => Some(*id), _ => None })
+            .find_map(|m| match m {
+                FromAudio::Transcribe { id } => Some(*id),
+                _ => None,
+            })
             .expect("the release offers the recording");
-        assert!(!reported.iter().any(|m| matches!(m, FromAudio::Voice(VoiceIn::Final { .. }))), "the local final waits");
+        assert!(
+            !reported
+                .iter()
+                .any(|m| matches!(m, FromAudio::Voice(VoiceIn::Final { .. }))),
+            "the local final waits"
+        );
         let info = hub.info(id).unwrap();
         assert_eq!((info.agent, info.ms), (conol, 1000));
         hub.bind(id, deck_model::SessionId(3));
-        hub.resolve(id, deck_model::SessionId(3), Ok("Conol's transcript".into())).unwrap();
+        hub.resolve(
+            id,
+            deck_model::SessionId(3),
+            Ok("Conol's transcript".into()),
+        )
+        .unwrap();
         rig.engine.tick(t0 + Duration::from_millis(200));
         let finals: Vec<VoiceIn> = rig
             .from_core
@@ -1462,7 +1504,12 @@ mod tests {
             .filter_map(FromAudio::voice)
             .filter(|v| matches!(v, VoiceIn::Final { .. } | VoiceIn::FinalFailed { .. }))
             .collect();
-        assert_eq!(finals, vec![VoiceIn::Final { text: "Conol's transcript".into() }]);
+        assert_eq!(
+            finals,
+            vec![VoiceIn::Final {
+                text: "Conol's transcript".into()
+            }]
+        );
         assert!(hub.is_empty());
     }
 
@@ -1612,7 +1659,10 @@ mod tests {
             );
             rig.engine.on_cmd(listen(), t0);
             rig.engine.on_cmd(AudioCmd::Finish { abort: true }, t0);
-            rig.capture.opens().last().and_then(|open| open.device_uid.clone())
+            rig.capture
+                .opens()
+                .last()
+                .and_then(|open| open.device_uid.clone())
         };
         let pointed = Arc::new(std::sync::Mutex::new(Vec::new()));
         let mut classic = rig_with(Box::new(Pointed(pointed.clone())));
@@ -1657,7 +1707,10 @@ mod tests {
             );
             rig.engine.on_cmd(listen(), t0);
             rig.engine.on_cmd(AudioCmd::Finish { abort: true }, t0);
-            rig.capture.opens().last().and_then(|open| open.device_uid.clone())
+            rig.capture
+                .opens()
+                .last()
+                .and_then(|open| open.device_uid.clone())
         };
         let pointed = Arc::new(std::sync::Mutex::new(Vec::new()));
         let mut classic = rig_with(Box::new(Pointed(pointed.clone())));
@@ -2265,8 +2318,7 @@ mod tests {
         }
         let _ = rig.from_core.try_iter().count();
         // The never-finishing fake has a zero budget: no wall-clock wait.
-        rig.engine
-            .on_cmd(AudioCmd::Finish { abort: false }, t0);
+        rig.engine.on_cmd(AudioCmd::Finish { abort: false }, t0);
         let finals: Vec<String> = rig
             .from_core
             .try_iter()
@@ -2308,8 +2360,7 @@ mod tests {
                 let _ = rig.from_core.try_iter().count();
                 // A never-finishing fake has a zero budget; ready errors
                 // are still polled once.
-                rig.engine
-                    .on_cmd(AudioCmd::Finish { abort: false }, t0);
+                rig.engine.on_cmd(AudioCmd::Finish { abort: false }, t0);
                 let reported: Vec<_> = rig
                     .from_core
                     .try_iter()
@@ -2321,7 +2372,11 @@ mod tests {
                     panic!("a failed decode must never become a successful final: {reported:?}");
                 };
                 assert_eq!(code, "engine");
-                assert!(message.contains(if timeout { "timed out" } else { "decoder failed" }));
+                assert!(message.contains(if timeout {
+                    "timed out"
+                } else {
+                    "decoder failed"
+                }));
                 assert_eq!(rig.capture.closes(), 1);
                 assert!(!rig.engine.lanes().ptt());
             }
@@ -2355,26 +2410,58 @@ mod tests {
         let mut rig = rig();
         let now = Instant::now();
         rig.engine.on_cmd(listen(), now);
-        rig.engine.on_stt(SttEvent::Partial("restart the build".into()));
+        rig.engine
+            .on_stt(SttEvent::Partial("restart the build".into()));
         rig.capture.deliver(&[0.2; 512]);
-        rig.stt.finish_after(Duration::from_millis(1700), Ok("restart the build with the cache disabled".into()));
+        rig.stt.finish_after(
+            Duration::from_millis(1700),
+            Ok("restart the build with the cache disabled".into()),
+        );
         let _ = rig.from_core.try_iter().count();
         rig.engine.on_cmd(AudioCmd::Finish { abort: false }, now);
-        assert_eq!(rig.stt.fed().iter().map(|(_, n)| n).sum::<usize>(), 512, "audio buffered at release reaches the final decode");
-        assert!(!rig.from_core.try_iter().filter_map(FromAudio::voice).any(|v| matches!(v, VoiceIn::Final { .. } | VoiceIn::FinalFailed { .. })));
+        assert_eq!(
+            rig.stt.fed().iter().map(|(_, n)| n).sum::<usize>(),
+            512,
+            "audio buffered at release reaches the final decode"
+        );
+        assert!(!rig
+            .from_core
+            .try_iter()
+            .filter_map(FromAudio::voice)
+            .any(|v| matches!(v, VoiceIn::Final { .. } | VoiceIn::FinalFailed { .. })));
         // A second press captures and finishes while the first decode waits.
         rig.engine.on_cmd(listen(), Instant::now());
         rig.capture.deliver(&[0.3; 512]);
-        rig.stt.finish_after(Duration::ZERO, Ok("second complete message".into()));
-        rig.engine.on_cmd(AudioCmd::Finish { abort: false }, Instant::now());
+        rig.stt
+            .finish_after(Duration::ZERO, Ok("second complete message".into()));
+        rig.engine
+            .on_cmd(AudioCmd::Finish { abort: false }, Instant::now());
         assert_eq!(rig.stt.starts().len(), 2);
         assert_eq!(rig.stt.fed().iter().map(|(_, n)| n).sum::<usize>(), 1024);
-        assert_eq!(rig.engine.finals.len(), 2, "even a ready second result waits for the first");
+        assert_eq!(
+            rig.engine.finals.len(),
+            2,
+            "even a ready second result waits for the first"
+        );
         std::thread::sleep(Duration::from_millis(1710));
         rig.engine.tick(Instant::now());
-        let results: Vec<_> = rig.from_core.try_iter().filter_map(FromAudio::voice)
-            .filter(|v| matches!(v, VoiceIn::Final { .. } | VoiceIn::FinalFailed { .. })).collect();
-        assert_eq!(results, [VoiceIn::Final { text: "restart the build with the cache disabled".into() }, VoiceIn::Final { text: "second complete message".into() }]);
+        let results: Vec<_> = rig
+            .from_core
+            .try_iter()
+            .filter_map(FromAudio::voice)
+            .filter(|v| matches!(v, VoiceIn::Final { .. } | VoiceIn::FinalFailed { .. }))
+            .collect();
+        assert_eq!(
+            results,
+            [
+                VoiceIn::Final {
+                    text: "restart the build with the cache disabled".into()
+                },
+                VoiceIn::Final {
+                    text: "second complete message".into()
+                }
+            ]
+        );
     }
 
     #[test]
@@ -2382,14 +2469,20 @@ mod tests {
         let mut rig = rig();
         for _ in 0..MAX_FINALS {
             rig.engine.on_cmd(listen(), Instant::now());
-            rig.stt.finish_after(Duration::from_secs(60), Ok("complete".into()));
-            rig.engine.on_cmd(AudioCmd::Finish { abort: false }, Instant::now());
+            rig.stt
+                .finish_after(Duration::from_secs(60), Ok("complete".into()));
+            rig.engine
+                .on_cmd(AudioCmd::Finish { abort: false }, Instant::now());
         }
         let _ = rig.from_core.try_iter().count();
         rig.engine.on_cmd(listen(), Instant::now());
         assert_eq!(rig.stt.starts().len(), MAX_FINALS);
         assert_eq!(rig.engine.finals.len(), MAX_FINALS);
-        assert!(rig.from_core.try_iter().filter_map(FromAudio::voice).any(|v| matches!(v, VoiceIn::Error { code, .. } if code == "audio_busy")));
+        assert!(rig
+            .from_core
+            .try_iter()
+            .filter_map(FromAudio::voice)
+            .any(|v| matches!(v, VoiceIn::Error { code, .. } if code == "audio_busy")));
     }
 
     /// B6's remainder, end to end from the thread that knows: one `Say`

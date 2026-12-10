@@ -31,9 +31,12 @@ static EXTENDED: OnceLock<&'static [&'static [Entry]]> = OnceLock::new();
 /// Every table a lookup scans, in order: the four built-in ones first, so
 /// their words win, then the app's.
 fn scanned() -> impl Iterator<Item = &'static [Entry]> {
-    tables()
-        .into_iter()
-        .chain(EXTENDED.get().into_iter().flat_map(|app| app.iter().copied()))
+    tables().into_iter().chain(
+        EXTENDED
+            .get()
+            .into_iter()
+            .flat_map(|app| app.iter().copied()),
+    )
 }
 
 /// Add the app's tables, scanned after the four built-in ones, so a key the
@@ -59,7 +62,9 @@ pub fn rows() -> Vec<Entry> {
 impl Language {
     pub fn text(self, english: &str) -> &str {
         // Windows reads every row through `on_this_computer`, English too.
-        if self == Self::English && cfg!(not(windows)) { return english; }
+        if self == Self::English && cfg!(not(windows)) {
+            return english;
+        }
         for table in scanned() {
             if let Some(entry) = table.iter().find(|entry| entry.0 == english) {
                 let words = match self {
@@ -75,11 +80,20 @@ impl Language {
     }
 
     pub fn format(self, english: &str, values: &[&str]) -> String {
-        render(self.text(english), |key| key.parse::<usize>().ok().and_then(|index| values.get(index).copied()))
+        render(self.text(english), |key| {
+            key.parse::<usize>()
+                .ok()
+                .and_then(|index| values.get(index).copied())
+        })
     }
 
     pub fn format_named(self, english: &str, values: &[(&str, &str)]) -> String {
-        render(self.text(english), |key| values.iter().find(|(name, _)| *name == key).map(|(_, value)| *value))
+        render(self.text(english), |key| {
+            values
+                .iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, value)| *value)
+        })
     }
 }
 
@@ -96,8 +110,13 @@ fn on_this_computer(words: &'static str) -> &'static str {
     if !words.contains("Mac") {
         return words;
     }
-    let mut changed = CHANGED.get_or_init(Mutex::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    changed.entry(words).or_insert_with(|| Box::leak(pc_for_mac(words).into_boxed_str()))
+    let mut changed = CHANGED
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    changed
+        .entry(words)
+        .or_insert_with(|| Box::leak(pc_for_mac(words).into_boxed_str()))
 }
 
 #[cfg(not(windows))]
@@ -113,10 +132,17 @@ fn pc_for_mac(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find("Mac") {
-        let before = rest[..at].chars().next_back().or_else(|| out.chars().next_back());
+        let before = rest[..at]
+            .chars()
+            .next_back()
+            .or_else(|| out.chars().next_back());
         let after = rest[at + 3..].chars().next();
         out.push_str(&rest[..at]);
-        out.push_str(if word(before) || word(after) { "Mac" } else { "PC" });
+        out.push_str(if word(before) || word(after) {
+            "Mac"
+        } else {
+            "PC"
+        });
         rest = &rest[at + 3..];
     }
     out.push_str(rest);
@@ -151,12 +177,21 @@ mod tests {
 
     #[test]
     fn on_windows_the_word_mac_is_pc_and_a_word_containing_it_is_not() {
-        assert_eq!(pc_for_mac("What this app has added to your Mac"), "What this app has added to your PC");
+        assert_eq!(
+            pc_for_mac("What this app has added to your Mac"),
+            "What this app has added to your PC"
+        );
         assert_eq!(pc_for_mac("on this Mac."), "on this PC.");
         assert_eq!(pc_for_mac("Mac"), "PC");
         assert_eq!(pc_for_mac("在此 Mac 上识别"), "在此 PC 上识别");
-        assert_eq!(pc_for_mac("このアプリが Mac に追加したもの"), "このアプリが PC に追加したもの");
-        assert_eq!(pc_for_mac("Macropad keys, macOS, iMac, Mac2"), "Macropad keys, macOS, iMac, Mac2");
+        assert_eq!(
+            pc_for_mac("このアプリが Mac に追加したもの"),
+            "このアプリが PC に追加したもの"
+        );
+        assert_eq!(
+            pc_for_mac("Macropad keys, macOS, iMac, Mac2"),
+            "Macropad keys, macOS, iMac, Mac2"
+        );
         assert_eq!(pc_for_mac("Mac, Mac\nMac"), "PC, PC\nPC");
     }
 
@@ -175,15 +210,32 @@ mod tests {
     fn every_entry_has_four_consistent_translations_and_placeholders() {
         for table in tables() {
             for &(english, hans, hant, japanese) in table {
-                for (language, text) in [(Language::English, english), (Language::SimplifiedChinese, hans), (Language::TraditionalChinese, hant), (Language::Japanese, japanese)] {
+                for (language, text) in [
+                    (Language::English, english),
+                    (Language::SimplifiedChinese, hans),
+                    (Language::TraditionalChinese, hant),
+                    (Language::Japanese, japanese),
+                ] {
                     assert!(!text.is_empty(), "missing translation for {english}");
                     // `text()` returns a row's words through `on_this_computer()`, which turns
                     // the whole word Mac into PC on Windows in every column, English included.
                     // Compare against the same mapping rather than the raw row, or a row that
                     // says Mac can never equal what the lookup gives back there.
-                    let expected = if cfg!(windows) { pc_for_mac(text) } else { text.to_string() };
-                    assert_eq!(language.text(english), expected, "conflicting translation for {english}");
-                    assert_eq!(placeholders(english), placeholders(text), "lost template values in {english}");
+                    let expected = if cfg!(windows) {
+                        pc_for_mac(text)
+                    } else {
+                        text.to_string()
+                    };
+                    assert_eq!(
+                        language.text(english),
+                        expected,
+                        "conflicting translation for {english}"
+                    );
+                    assert_eq!(
+                        placeholders(english),
+                        placeholders(text),
+                        "lost template values in {english}"
+                    );
                 }
             }
         }
@@ -192,7 +244,10 @@ mod tests {
     fn one_english_key_has_one_set_of_words_across_every_table() {
         let mut seen: std::collections::BTreeMap<&str, Entry> = std::collections::BTreeMap::new();
         let all = rows();
-        assert_eq!(all.len(), tables().iter().map(|table| table.len()).sum::<usize>());
+        assert_eq!(
+            all.len(),
+            tables().iter().map(|table| table.len()).sum::<usize>()
+        );
         for row in all {
             if let Some(first) = seen.insert(row.0, row) {
                 assert_eq!(first, row, "two translations for {}", row.0);
@@ -216,16 +271,32 @@ mod tests {
         // the renamed words, which is exactly what `text()` does on Windows.
         for row in tables().iter().flat_map(|table| *table) {
             let renamed = Language::English.text(row.0);
-            let expected = if cfg!(windows) { pc_for_mac(row.0) } else { row.0.to_string() };
+            let expected = if cfg!(windows) {
+                pc_for_mac(row.0)
+            } else {
+                row.0.to_string()
+            };
             assert_eq!(renamed, expected);
         }
     }
     #[test]
     fn interpolation_preserves_host_text_and_unknown_keys() {
         for language in Language::ALL {
-            assert_eq!(language.text("Untranslated user content"), "Untranslated user content");
-            assert_eq!(language.format("{0} / {1}", &["Settings {1}", "Ready"]), "Settings {1} / Ready");
-            assert_eq!(language.format_named("{name}: {reason}", &[("name", "Ready {reason}"), ("reason", "Settings")]), "Ready {reason}: Settings");
+            assert_eq!(
+                language.text("Untranslated user content"),
+                "Untranslated user content"
+            );
+            assert_eq!(
+                language.format("{0} / {1}", &["Settings {1}", "Ready"]),
+                "Settings {1} / Ready"
+            );
+            assert_eq!(
+                language.format_named(
+                    "{name}: {reason}",
+                    &[("name", "Ready {reason}"), ("reason", "Settings")]
+                ),
+                "Ready {reason}: Settings"
+            );
         }
     }
 }

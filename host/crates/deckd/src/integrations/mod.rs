@@ -660,9 +660,11 @@ fn validate_executable(path: &Path) -> Result<(), String> {
 /// `.com`, or a `.cmd`/`.bat` script (what `CreateProcess` and `cmd` take).
 #[cfg(windows)]
 fn runs_on_windows(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| ["exe", "com", "cmd", "bat"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        ["exe", "com", "cmd", "bat"]
+            .iter()
+            .any(|x| e.eq_ignore_ascii_case(x))
+    })
 }
 
 /// deckd's own record of what it wrote, per target. It is *not* the source
@@ -1294,7 +1296,11 @@ pub fn cli_dirs(home: Option<&Path>) -> Vec<PathBuf> {
     {
         dirs.extend(std::env::var_os("APPDATA").map(|appdata| PathBuf::from(appdata).join("npm")));
         dirs.extend(std::env::var_os("LOCALAPPDATA").map(|local| {
-            PathBuf::from(local).join("Programs").join("OpenAI").join("Codex").join("bin")
+            PathBuf::from(local)
+                .join("Programs")
+                .join("OpenAI")
+                .join("Codex")
+                .join("bin")
         }));
     }
     #[cfg(not(windows))]
@@ -1457,7 +1463,11 @@ pub fn test_env(dir: &testdir::TestDir) -> Env {
 /// The tests' stand-in for a binary that answers every argv with exit 0: a
 /// shell script, or on Windows a `.cmd` (which `Command` runs through cmd).
 #[doc(hidden)]
-pub const STUB: &[u8] = if cfg!(windows) { b"@exit /b 0\r\n" } else { b"#!/bin/sh\nexit 0\n" };
+pub const STUB: &[u8] = if cfg!(windows) {
+    b"@exit /b 0\r\n"
+} else {
+    b"#!/bin/sh\nexit 0\n"
+};
 
 /// `path` as a stub binary is named where it can run: unchanged, or on
 /// Windows with `.cmd` added.
@@ -1747,7 +1757,11 @@ mod tests {
         assert_eq!(env_path("CODEX_HOME", Some(OsStr::new(""))), Ok(None));
         assert_eq!(env_path("CODEX_HOME", None), Ok(None));
         // An absolute path as this platform writes one.
-        let absolute = if cfg!(windows) { r"C:\tmp\codex" } else { "/tmp/codex" };
+        let absolute = if cfg!(windows) {
+            r"C:\tmp\codex"
+        } else {
+            "/tmp/codex"
+        };
         assert_eq!(
             env_path("CODEX_HOME", Some(OsStr::new(absolute))),
             Ok(Some(PathBuf::from(absolute)))
@@ -1908,12 +1922,18 @@ mod tests {
         // Claude Code's older local install…
         let local = home.join(".claude/local/claude");
         write_exe(&local);
-        assert_eq!(find_cli_in("claude", Some(path.as_os_str()), homes), Some(local));
+        assert_eq!(
+            find_cli_in("claude", Some(path.as_os_str()), homes),
+            Some(local)
+        );
         // …gives way to the native installer's, which is looked in first,
         // and so does a process with no `PATH` at all.
         let native = home.join(".local/bin/claude");
         write_exe(&native);
-        assert_eq!(find_cli_in("claude", Some(path.as_os_str()), homes), Some(native.clone()));
+        assert_eq!(
+            find_cli_in("claude", Some(path.as_os_str()), homes),
+            Some(native.clone())
+        );
         assert_eq!(find_cli_in("claude", None, homes), Some(native));
         // A file that may not be run is not a CLI.
         std::fs::write(home.join(".local/bin/codex"), b"#!/bin/sh\n").unwrap();
@@ -1921,7 +1941,10 @@ mod tests {
         // Whatever `PATH` holds comes first.
         let on_path = elsewhere.join("claude");
         write_exe(&on_path);
-        assert_eq!(find_cli_in("claude", Some(path.as_os_str()), homes), Some(on_path));
+        assert_eq!(
+            find_cli_in("claude", Some(path.as_os_str()), homes),
+            Some(on_path)
+        );
     }
 
     /// A CLI found off `PATH` runs with the installers' directories after
@@ -1941,8 +1964,14 @@ mod tests {
             "/usr/bin:/bin:/h/.local/bin:/opt/homebrew/bin"
         );
         assert_eq!(extended_path(None, &dirs[..1]).unwrap(), "/h/.local/bin");
-        assert!(on_path(Path::new("/usr/bin/claude"), Some(path.as_os_str())));
-        assert!(!on_path(Path::new("/h/.local/bin/claude"), Some(path.as_os_str())));
+        assert!(on_path(
+            Path::new("/usr/bin/claude"),
+            Some(path.as_os_str())
+        ));
+        assert!(!on_path(
+            Path::new("/h/.local/bin/claude"),
+            Some(path.as_os_str())
+        ));
         assert!(!on_path(Path::new("/usr/bin/claude"), None));
     }
 
@@ -1958,7 +1987,10 @@ mod tests {
         let path = std::env::join_paths([&elsewhere]).unwrap();
         // No extension: not a program Windows runs.
         std::fs::write(npm.join("claude"), STUB).unwrap();
-        assert_eq!(find_cli_in("claude", Some(&path), std::slice::from_ref(&npm)), None);
+        assert_eq!(
+            find_cli_in("claude", Some(&path), std::slice::from_ref(&npm)),
+            None
+        );
         write_exe(&npm.join("claude.cmd"));
         assert_eq!(
             find_cli_in("claude", Some(&path), std::slice::from_ref(&npm)),
@@ -1970,8 +2002,15 @@ mod tests {
             Some(elsewhere.join("claude.exe")),
             "PATH first"
         );
-        let grown = extended_path(Some(std::ffi::OsStr::new(r"C:\a;C:\b")), &[PathBuf::from(r"C:\b"), npm.clone()]).unwrap();
-        assert_eq!(grown, std::ffi::OsString::from(format!(r"C:\a;C:\b;{}", npm.display())));
+        let grown = extended_path(
+            Some(std::ffi::OsStr::new(r"C:\a;C:\b")),
+            &[PathBuf::from(r"C:\b"), npm.clone()],
+        )
+        .unwrap();
+        assert_eq!(
+            grown,
+            std::ffi::OsString::from(format!(r"C:\a;C:\b;{}", npm.display()))
+        );
     }
 
     /// D7: a command printed for the owner to paste (a `run: …` next step,

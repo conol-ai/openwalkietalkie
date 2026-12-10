@@ -31,13 +31,21 @@ pub async fn api_dispatch(
     let call = Call::parse(verb, &params)?;
     let paths = core.care_context().await?.paths;
     match tokio::task::spawn_blocking(move || {
-        let config = Config::load(&paths.config).map_err(|e| ApiError::invalid("config.toml", &e.to_string()))?;
-        call.answer(&paths, &config, &ProviderKeys::home(&paths), &crate::grokbot::webhook::curl())
+        let config = Config::load(&paths.config)
+            .map_err(|e| ApiError::invalid("config.toml", &e.to_string()))?;
+        call.answer(
+            &paths,
+            &config,
+            &ProviderKeys::home(&paths),
+            &crate::grokbot::webhook::curl(),
+        )
     })
     .await
     {
         Ok(result) => result,
-        Err(e) => Err(ApiError::internal(&format!("the providers task failed: {e}"))),
+        Err(e) => Err(ApiError::internal(&format!(
+            "the providers task failed: {e}"
+        ))),
     }
 }
 
@@ -79,8 +87,12 @@ impl Call {
     pub fn parse(verb: &str, params: &Value) -> Result<Call, ApiError> {
         Ok(match verb {
             "list" => Call::List,
-            "models" => Call::Models { id: id_param(params)? },
-            "refresh" => Call::Refresh { id: id_param(params)? },
+            "models" => Call::Models {
+                id: id_param(params)?,
+            },
+            "refresh" => Call::Refresh {
+                id: id_param(params)?,
+            },
             "test" => Call::Test {
                 id: id_param(params)?,
                 model: params
@@ -98,12 +110,22 @@ impl Call {
                     .map(str::trim)
                     .filter(|key| !key.is_empty())
                     .ok_or_else(|| ApiError::invalid("key", "the key, as text"))?;
-                if key.chars().count() > crate::context::api::KEY_MAX || key.chars().any(char::is_control) {
-                    return Err(ApiError::invalid("key", "one line of text, at most 4096 characters"));
+                if key.chars().count() > crate::context::api::KEY_MAX
+                    || key.chars().any(char::is_control)
+                {
+                    return Err(ApiError::invalid(
+                        "key",
+                        "one line of text, at most 4096 characters",
+                    ));
                 }
-                Call::KeySet { id, key: key.to_string() }
+                Call::KeySet {
+                    id,
+                    key: key.to_string(),
+                }
             }
-            "key.clear" => Call::KeyClear { id: id_param(params)? },
+            "key.clear" => Call::KeyClear {
+                id: id_param(params)?,
+            },
             other => return Err(ApiError::method_not_found(&format!("providers.{other}"))),
         })
     }
@@ -122,7 +144,10 @@ impl Call {
                 .map_err(|why| ApiError::invalid("provider", &format!("{why:?}")))
         };
         let refused = |why: crate::secrets::StoreError| {
-            ApiError::invalid("keychain", &format!("{} did not take it: {why}", keys.place()))
+            ApiError::invalid(
+                "keychain",
+                &format!("{} did not take it: {why}", keys.place()),
+            )
         };
         match self {
             Call::List => {
@@ -272,7 +297,11 @@ pub fn omarchy_models(found: &omarchy::Discovery) -> Value {
 /// A provider's models as `providers.models` gives them.
 #[must_use]
 pub fn models_json(provider: &Provider, cache: &catalogue::Cache) -> Value {
-    let (models, source) = catalogue::merged(provider.kind, &provider.base_url, cache.providers.get(&provider.id));
+    let (models, source) = catalogue::merged(
+        provider.kind,
+        &provider.base_url,
+        cache.providers.get(&provider.id),
+    );
     let (word, at) = match source {
         Source::BuiltIn => ("built-in", None),
         Source::Updated { at_ms } => ("updated", Some(at_ms)),
@@ -297,16 +326,36 @@ mod tests {
         let paths = Paths::from_data_dir(data.clone(), data.join("logs"), data.join("caches"));
         let (base, _) = openai_stub("x", KEY);
         let config = Config::parse(&format!("[providers.local]\nkind = \"custom\"\nbase_url = \"{base}\"\n[providers.or]\nkind = \"openrouter\"\n")).unwrap();
-        let keys = ProviderKeys::with(Vault::with(&data.join(super::super::keys::FILE), Some(Arc::new(MemoryStore::default()))));
+        let keys = ProviderKeys::with(Vault::with(
+            &data.join(super::super::keys::FILE),
+            Some(Arc::new(MemoryStore::default())),
+        ));
         let curl = std::path::Path::new("curl");
-        let run = |verb: &str, params: Value| Call::parse(verb, &params).unwrap().answer(&paths, &config, &keys, curl).unwrap();
+        let run = |verb: &str, params: Value| {
+            Call::parse(verb, &params)
+                .unwrap()
+                .answer(&paths, &config, &keys, curl)
+                .unwrap()
+        };
         let set = run("key.set", json!({"provider": "local", "key": KEY}));
         assert_eq!(set["key"], "…WXYZ (34 chars)");
-        assert_eq!(run("test", json!({"provider": "local", "model": "small"}))["result"], "ok");
-        assert_eq!(run("test", json!({"provider": "local", "model": "nope"}))["result"], "wrong_model");
+        assert_eq!(
+            run("test", json!({"provider": "local", "model": "small"}))["result"],
+            "ok"
+        );
+        assert_eq!(
+            run("test", json!({"provider": "local", "model": "nope"}))["result"],
+            "wrong_model"
+        );
         assert_eq!(run("test", json!({"provider": "or"}))["result"], "no_key");
         let before = run("models", json!({"provider": "local"}));
-        assert_eq!((before["source"].as_str(), before["models"].as_array().unwrap().len()), (Some("built-in"), 0));
+        assert_eq!(
+            (
+                before["source"].as_str(),
+                before["models"].as_array().unwrap().len()
+            ),
+            (Some("built-in"), 0)
+        );
         let refreshed = run("refresh", json!({"provider": "local"}));
         assert_eq!(refreshed["refresh"]["ok"], true);
         assert_eq!(refreshed["models"], json!(["large", "small"]));
@@ -315,11 +364,25 @@ mod tests {
         // The grep: no call, of any kind, carries the key or any 8 characters of it.
         let everything = format!("{set}{listed}{before}{refreshed}");
         for start in 0..KEY.len() - 8 {
-            assert!(!everything.contains(&KEY[start..start + 8]), "{}", &KEY[start..start + 8]);
+            assert!(
+                !everything.contains(&KEY[start..start + 8]),
+                "{}",
+                &KEY[start..start + 8]
+            );
         }
         assert_eq!(listed["providers"][0]["key"], "…WXYZ (34 chars)");
-        assert_eq!(run("key.clear", json!({"provider": "local"}))["removed"], true);
-        assert!(Call::parse("key.get", &json!({"provider": "local"})).is_err(), "no call reads a key");
-        assert!(!format!("{:?}", Call::parse("key.set", &json!({"provider": "local", "key": KEY})).unwrap()).contains("WXYZ"));
+        assert_eq!(
+            run("key.clear", json!({"provider": "local"}))["removed"],
+            true
+        );
+        assert!(
+            Call::parse("key.get", &json!({"provider": "local"})).is_err(),
+            "no call reads a key"
+        );
+        assert!(!format!(
+            "{:?}",
+            Call::parse("key.set", &json!({"provider": "local", "key": KEY})).unwrap()
+        )
+        .contains("WXYZ"));
     }
 }

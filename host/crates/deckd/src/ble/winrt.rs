@@ -21,7 +21,9 @@ use windows::Devices::Bluetooth::GenericAttributeProfile::{
     GattCharacteristic, GattClientCharacteristicConfigurationDescriptorValue,
     GattCommunicationStatus, GattSession, GattValueChangedEventArgs, GattWriteOption,
 };
-use windows::Devices::Bluetooth::{BluetoothCacheMode, BluetoothConnectionStatus, BluetoothLEDevice};
+use windows::Devices::Bluetooth::{
+    BluetoothCacheMode, BluetoothConnectionStatus, BluetoothLEDevice,
+};
 use windows::Devices::Enumeration::DeviceInformation;
 use windows::Foundation::TypedEventHandler;
 use windows::Storage::Streams::{DataReader, DataWriter, IBuffer};
@@ -48,13 +50,19 @@ struct Bell {
 
 impl Bell {
     fn ring(&self) {
-        *self.rung.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = true;
+        *self
+            .rung
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
         self.cond.notify_one();
     }
 
     /// Wait for a ring or `timeout`, whichever comes first, and clear it.
     fn wait(&self, timeout: Duration) {
-        let rung = self.rung.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let rung = self
+            .rung
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (mut rung, _) = self
             .cond
             .wait_timeout_while(rung, timeout, |rung| !*rung)
@@ -111,7 +119,8 @@ fn run(shared: &Arc<Shared>, name: &str, bell: &Bell, stop: &AtomicBool) {
         }
         shared.set_peer(Transport::Ble, None);
         shared.set_state(Transport::Ble, LinkState::Detached);
-        let wait = (RETRY * 2u32.saturating_pow(failures.saturating_sub(1).min(5))).min(MAX_BACKOFF);
+        let wait =
+            (RETRY * 2u32.saturating_pow(failures.saturating_sub(1).min(5))).min(MAX_BACKOFF);
         bell.wait(if failures == 0 { RETRY } else { wait });
     }
 }
@@ -124,8 +133,10 @@ fn err(what: &str) -> impl Fn(windows::core::Error) -> String + '_ {
 /// paired devices it holds connected; one that is only advertising is not
 /// in the list, by design (see the module comment).
 fn find(name: &str) -> Result<Option<BluetoothLEDevice>, String> {
-    let selector = BluetoothLEDevice::GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus::Connected)
-        .map_err(err("Bluetooth"))?;
+    let selector = BluetoothLEDevice::GetDeviceSelectorFromConnectionStatus(
+        BluetoothConnectionStatus::Connected,
+    )
+    .map_err(err("Bluetooth"))?;
     let found = DeviceInformation::FindAllAsyncAqsFilter(&selector)
         .and_then(|op| op.get())
         .map_err(|e| match e.code().0 as u32 {
@@ -158,17 +169,19 @@ fn buffer(frame: &[u8]) -> Result<IBuffer, windows::core::Error> {
 }
 
 /// The audio service's characteristics: mic, speaker, info.
-fn characteristics(
-    device: &BluetoothLEDevice,
-) -> Result<[Option<GattCharacteristic>; 3], String> {
+fn characteristics(device: &BluetoothLEDevice) -> Result<[Option<GattCharacteristic>; 3], String> {
     let services = device
         .GetGattServicesForUuidWithCacheModeAsync(SERVICE, BluetoothCacheMode::Uncached)
         .and_then(|op| op.get())
         .map_err(err("service discovery"))?;
     match services.Status().map_err(err("service discovery"))? {
         GattCommunicationStatus::Success => {}
-        GattCommunicationStatus::Unreachable => return Err("service discovery: the deck is unreachable".into()),
-        GattCommunicationStatus::AccessDenied => return Err("service discovery: access denied".into()),
+        GattCommunicationStatus::Unreachable => {
+            return Err("service discovery: the deck is unreachable".into())
+        }
+        GattCommunicationStatus::AccessDenied => {
+            return Err("service discovery: access denied".into())
+        }
         status => return Err(format!("service discovery: status {}", status.0)),
     }
     let mut found: [Option<GattCharacteristic>; 3] = [None, None, None];
@@ -177,11 +190,19 @@ fn characteristics(
             .GetCharacteristicsWithCacheModeAsync(BluetoothCacheMode::Uncached)
             .and_then(|op| op.get())
             .map_err(err("characteristic discovery"))?;
-        if list.Status().map_err(err("characteristic discovery"))? != GattCommunicationStatus::Success {
+        if list.Status().map_err(err("characteristic discovery"))?
+            != GattCommunicationStatus::Success
+        {
             continue;
         }
-        for characteristic in list.Characteristics().map_err(err("characteristic discovery"))? {
-            match characteristic.Uuid().map_err(err("characteristic discovery"))? {
+        for characteristic in list
+            .Characteristics()
+            .map_err(err("characteristic discovery"))?
+        {
+            match characteristic
+                .Uuid()
+                .map_err(err("characteristic discovery"))?
+            {
                 MIC => found[0] = Some(characteristic),
                 SPEAKER => found[1] = Some(characteristic),
                 INFO => found[2] = Some(characteristic),
@@ -193,7 +214,11 @@ fn characteristics(
 }
 
 fn read_info(info: &GattCharacteristic) -> Option<[u8; 5]> {
-    let result = info.ReadValueWithCacheModeAsync(BluetoothCacheMode::Uncached).ok()?.get().ok()?;
+    let result = info
+        .ReadValueWithCacheModeAsync(BluetoothCacheMode::Uncached)
+        .ok()?
+        .get()
+        .ok()?;
     if result.Status().ok()? != GattCommunicationStatus::Success {
         return None;
     }
@@ -202,7 +227,9 @@ fn read_info(info: &GattCharacteristic) -> Option<[u8; 5]> {
 }
 
 fn connected(device: &BluetoothLEDevice) -> bool {
-    device.ConnectionStatus().is_ok_and(|status| status == BluetoothConnectionStatus::Connected)
+    device
+        .ConnectionStatus()
+        .is_ok_and(|status| status == BluetoothConnectionStatus::Connected)
 }
 
 /// One attach, from finding the deck to losing it. `Ok` when it ended after
@@ -215,12 +242,19 @@ fn attach(shared: &Arc<Shared>, name: &str, bell: &Bell, stop: &AtomicBool) -> R
         .BluetoothAddress()
         .map(|address| {
             let b = address.to_be_bytes();
-            format!("{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", b[2], b[3], b[4], b[5], b[6], b[7])
+            format!(
+                "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
+                b[2], b[3], b[4], b[5], b[6], b[7]
+            )
         })
         .map_err(err("the deck's address"))?;
     shared.set_peer(
         Transport::Ble,
-        Some(Peer { name: Some(name.to_string()), id: id.clone(), transport: Transport::Ble }),
+        Some(Peer {
+            name: Some(name.to_string()),
+            id: id.clone(),
+            transport: Transport::Ble,
+        }),
     );
     shared.set_state(Transport::Ble, LinkState::Attaching);
 
@@ -238,20 +272,22 @@ fn attach(shared: &Arc<Shared>, name: &str, bell: &Bell, stop: &AtomicBool) -> R
         .and_then(|id| GattSession::FromDeviceIdAsync(&id))
         .and_then(|op| op.get())
         .map_err(err("the GATT session"))?;
-    let max_write = usize::from(session.MaxPduSize().map_err(err("the GATT session"))?).saturating_sub(3);
+    let max_write =
+        usize::from(session.MaxPduSize().map_err(err("the GATT session"))?).saturating_sub(3);
 
     let sink = shared.clone();
     let token = mic
-        .ValueChanged(&TypedEventHandler::<GattCharacteristic, GattValueChangedEventArgs>::new(
-            move |_, args| {
-                if let Some(args) = args.as_ref() {
-                    if let Ok(value) = args.CharacteristicValue().and_then(|buffer| bytes(&buffer)) {
-                        sink.notify(Transport::Ble, &value);
-                    }
+        .ValueChanged(&TypedEventHandler::<
+            GattCharacteristic,
+            GattValueChangedEventArgs,
+        >::new(move |_, args| {
+            if let Some(args) = args.as_ref() {
+                if let Ok(value) = args.CharacteristicValue().and_then(|buffer| bytes(&buffer)) {
+                    sink.notify(Transport::Ble, &value);
                 }
-                Ok(())
-            },
-        ))
+            }
+            Ok(())
+        }))
         .map_err(err("mic subscription"))?;
     let subscribed = mic
         .WriteClientCharacteristicConfigurationDescriptorAsync(
@@ -281,7 +317,13 @@ fn attach(shared: &Arc<Shared>, name: &str, bell: &Bell, stop: &AtomicBool) -> R
 
 /// The ready link: drain the speaker queue whenever frames arrive, until the
 /// deck disconnects, a write fails, or the backend stops.
-fn serve(shared: &Shared, device: &BluetoothLEDevice, speaker: &GattCharacteristic, bell: &Bell, stop: &AtomicBool) {
+fn serve(
+    shared: &Shared,
+    device: &BluetoothLEDevice,
+    speaker: &GattCharacteristic,
+    bell: &Bell,
+    stop: &AtomicBool,
+) {
     loop {
         if stop.load(Ordering::Acquire) || !connected(device) {
             return;
@@ -290,7 +332,9 @@ fn serve(shared: &Shared, device: &BluetoothLEDevice, speaker: &GattCharacterist
         shared.drain_for(Transport::Ble, || true, |frame| frames.push(frame.to_vec()));
         for frame in frames {
             let written = buffer(&frame)
-                .and_then(|data| speaker.WriteValueWithOptionAsync(&data, GattWriteOption::WriteWithoutResponse))
+                .and_then(|data| {
+                    speaker.WriteValueWithOptionAsync(&data, GattWriteOption::WriteWithoutResponse)
+                })
                 .and_then(|op| op.get());
             match written {
                 Ok(GattCommunicationStatus::Success) => {}

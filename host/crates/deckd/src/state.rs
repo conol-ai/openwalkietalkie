@@ -270,7 +270,10 @@ impl State {
             }
             StatePatch::Setting { key, value } => record.settings.set(*key, *value),
             StatePatch::MacropadBinding { f, layout } => {
-                record.macropad_bindings.insert(*f, layout.clone()).as_deref()
+                record
+                    .macropad_bindings
+                    .insert(*f, layout.clone())
+                    .as_deref()
                     != Some(layout.as_str())
             }
             StatePatch::Macro { f, src, keys } => {
@@ -299,7 +302,8 @@ impl State {
         use deck_model::StatePatch;
         match patch {
             StatePatch::Language { value, revision } => {
-                let changed = self.settings.language != *value || self.settings.language_revision != *revision;
+                let changed = self.settings.language != *value
+                    || self.settings.language_revision != *revision;
                 self.settings.language = *value;
                 self.settings.language_revision = *revision;
                 changed
@@ -386,7 +390,11 @@ mod tests {
         assert!(state.apply(&StatePatch::Macro {
             f: 3,
             src: None,
-            keys: vec![MacroKey { label: "build".into(), binding: Some(Binding::Left), keys: None, }],
+            keys: vec![MacroKey {
+                label: "build".into(),
+                binding: Some(Binding::Left),
+                keys: None,
+            }],
         }));
         assert_eq!(state.persisted().macros[&3].keys[0].label, "build");
         state.save(&path).unwrap();
@@ -451,17 +459,29 @@ mod tests {
         let d = dir("language");
         let path = d.join("state.json");
         let mut state = State::default();
-        assert!(state.apply(&StatePatch::Language { value: 3, revision: 12 }));
+        assert!(state.apply(&StatePatch::Language {
+            value: 3,
+            revision: 12
+        }));
         state.save(&path).unwrap();
         let (loaded, status) = State::load(&path);
         assert_eq!(status, Loaded::Read);
-        assert_eq!((loaded.settings.language, loaded.settings.language_revision), (3, 12));
+        assert_eq!(
+            (loaded.settings.language, loaded.settings.language_revision),
+            (3, 12)
+        );
         std::fs::write(&path, r#"{"settings":{"language":2}}"#).unwrap();
         let (loaded, _) = State::load(&path);
-        assert_eq!((loaded.settings.language, loaded.settings.language_revision), (2, 1));
+        assert_eq!(
+            (loaded.settings.language, loaded.settings.language_revision),
+            (2, 1)
+        );
         std::fs::write(&path, r#"{"settings":{"language":99}}"#).unwrap();
         let (loaded, _) = State::load(&path);
-        assert_eq!((loaded.settings.language, loaded.settings.language_revision), (0, 0));
+        assert_eq!(
+            (loaded.settings.language, loaded.settings.language_revision),
+            (0, 0)
+        );
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -540,7 +560,10 @@ mod tests {
         assert!(state.apply(&StatePatch::LastLinked(last_linked(1_789_760_523_000))));
         assert!(!state.apply(&StatePatch::LastLinked(last_linked(1_789_760_523_000))));
         assert!(state.apply(&StatePatch::LastLinked(last_linked(1_789_760_583_000))));
-        assert_eq!(state.persisted().last_linked, Some(last_linked(1_789_760_583_000)));
+        assert_eq!(
+            state.persisted().last_linked,
+            Some(last_linked(1_789_760_583_000))
+        );
         state.save(&path).unwrap();
         let (back, loaded) = State::load(&path);
         assert_eq!(loaded, Loaded::Read);
@@ -658,7 +681,10 @@ mod tests {
         // A keeps what it had; nothing of it was copied to B.
         let a = &state.decks[A];
         assert_eq!(a.faces, agents_and(3, Template::Macropad));
-        assert_eq!((a.settings.speaker, a.macros[&3].keys[0].label.as_str()), (3, "build"));
+        assert_eq!(
+            (a.settings.speaker, a.macros[&3].keys[0].label.as_str()),
+            (3, "build")
+        );
         assert_eq!(a.macropad_bindings[&3], "Build");
         assert!(state.decks[B].faces.is_empty());
     }
@@ -706,7 +732,10 @@ mod tests {
         assert_eq!(state.settings.speaker, 8);
         assert_eq!(state.macros[&6].keys[0].label, "deploy");
         assert_eq!(state.macropad_bindings[&6], "Deploy");
-        assert_eq!((state.settings.language, state.settings.language_revision), (1, 5));
+        assert_eq!(
+            (state.settings.language, state.settings.language_revision),
+            (1, 5)
+        );
     }
 
     #[test]
@@ -757,7 +786,12 @@ mod tests {
         let mut state = deck_a();
         assert_eq!(state.select(Some(B)), Selected::New);
         let before = state.clone();
-        for serial in [None, Some(""), Some("000000000000"), Some("OpenWalkieTalkie")] {
+        for serial in [
+            None,
+            Some(""),
+            Some("000000000000"),
+            Some("OpenWalkieTalkie"),
+        ] {
             assert_eq!(state.select(serial), Selected::Unidentified, "{serial:?}");
             assert_eq!(state, before, "{serial:?}");
         }
@@ -812,7 +846,11 @@ mod tests {
         assert_eq!(loaded, Loaded::Read);
         assert_eq!(back, state);
         assert_eq!(back.deck.as_deref(), Some(B));
-        assert_eq!(back.faces, agents_and(4, Template::Usage), "B's, at the top");
+        assert_eq!(
+            back.faces,
+            agents_and(4, Template::Usage),
+            "B's, at the top"
+        );
         assert_eq!(back.decks[A].faces, agents_and(3, Template::Macropad));
         assert_eq!(back.persisted().deck, Some(identity::label(B)));
         assert_eq!(back.persisted().faces, back.faces);
@@ -914,11 +952,22 @@ mod tests {
         let lost = Duration::from_secs(90);
         let steps = [
             (Duration::ZERO, Command::Link(LinkEvent::Linked)),
-            (Duration::ZERO, report(DeviceReport::Transport(Some(Transport::Usb)))),
+            (
+                Duration::ZERO,
+                report(DeviceReport::Transport(Some(Transport::Usb))),
+            ),
             (Duration::ZERO, Command::Device(hello)),
             (Duration::ZERO, Command::Link(LinkEvent::Live { sid: 7 })),
-            (Duration::ZERO, report(DeviceReport::Board(Some("Rev B".into())))),
-            (lost, report(DeviceReport::Dropped { why: "removed".into() })),
+            (
+                Duration::ZERO,
+                report(DeviceReport::Board(Some("Rev B".into()))),
+            ),
+            (
+                lost,
+                report(DeviceReport::Dropped {
+                    why: "removed".into(),
+                }),
+            ),
             (lost, Command::Link(LinkEvent::Down)),
         ];
         for (after, command) in steps {
@@ -929,7 +978,12 @@ mod tests {
                 }
             }
         }
-        let remembered = store.snapshot().device.last.clone().expect("a deck went live");
+        let remembered = store
+            .snapshot()
+            .device
+            .last
+            .clone()
+            .expect("a deck went live");
         assert_eq!(remembered.at, store.ts(t0 + lost), "when it was lost");
         assert_eq!(remembered.board.as_deref(), Some("Rev B"));
         state.save(&path).unwrap();

@@ -93,7 +93,10 @@ fn the_three_icons_are_whole_36_px_template_images_that_differ() {
         );
         // A glyph of strokes: neither a speck nor a filled block.
         let solid = bitmap.chunks(4).filter(|pixel| pixel[3] >= 128).count();
-        assert!((200..=450).contains(&solid), "{state:?}: {solid} solid pixels");
+        assert!(
+            (200..=450).contains(&solid),
+            "{state:?}: {solid} solid pixels"
+        );
         // Whole: nothing of it reaches the bitmap's edge, so nothing is cut.
         for i in 0..SIDE {
             for (x, y) in [(i, 0), (i, SIDE - 1), (0, i), (SIDE - 1, i)] {
@@ -121,7 +124,10 @@ fn care_is_a_dot_at_the_top_right() {
     assert!(dot.len() > 20, "a dot, not a speck: {}", dot.len());
     let half = SIDE / 2;
     for &(x, y) in &dot {
-        assert!(x >= half && y < half, "({x}, {y}) is outside the top-right quadrant");
+        assert!(
+            x >= half && y < half,
+            "({x}, {y}) is outside the top-right quadrant"
+        );
     }
     // Its centre (19, 4.5 on the glyph's 24-unit grid) is solid.
     assert_eq!(alpha(&care, 28, 6), 255);
@@ -146,9 +152,15 @@ fn not_linked_is_a_slash_across_the_screen() {
     assert_eq!(alpha(&off, 17, 12), 255);
     // ...from its lower left to its upper right.
     let centre = (18, 13);
-    assert!(slash.iter().any(|&(x, y)| x < centre.0 - 2 && y > centre.1 + 2));
-    assert!(slash.iter().any(|&(x, y)| x > centre.0 + 2 && y < centre.1 - 2));
-    assert!(!slash.iter().any(|&(x, y)| x < centre.0 - 2 && y < centre.1 - 2));
+    assert!(slash
+        .iter()
+        .any(|&(x, y)| x < centre.0 - 2 && y > centre.1 + 2));
+    assert!(slash
+        .iter()
+        .any(|&(x, y)| x > centre.0 + 2 && y < centre.1 - 2));
+    assert!(!slash
+        .iter()
+        .any(|&(x, y)| x < centre.0 - 2 && y < centre.1 - 2));
 }
 
 #[test]
@@ -261,7 +273,10 @@ fn with_no_service_the_status_line_says_whether_it_is_not_running_not_installed_
     for (absent, status) in [
         (NoService::NotRunning, "(Service not running)"),
         (NoService::NotInstalled, "(Service not installed)"),
-        (NoService::AwaitingApproval, "(Service waiting for approval)"),
+        (
+            NoService::AwaitingApproval,
+            "(Service waiting for approval)",
+        ),
     ] {
         let menu = MenuModel::of(&snapshot, false, absent, None, &[], Language::English);
         assert_eq!(menu.icon, IconState::NotLinked, "{absent:?}");
@@ -289,16 +304,17 @@ fn the_announce_tick_follows_the_mirror_and_asks_for_the_opposite() {
     }));
     let ticked = |state: &HostState| {
         let menu = model(state.mirror(), state.connected(), None);
-        let announce = lines(&menu, true, Language::English)
-            .into_iter()
-            .find_map(|line| match line {
-                Line::Item {
-                    command: MenuCommand::AutoAnnounce,
-                    checked,
-                    ..
-                } => checked,
-                _ => None,
-            });
+        let announce =
+            lines(&menu, true, Language::English)
+                .into_iter()
+                .find_map(|line| match line {
+                    Line::Item {
+                        command: MenuCommand::AutoAnnounce,
+                        checked,
+                        ..
+                    } => checked,
+                    _ => None,
+                });
         (announce, menu.announce_action())
     };
     // The boards' deck speaks its replies: ticked, and a click turns it off.
@@ -355,8 +371,14 @@ fn pause_waits_to_be_read_and_both_toggles_wait_for_the_service() {
         Some("[ ] Pause Integrations (greyed)"),
         "unread, it guesses nothing"
     );
-    assert_eq!(pause(true, Some(false)).as_deref(), Some("[ ] Pause Integrations"));
-    assert_eq!(pause(true, Some(true)).as_deref(), Some("[x] Pause Integrations"));
+    assert_eq!(
+        pause(true, Some(false)).as_deref(),
+        Some("[ ] Pause Integrations")
+    );
+    assert_eq!(
+        pause(true, Some(true)).as_deref(),
+        Some("[x] Pause Integrations")
+    );
     // The service has gone: both toggles keep what it last said, and
     // neither can be pressed; nor can the link's details be asked for.
     let gone = model(&snapshot, false, Some(true));
@@ -381,7 +403,11 @@ fn pause_waits_to_be_read_and_both_toggles_wait_for_the_service() {
 fn the_menu_and_its_icon_speak_the_windows_language() {
     install();
     let snapshot = board_snapshot();
-    let english = lines(&model(&snapshot, true, Some(false)), true, Language::English);
+    let english = lines(
+        &model(&snapshot, true, Some(false)),
+        true,
+        Language::English,
+    );
     for language in [
         Language::SimplifiedChinese,
         Language::TraditionalChinese,
@@ -404,7 +430,12 @@ fn the_menu_and_its_icon_speak_the_windows_language() {
                     assert_ne!(text, original, "{language:?}");
                     assert!(text.contains("85%"), "{language:?}: {text}");
                 }
-                (Line::Item { label, .. }, Line::Item { label: original, .. }) => {
+                (
+                    Line::Item { label, .. },
+                    Line::Item {
+                        label: original, ..
+                    },
+                ) => {
                     assert_ne!(label, original, "{language:?}");
                 }
                 (Line::Separator, Line::Separator) => {}

@@ -71,8 +71,12 @@ extern "system" {
 #[link(name = "pdh")]
 extern "system" {
     fn PdhOpenQueryW(source: *const u16, user: usize, query: *mut Handle) -> u32;
-    fn PdhAddEnglishCounterW(query: Handle, path: *const u16, user: usize, counter: *mut Handle)
-        -> u32;
+    fn PdhAddEnglishCounterW(
+        query: Handle,
+        path: *const u16,
+        user: usize,
+        counter: *mut Handle,
+    ) -> u32;
     fn PdhCollectQueryData(query: Handle) -> u32;
     fn PdhGetFormattedCounterArrayW(
         counter: Handle,
@@ -123,7 +127,10 @@ pub(super) fn memory() -> Option<(u64, u64)> {
     if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 || status.total_phys == 0 {
         return None;
     }
-    Some((status.total_phys.saturating_sub(status.avail_phys), status.total_phys))
+    Some((
+        status.total_phys.saturating_sub(status.avail_phys),
+        status.total_phys,
+    ))
 }
 
 /// (free to this user, total) bytes of the system drive, the volume Windows
@@ -222,7 +229,10 @@ impl Gpu {
             // each name a NUL-terminated string inside it.
             let (name, value) = unsafe {
                 let item = &*items.add(index);
-                if !matches!(item.value.status, PDH_CSTATUS_VALID_DATA | PDH_CSTATUS_NEW_DATA) {
+                if !matches!(
+                    item.value.status,
+                    PDH_CSTATUS_VALID_DATA | PDH_CSTATUS_NEW_DATA
+                ) {
                     continue;
                 }
                 (wide_to_string(item.name), item.value.value)
@@ -262,7 +272,9 @@ fn engine_of(instance: &str) -> Option<&str> {
 fn busiest(loads: impl Iterator<Item = f64>) -> Option<u8> {
     loads
         .filter(|load| load.is_finite())
-        .fold(None, |most: Option<f64>, load| Some(most.map_or(load, |m| m.max(load))))
+        .fold(None, |most: Option<f64>, load| {
+            Some(most.map_or(load, |m| m.max(load)))
+        })
         .map(|load| load.round().clamp(0.0, 100.0) as u8)
 }
 

@@ -129,7 +129,10 @@ pub fn patch(pairs: &[String], unset: &[String]) -> Result<Value, String> {
         if key == crate::secrets::ACCOUNT {
             return Err(KEY_REFUSED.into());
         }
-        if crate::context::keys::Role::ALL.iter().any(|role| key == role.account()) {
+        if crate::context::keys::Role::ALL
+            .iter()
+            .any(|role| key == role.account())
+        {
             return Err(CONTEXT_KEY_REFUSED.into());
         }
         if patch.insert(key.to_string(), value).is_some() {

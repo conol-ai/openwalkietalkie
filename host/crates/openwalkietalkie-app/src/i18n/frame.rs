@@ -13,7 +13,12 @@ use deck_gui_core::i18n::Entry;
 pub const STRINGS: &[Entry] = &[
     // The sidebar's foot card while the deck is linked ("Not linked" ships
     // with the menu's status lines).
-    ("Deck linked", "设备已连接", "裝置已連線", "デバイス接続済み"),
+    (
+        "Deck linked",
+        "设备已连接",
+        "裝置已連線",
+        "デバイス接続済み",
+    ),
     // The status item's third icon, as the MenuBar board names it.
     ("Needs care", "需要关注", "需要注意", "確認が必要"),
     // The status item's tooltip, one for each icon: what its shape means.

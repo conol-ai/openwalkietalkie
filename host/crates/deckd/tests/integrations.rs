@@ -977,7 +977,9 @@ fn the_plugin_registers_with_a_real_claude_in_a_throwaway_config_dir() {
             .current_dir(dir.path()),
     ) {
         assert!(
-            details.contains("Hooks (13)") && details.contains("SubagentStart") && details.contains("SubagentStop"),
+            details.contains("Hooks (13)")
+                && details.contains("SubagentStart")
+                && details.contains("SubagentStop"),
             "claude does not see the hooks:\n{details}"
         );
     }
@@ -1133,8 +1135,13 @@ fn status_writes_nothing_for_any_target() {
             .iter()
             .map(|r| r.target.name())
             .collect::<Vec<&str>>(),
-        ["claude", "codex",
-            "codex-desktop", "gemini", "claude-desktop"]
+        [
+            "claude",
+            "codex",
+            "codex-desktop",
+            "gemini",
+            "claude-desktop"
+        ]
     );
     assert_eq!(snapshot_tree(dir.path()), before, "status wrote something");
 }

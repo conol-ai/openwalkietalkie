@@ -329,7 +329,11 @@ mod tests {
             not_asking_launchd(false, false),
             Some("launchd did not start this service, so its agent is not the one answering")
         );
-        assert_eq!(not_asking_launchd(false, true), None, "the installed service asks");
+        assert_eq!(
+            not_asking_launchd(false, true),
+            None,
+            "the installed service asks"
+        );
         assert!(is_job(Some(DECKD_LABEL)));
         for other in [
             None,

@@ -73,7 +73,8 @@ impl Job {
             Finish::Rename { path, .. } => victims.push(path.clone()),
             Finish::Extract { into, .. } => {
                 if into.is_dir() {
-                    std::fs::remove_dir_all(into).map_err(|e| format!("{}: {e}", into.display()))?;
+                    std::fs::remove_dir_all(into)
+                        .map_err(|e| format!("{}: {e}", into.display()))?;
                     tracing::info!(path = %into.display(), "download: removed");
                 }
             }
@@ -257,9 +258,9 @@ impl Installer {
                         Ok(Some(status)) => {
                             let child = st.child.take();
                             drop(st);
-                            let err = child.and_then(|c| c.wait_with_output().ok()).map(|o| {
-                                String::from_utf8_lossy(&o.stderr).trim().to_string()
-                            });
+                            let err = child
+                                .and_then(|c| c.wait_with_output().ok())
+                                .map(|o| String::from_utf8_lossy(&o.stderr).trim().to_string());
                             break if status.success() {
                                 finish(&job)
                             } else {
@@ -346,9 +347,14 @@ fn spawn_curl(curl: &Path, url: &str, part: &Path) -> Result<Child, String> {
 /// curl finished: the part file is the model only if it is whole, and an
 /// archive only once it is unpacked.
 fn finish(job: &Job) -> Result<(), String> {
-    let len = std::fs::metadata(&job.part).map_err(|e| format!("{}: {e}", job.part.display()))?.len();
+    let len = std::fs::metadata(&job.part)
+        .map_err(|e| format!("{}: {e}", job.part.display()))?
+        .len();
     if job.total > 0 && len != job.total {
-        return Err(format!("the download is {len} bytes, the model is {}", job.total));
+        return Err(format!(
+            "the download is {len} bytes, the model is {}",
+            job.total
+        ));
     }
     match &job.finish {
         Finish::Rename { path, .. } => {
@@ -459,7 +465,10 @@ with open(out, "ab") as f:
         let curl = dir.join("curl");
         std::fs::write(
             &curl,
-            format!("#!/bin/sh\nexec /usr/bin/python3 -I {} \"$@\"\n", script.display()),
+            format!(
+                "#!/bin/sh\nexec /usr/bin/python3 -I {} \"$@\"\n",
+                script.display()
+            ),
         )
         .unwrap();
         use std::os::unix::fs::PermissionsExt;
@@ -508,11 +517,16 @@ with open(out, "ab") as f:
         let again = installer.start(&job).unwrap();
         assert!(again.done && !again.running, "answered from the disk");
         // An uncatalogued name with a failing fetch reports curl's words.
-        let failed = installer.start(&crate::stt::job(&dir.join("models"), "fail-me")).unwrap();
+        let failed = installer
+            .start(&crate::stt::job(&dir.join("models"), "fail-me"))
+            .unwrap();
         assert!(failed.running);
         let progress = wait(&installer);
         assert!(!progress.done);
-        assert!(progress.error.as_deref().is_some_and(|e| e.contains("404")), "{progress:?}");
+        assert!(
+            progress.error.as_deref().is_some_and(|e| e.contains("404")),
+            "{progress:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -539,7 +553,10 @@ with open(out, "ab") as f:
         let progress = wait(&installer);
         assert!(progress.done, "{progress:?}");
         assert!(job.present());
-        assert!(into.join("voices.bin").is_file(), "the archive's top directory was stripped");
+        assert!(
+            into.join("voices.bin").is_file(),
+            "the archive's top directory was stripped"
+        );
         assert!(!job.part.exists());
         job.remove().unwrap();
         assert!(!job.present() && !into.exists());
@@ -552,8 +569,8 @@ with open(out, "ab") as f:
     #[test]
     #[cfg(unix)] // the fake curl is a shell script
     fn an_offline_installer_never_starts_curl_and_says_why() {
-        let dir = std::env::temp_dir()
-            .join(format!("deckd-download-offline-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("deckd-download-offline-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // The fake, not the real curl: had this regressed, it would write
@@ -563,8 +580,15 @@ with open(out, "ab") as f:
         let progress = installer.start(&job).unwrap();
         assert!(!progress.running && !progress.done, "{progress:?}");
         assert_eq!(progress.error.as_deref(), Some(OFFLINE));
-        assert_eq!(installer.status(), Some(progress), "what `stt.status` reports");
-        assert!(!dir.join("models").exists(), "no part file, not even its directory");
+        assert_eq!(
+            installer.status(),
+            Some(progress),
+            "what `stt.status` reports"
+        );
+        assert!(
+            !dir.join("models").exists(),
+            "no part file, not even its directory"
+        );
         let local = crate::stt::job(&dir.join("local"), "custom");
         std::fs::create_dir_all(dir.join("local")).unwrap();
         std::fs::write(local.path(), b"weights").unwrap();

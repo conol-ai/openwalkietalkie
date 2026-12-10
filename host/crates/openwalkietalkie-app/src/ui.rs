@@ -1088,8 +1088,8 @@ impl RenderOnce for Switch {
             .on_toggle
             .is_some()
             .then(|| focus_handle(&self.id, window, cx));
-        let focused = self.shown_focused
-            || (enabled && focus.as_ref().is_some_and(|f| f.is_focused(window)));
+        let focused =
+            self.shown_focused || (enabled && focus.as_ref().is_some_and(|f| f.is_focused(window)));
         let (plate, rim, knob) = switch_colors(on, &p);
         // The knob is placed by flex inside the 1 px rim, 2 px in from it:
         // 3 px from the outside on every side, and no absolute offset for
@@ -1103,7 +1103,13 @@ impl RenderOnce for Switch {
             .border_1()
             .border_color(rim)
             .bg(plate)
-            .map(|s| if on { s.justify_end() } else { s.justify_start() })
+            .map(|s| {
+                if on {
+                    s.justify_end()
+                } else {
+                    s.justify_start()
+                }
+            })
             .child(dot(knob, 14.))
             .when(focused, |s| {
                 s.child(ring(FOCUS_RING, FOCUS_RING, 10., 1., p.info))
@@ -1420,17 +1426,13 @@ impl RenderOnce for Level {
             .when(self.disabled, |el| el.opacity(DISABLED))
             .child(rail)
             .child(
-                h_flex()
-                    .flex_none()
-                    .min_w(px(14.))
-                    .justify_end()
-                    .child(
-                        div()
-                            .ts(12., 16.)
-                            .mono()
-                            .text_color(p.text2)
-                            .child(value.to_string()),
-                    ),
+                h_flex().flex_none().min_w(px(14.)).justify_end().child(
+                    div()
+                        .ts(12., 16.)
+                        .mono()
+                        .text_color(p.text2)
+                        .child(value.to_string()),
+                ),
             )
     }
 }
@@ -2916,7 +2918,10 @@ mod tests {
     #[test]
     fn a_windows_shortcut_is_written_in_words_with_both_ctrls_as_one() {
         assert_eq!(windows_combo(&[Mod::Command], "C"), "Ctrl+C");
-        assert_eq!(windows_combo(&[Mod::Shift, Mod::Control, Mod::Command], "T"), "Ctrl+Shift+T");
+        assert_eq!(
+            windows_combo(&[Mod::Shift, Mod::Control, Mod::Command], "T"),
+            "Ctrl+Shift+T"
+        );
         assert_eq!(windows_combo(&[Mod::Option], "F4"), "Alt+F4");
         assert_eq!(windows_combo(&[], "Space"), "Space");
     }

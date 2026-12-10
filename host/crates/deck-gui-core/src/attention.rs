@@ -149,7 +149,10 @@ mod tests {
         ];
         assert_eq!(drops_last_hour(&device, NOW), 3);
         // A millisecond later the oldest of the three has left the window.
-        assert_eq!(drops_last_hour(&device, NOW.plus(Duration::from_millis(1))), 2);
+        assert_eq!(
+            drops_last_hour(&device, NOW.plus(Duration::from_millis(1))),
+            2
+        );
         // A drop the service stamped just after the app's `now` is recent.
         device.drops.push(LinkDrop {
             at: NOW.plus(Duration::from_millis(400)),
@@ -164,13 +167,18 @@ mod tests {
         assert_eq!(attention(&quiet, true, NOW, &Extras::default()), vec![]);
 
         let mut dropping = linked();
-        dropping.device.drops = (0..2).map(|m| drop_at(Duration::from_secs(60 * m))).collect();
+        dropping.device.drops = (0..2)
+            .map(|m| drop_at(Duration::from_secs(60 * m)))
+            .collect();
         assert_eq!(
             attention(&dropping, true, NOW, &Extras::default()),
             vec![],
             "two drops in an hour are not a problem yet"
         );
-        dropping.device.drops.push(drop_at(Duration::from_secs(600)));
+        dropping
+            .device
+            .drops
+            .push(drop_at(Duration::from_secs(600)));
         assert_eq!(
             attention(&dropping, true, NOW, &Extras::default()),
             vec![Attention::LinkDrops { count: 3 }]
@@ -219,7 +227,9 @@ mod tests {
     fn the_items_come_in_the_deck_pages_order_and_only_two_are_link_problems() {
         let mut everything = linked();
         everything.device.link = Link::Degraded;
-        everything.device.drops = (0..41).map(|m| drop_at(Duration::from_secs(60 * m))).collect();
+        everything.device.drops = (0..41)
+            .map(|m| drop_at(Duration::from_secs(60 * m)))
+            .collect();
         everything.service.degraded = Some("disk_full".into());
         let extras = Extras {
             stale_helpers: 1,
@@ -248,7 +258,9 @@ mod tests {
     fn a_service_that_is_not_answering_raises_nothing_from_its_last_mirror() {
         let mut stale = linked();
         stale.device.link = Link::Degraded;
-        stale.device.drops = (0..5).map(|m| drop_at(Duration::from_secs(60 * m))).collect();
+        stale.device.drops = (0..5)
+            .map(|m| drop_at(Duration::from_secs(60 * m)))
+            .collect();
         stale.service.degraded = Some("disk_full".into());
         let extras = Extras {
             stale_helpers: 3,

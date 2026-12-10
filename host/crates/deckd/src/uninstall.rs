@@ -190,7 +190,9 @@ pub fn run(env: &integrations::Env, paths: &Paths, opts: Options, keys: &KeyHome
             Ok(true) if paths.logs.starts_with(&paths.data) => outcome
                 .steps
                 .push(format!("purged {} (its logs kept)", paths.data.display())),
-            Ok(true) => outcome.steps.push(format!("purged {}", paths.data.display())),
+            Ok(true) => outcome
+                .steps
+                .push(format!("purged {}", paths.data.display())),
             Ok(false) => outcome
                 .steps
                 .push(format!("purged {} (was absent)", paths.data.display())),
@@ -284,9 +286,13 @@ fn windows_service(env: &integrations::Env, paths: &Paths, outcome: &mut Outcome
             .ok()
     });
     match stopped {
-        Some(out) if out.status.success() => outcome.steps.push("stopped the running service".into()),
+        Some(out) if out.status.success() => {
+            outcome.steps.push("stopped the running service".into())
+        }
         // 2: no service answered, so none was running.
-        Some(out) if out.status.code() == Some(2) => outcome.steps.push("the service was not running".into()),
+        Some(out) if out.status.code() == Some(2) => {
+            outcome.steps.push("the service was not running".into())
+        }
         Some(out) => outcome.problems.push(format!(
             "the service did not stop: {}; end deckd.exe in Task Manager",
             String::from_utf8_lossy(&out.stderr).trim()
@@ -301,7 +307,13 @@ fn windows_service(env: &integrations::Env, paths: &Paths, outcome: &mut Outcome
         .join(r"System32\reg.exe");
     for value in ["OpenWalkieTalkie Service", "OpenWalkieTalkie"] {
         let removed = std::process::Command::new(&reg)
-            .args(["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", value, "/f"])
+            .args([
+                "delete",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                value,
+                "/f",
+            ])
             .creation_flags(CREATE_NO_WINDOW)
             .output();
         match removed {
@@ -326,7 +338,8 @@ fn remove_dir_except(dir: &Path, keep: &Path) -> Result<bool, String> {
     let mut last = None;
     for _ in 0..10 {
         last = None;
-        let entries = std::fs::read_dir(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+        let entries =
+            std::fs::read_dir(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
         for entry in entries.flatten() {
             let path = entry.path();
             if path == keep {
@@ -345,7 +358,8 @@ fn remove_dir_except(dir: &Path, keep: &Path) -> Result<bool, String> {
             // The folder itself goes too when the logs were not in it (a
             // data folder of its own, `--data-dir`).
             if !keep.starts_with(dir) {
-                std::fs::remove_dir(dir).map_err(|e| format!("cannot remove {}: {e}", dir.display()))?;
+                std::fs::remove_dir(dir)
+                    .map_err(|e| format!("cannot remove {}: {e}", dir.display()))?;
             }
             return Ok(true);
         }
@@ -399,7 +413,11 @@ mod tests {
     fn paths_for(env: &integrations::Env, dir: &TestDir) -> Paths {
         // Windows keeps the caches inside the data folder (`Paths::detect`),
         // which is what its purge relies on.
-        let caches = if cfg!(windows) { env.data.join("caches") } else { dir.sub("caches") };
+        let caches = if cfg!(windows) {
+            env.data.join("caches")
+        } else {
+            dir.sub("caches")
+        };
         let _ = std::fs::create_dir_all(&caches);
         Paths::from_data_dir(env.data.clone(), dir.sub("logs"), caches)
     }
@@ -410,9 +428,12 @@ mod tests {
         lines
             .iter()
             .map(|line| {
-                line.replace(&format!("remove it in {STORE_APP}"), "remove it in Keychain Access")
-                    .replace(STORE_ITEM, "the Keychain item")
-                    .replace(STORE, "the Keychain")
+                line.replace(
+                    &format!("remove it in {STORE_APP}"),
+                    "remove it in Keychain Access",
+                )
+                .replace(STORE_ITEM, "the Keychain item")
+                .replace(STORE, "the Keychain")
             })
             .collect()
     }
@@ -544,7 +565,9 @@ mod tests {
             &KeyHome::Store(empty.clone()),
         );
         assert!(
-            !mac_lines(&again.steps).iter().any(|s| s.contains("Keychain")),
+            !mac_lines(&again.steps)
+                .iter()
+                .any(|s| s.contains("Keychain")),
             "{:?}",
             again.steps
         );

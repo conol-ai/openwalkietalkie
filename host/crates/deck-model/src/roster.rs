@@ -192,7 +192,11 @@ impl Store {
             card: None,
             reply: None,
             messages: Vec::new(),
-            workflow_runs: Vec::new(), task: None, task_source: None, subagents: 0, workflow: None,
+            workflow_runs: Vec::new(),
+            task: None,
+            task_source: None,
+            subagents: 0,
+            workflow: None,
             chat_rev: 0,
             reply_rev: 0,
             voice,
@@ -715,16 +719,25 @@ impl Store {
         if r.text.trim().is_empty() && r.message.as_ref().is_none_or(|m| m.images.is_empty()) {
             return Err(ApiError::invalid("text", "empty"));
         }
-        if r.message.as_ref().is_some_and(|m| m.id.is_empty() || m.id.len() > 256) {
-            return Err(ApiError::invalid("message.id", "must contain 1 to 256 bytes"));
+        if r.message
+            .as_ref()
+            .is_some_and(|m| m.id.is_empty() || m.id.len() > 256)
+        {
+            return Err(ApiError::invalid(
+                "message.id",
+                "must contain 1 to 256 bytes",
+            ));
         }
         let ts = self.ts_now();
         let Some(agent) = self.snapshot.agents.get_mut(&id) else {
             return Err(ApiError::not_found("agent"));
         };
-        let meta = r.message.clone().unwrap_or_else(|| crate::MessageMeta { summary: None, images: Vec::new(),
+        let meta = r.message.clone().unwrap_or_else(|| crate::MessageMeta {
+            summary: None,
+            images: Vec::new(),
             activity: None,
-            runs: None, plan: None,
+            runs: None,
+            plan: None,
             id: format!("reply-{}-{}", ts.0, agent.reply_rev),
             role: crate::ChatRole::Assistant,
             streaming: false,
@@ -735,7 +748,10 @@ impl Store {
         let stored = meta.role == crate::ChatRole::Assistant && !meta.streaming;
         if stored {
             agent.reply = Some(Reply {
-                text: Some(r.text.clone()), at: ts, announce: r.announce.clone(), redacted: false,
+                text: Some(r.text.clone()),
+                at: ts,
+                announce: r.announce.clone(),
+                redacted: false,
             });
             agent.reply_rev = agent.reply_rev.wrapping_add(1).max(1);
         }
@@ -790,7 +806,11 @@ impl Store {
     /// its document's revision included, so the deck is never sent the same
     /// document twice. A message the kept history had keeps the time it
     /// first arrived, as an eager feed's update of it would.
-    pub(crate) fn chat_replace(&mut self, id: &AgentId, messages: Vec<(crate::MessageMeta, String)>) {
+    pub(crate) fn chat_replace(
+        &mut self,
+        id: &AgentId,
+        messages: Vec<(crate::MessageMeta, String)>,
+    ) {
         let ts = self.ts_now();
         let Some(agent) = self.snapshot.agents.get_mut(id) else {
             return;
@@ -806,7 +826,10 @@ impl Store {
         for (meta, text) in messages {
             // What `reply` would refuse is left out: an empty message, an id
             // out of bounds.
-            if (text.trim().is_empty() && meta.images.is_empty()) || meta.id.is_empty() || meta.id.len() > 256 {
+            if (text.trim().is_empty() && meta.images.is_empty())
+                || meta.id.is_empty()
+                || meta.id.len() > 256
+            {
                 continue;
             }
             let meta = absorb_message(agent, meta, &text, false, ts);
@@ -817,7 +840,9 @@ impl Store {
                 message.at = old.at;
             }
         }
-        let same = agent.messages == kept && agent.workflow == kept_plan && agent.workflow_runs == kept_runs;
+        let same = agent.messages == kept
+            && agent.workflow == kept_plan
+            && agent.workflow_runs == kept_runs;
         if same {
             agent.chat_rev = rev_before;
             return;
@@ -875,21 +900,45 @@ impl Store {
         // A muted chat is never promoted. Its siblings share its session, so
         // none of them holds a slot to give it, but this path places it
         // without asking `assign_slot` and says so itself.
-        if agent.companion.is_none() || agent.slot.is_some() || self.is_muted(agent) { return; }
+        if agent.companion.is_none() || agent.slot.is_some() || self.is_muted(agent) {
+            return;
+        }
         self.assign_slot(id, None, None);
         let agent = &self.snapshot.agents[id];
-        if agent.slot.is_some() { return; }
+        if agent.slot.is_some() {
+            return;
+        }
         let profile = agent.companion.as_ref().unwrap();
-        let victim = self.snapshot.agents.values().filter(|other| {
-            other.slot.is_some() && !other.pinned && other.owner.session == agent.owner.session
-                && other.companion.as_ref().is_some_and(|p| p.app_id == profile.app_id
-                    && p.group_id == profile.group_id && p.role != crate::companion::CompanionRole::Launcher)
-        }).min_by_key(|other| (
-            other.card.as_ref().is_some_and(|card| card.status.on_device()),
-            other.state == AgentState::Working, other.since, other.id.clone(),
-        )).map(|other| other.id.clone());
+        let victim = self
+            .snapshot
+            .agents
+            .values()
+            .filter(|other| {
+                other.slot.is_some()
+                    && !other.pinned
+                    && other.owner.session == agent.owner.session
+                    && other.companion.as_ref().is_some_and(|p| {
+                        p.app_id == profile.app_id
+                            && p.group_id == profile.group_id
+                            && p.role != crate::companion::CompanionRole::Launcher
+                    })
+            })
+            .min_by_key(|other| {
+                (
+                    other
+                        .card
+                        .as_ref()
+                        .is_some_and(|card| card.status.on_device()),
+                    other.state == AgentState::Working,
+                    other.since,
+                    other.id.clone(),
+                )
+            })
+            .map(|other| other.id.clone());
         if let Some(victim) = victim {
-            if let Some(slot) = self.unslot(&victim) { self.place(id, slot); }
+            if let Some(slot) = self.unslot(&victim) {
+                self.place(id, slot);
+            }
         }
     }
 
@@ -909,7 +958,8 @@ impl Store {
         self.snapshot.focus.source = Some(source);
         // Native clients receive focus.changed and bring their own window forward.
         if !self.snapshot.agents[id].native_companion() {
-            self.effects.push(Effect::Desktop(DesktopCmd::Focus { agent: id.clone() }));
+            self.effects
+                .push(Effect::Desktop(DesktopCmd::Focus { agent: id.clone() }));
         }
         self.put_focus(slot);
         self.emit(
@@ -1002,7 +1052,10 @@ impl Store {
     /// yield to the terminal sessions the deck is the only view of.
     pub(crate) fn slot_rank(agent: &Agent) -> u8 {
         let asking = agent.state == AgentState::Question
-            || agent.card.as_ref().is_some_and(|c| c.kind == crate::CardKind::Q);
+            || agent
+                .card
+                .as_ref()
+                .is_some_and(|c| c.kind == crate::CardKind::Q);
         let companion = agent.native_companion();
         let launcher = agent
             .companion
@@ -1040,7 +1093,9 @@ impl Store {
                     && Some(&a.id) != focus
                     && !a.card.as_ref().is_some_and(|c| c.status.on_device())
                     && (key(a) < wanted
-                        || (!strict && a.state == AgentState::Idle && Self::slot_rank(a) <= wanted.0))
+                        || (!strict
+                            && a.state == AgentState::Idle
+                            && Self::slot_rank(a) <= wanted.0))
             })
             .min_by_key(|a| (key(a), a.since, a.id.clone()))
             .map(|a| a.id.clone())
@@ -1191,12 +1246,25 @@ impl Store {
                 .agents
                 .values()
                 .filter(|a| a.slot.is_none() && !self.is_muted(a))
-                .map(|a| (Self::slot_rank(a), a.state != AgentState::Idle, self.aux.get(&a.id).and_then(|x| x.last_active), a.id.clone()))
-                .max_by_key(|(rank, busy, active, id)| (*rank, *busy, *active, std::cmp::Reverse(id.clone())))
+                .map(|a| {
+                    (
+                        Self::slot_rank(a),
+                        a.state != AgentState::Idle,
+                        self.aux.get(&a.id).and_then(|x| x.last_active),
+                        a.id.clone(),
+                    )
+                })
+                .max_by_key(|(rank, busy, active, id)| {
+                    (*rank, *busy, *active, std::cmp::Reverse(id.clone()))
+                })
                 .map(|(_, _, _, id)| id);
             let Some(waiting) = waiting else { return };
-            let Some(victim) = self.eviction_candidate(&waiting, true) else { return };
-            let Some(slot) = self.unslot(&victim) else { return };
+            let Some(victim) = self.eviction_candidate(&waiting, true) else {
+                return;
+            };
+            let Some(slot) = self.unslot(&victim) else {
+                return;
+            };
             self.place(&waiting, slot);
         }
     }
@@ -1407,30 +1475,59 @@ fn absorb_message(
     ts: crate::Ts,
 ) -> crate::MessageMeta {
     meta.images.truncate(4);
-    for image in &mut meta.images { image.id = crate::sanitize::cut(&image.id, 64); image.label = crate::sanitize::cut(&image.label, 96); }
+    for image in &mut meta.images {
+        image.id = crate::sanitize::cut(&image.id, 64);
+        image.label = crate::sanitize::cut(&image.label, 96);
+    }
     meta.plan = meta.plan.map(crate::workflow::Plan::bounded);
-    meta.summary = meta.summary.filter(|_| meta.role == crate::ChatRole::Tool)
+    meta.summary = meta
+        .summary
+        .filter(|_| meta.role == crate::ChatRole::Tool)
         .map(crate::workflow::ActivitySummary::bounded);
-    meta.runs = meta.runs.map(|runs| runs.into_iter().take(crate::workflow::MAX_RUNS).map(crate::workflow::Run::bounded).collect());
+    meta.runs = meta.runs.map(|runs| {
+        runs.into_iter()
+            .take(crate::workflow::MAX_RUNS)
+            .map(crate::workflow::Run::bounded)
+            .collect()
+    });
     crate::workflow::observe(agent, &meta);
-    let duplicate = bare && agent.messages.last().is_some_and(|m|
-        m.message.role == crate::ChatRole::Assistant && m.text == text);
+    let duplicate = bare
+        && agent
+            .messages
+            .last()
+            .is_some_and(|m| m.message.role == crate::ChatRole::Assistant && m.text == text);
     if duplicate {
-        if let Some(last) = agent.messages.last_mut() { last.message.streaming = false; }
+        if let Some(last) = agent.messages.last_mut() {
+            last.message.streaming = false;
+        }
         return meta;
     }
     let text = crate::sanitize::cut(text, 64 * 1024);
-    if !bare && agent.messages.last().is_some_and(|m| m.message.id.starts_with("reply-") && m.message.role == meta.role && m.text == text) {
-        if let Some(old) = agent.messages.last_mut() { old.message = meta.clone(); }
+    if !bare
+        && agent.messages.last().is_some_and(|m| {
+            m.message.id.starts_with("reply-") && m.message.role == meta.role && m.text == text
+        })
+    {
+        if let Some(old) = agent.messages.last_mut() {
+            old.message = meta.clone();
+        }
     } else if let Some(old) = agent.messages.iter_mut().find(|m| m.message.id == meta.id) {
-        if old.message.images != meta.images { agent.chat_rev = agent.chat_rev.wrapping_add(1).max(1); }
+        if old.message.images != meta.images {
+            agent.chat_rev = agent.chat_rev.wrapping_add(1).max(1);
+        }
         old.text = text;
         old.message = meta.clone();
     } else {
-        agent.messages.push(crate::ChatMessage { message: meta.clone(), text, at: ts });
+        agent.messages.push(crate::ChatMessage {
+            message: meta.clone(),
+            text,
+            at: ts,
+        });
     }
     agent.chat_rev = agent.chat_rev.max(1);
-    while agent.messages.len() > 64 || agent.messages.iter().map(|m| m.text.len()).sum::<usize>() > 512 * 1024 {
+    while agent.messages.len() > 64
+        || agent.messages.iter().map(|m| m.text.len()).sum::<usize>() > 512 * 1024
+    {
         agent.messages.remove(0);
         agent.chat_rev = agent.chat_rev.wrapping_add(1).max(1);
     }
@@ -1500,50 +1597,146 @@ mod tests {
     fn the_task_is_the_first_prompt_or_the_session_title_and_the_count_adds_running_runs() {
         let mut sim = Sim::new();
         let id = sim.register(UID, SessionId(1), "web-ui", None);
-        let titled = |text: &str, source: TitleSource| Request::AgentUpdate(AgentUpdate {
-            agent: id.clone(), state: None, title: Some(text.into()), title_source: Some(source),
-            since: None, name: None, meta: None, task: None, subagents: None,
-        });
-        let state_line = |sim: &Sim| sim.effects.iter().rev().find_map(|e| match e {
-            Effect::Device(DeviceOp::Put(Key::AgentState(_), HostLine::Agent { task, subs, .. })) => Some((task.clone(), *subs)),
-            _ => None,
-        });
-        sim.api(UID, SessionId(1), titled("Refactor the auth module", TitleSource::Prompt)).unwrap();
-        assert_eq!(state_line(&sim), Some((Some("Refactor the auth module".into()), Some(0))));
-        sim.api(UID, SessionId(1), titled("also update the changelog", TitleSource::Prompt)).unwrap();
+        let titled = |text: &str, source: TitleSource| {
+            Request::AgentUpdate(AgentUpdate {
+                agent: id.clone(),
+                state: None,
+                title: Some(text.into()),
+                title_source: Some(source),
+                since: None,
+                name: None,
+                meta: None,
+                task: None,
+                subagents: None,
+            })
+        };
+        let state_line = |sim: &Sim| {
+            sim.effects.iter().rev().find_map(|e| match e {
+                Effect::Device(DeviceOp::Put(
+                    Key::AgentState(_),
+                    HostLine::Agent { task, subs, .. },
+                )) => Some((task.clone(), *subs)),
+                _ => None,
+            })
+        };
+        sim.api(
+            UID,
+            SessionId(1),
+            titled("Refactor the auth module", TitleSource::Prompt),
+        )
+        .unwrap();
+        assert_eq!(
+            state_line(&sim),
+            Some((Some("Refactor the auth module".into()), Some(0)))
+        );
+        sim.api(
+            UID,
+            SessionId(1),
+            titled("also update the changelog", TitleSource::Prompt),
+        )
+        .unwrap();
         let agent = &sim.store.snapshot().agents[&id];
-        assert_eq!(agent.task.as_deref(), Some("Refactor the auth module"), "later prompts are steps of the task");
+        assert_eq!(
+            agent.task.as_deref(),
+            Some("Refactor the auth module"),
+            "later prompts are steps of the task"
+        );
         assert_eq!(agent.title.as_deref(), Some("also update the changelog"));
-        sim.api(UID, SessionId(1), titled("Auth refactor", TitleSource::SessionName)).unwrap();
-        assert_eq!(sim.store.snapshot().agents[&id].task.as_deref(), Some("Auth refactor"), "the CLI's own title wins");
+        sim.api(
+            UID,
+            SessionId(1),
+            titled("Auth refactor", TitleSource::SessionName),
+        )
+        .unwrap();
+        assert_eq!(
+            sim.store.snapshot().agents[&id].task.as_deref(),
+            Some("Auth refactor"),
+            "the CLI's own title wins"
+        );
 
         // Subagents reported by the owner, plus workflow runs still running.
-        sim.api(UID, SessionId(1), Request::AgentUpdate(AgentUpdate {
-            agent: id.clone(), state: None, title: None, title_source: None, since: None, name: None,
-            meta: None, task: None, subagents: Some(2),
-        })).unwrap();
+        sim.api(
+            UID,
+            SessionId(1),
+            Request::AgentUpdate(AgentUpdate {
+                agent: id.clone(),
+                state: None,
+                title: None,
+                title_source: None,
+                since: None,
+                name: None,
+                meta: None,
+                task: None,
+                subagents: Some(2),
+            }),
+        )
+        .unwrap();
         assert_eq!(state_line(&sim).unwrap().1, Some(2));
         let run = |rid: &str, status| crate::workflow::Run {
-            id: rid.into(), name: "review".into(), status, completed: 0, total: 3, elapsed_ms: 0, tokens: 0,
+            id: rid.into(),
+            name: "review".into(),
+            status,
+            completed: 0,
+            total: 3,
+            elapsed_ms: 0,
+            tokens: 0,
         };
-        sim.api(UID, SessionId(1), Request::Reply(crate::ReplySet {
-            agent: id.clone(), text: "Running a workflow".into(), speak: false, announce: None, lane: None,
-            message: Some(crate::MessageMeta {
-                summary: None, images: vec![], id: "wf".into(), role: crate::ChatRole::Tool, streaming: true,
-                plan: None, activity: None,
-                runs: Some(vec![run("a", crate::workflow::ActivityStatus::Running), run("b", crate::workflow::ActivityStatus::Completed)]),
+        sim.api(
+            UID,
+            SessionId(1),
+            Request::Reply(crate::ReplySet {
+                agent: id.clone(),
+                text: "Running a workflow".into(),
+                speak: false,
+                announce: None,
+                lane: None,
+                message: Some(crate::MessageMeta {
+                    summary: None,
+                    images: vec![],
+                    id: "wf".into(),
+                    role: crate::ChatRole::Tool,
+                    streaming: true,
+                    plan: None,
+                    activity: None,
+                    runs: Some(vec![
+                        run("a", crate::workflow::ActivityStatus::Running),
+                        run("b", crate::workflow::ActivityStatus::Completed),
+                    ]),
+                }),
             }),
-        })).unwrap();
+        )
+        .unwrap();
         assert_eq!(sim.store.snapshot().agents[&id].active_work(), 3);
-        assert_eq!(state_line(&sim).unwrap().1, Some(3), "a new running run re-sends the state line");
+        assert_eq!(
+            state_line(&sim).unwrap().1,
+            Some(3),
+            "a new running run re-sends the state line"
+        );
 
         // `""` clears the task; an observer never sees a prompt-derived one.
-        sim.api(UID, SessionId(1), Request::AgentUpdate(AgentUpdate {
-            agent: id.clone(), state: None, title: None, title_source: None, since: None, name: None,
-            meta: None, task: Some(String::new()), subagents: None,
-        })).unwrap();
+        sim.api(
+            UID,
+            SessionId(1),
+            Request::AgentUpdate(AgentUpdate {
+                agent: id.clone(),
+                state: None,
+                title: None,
+                title_source: None,
+                since: None,
+                name: None,
+                meta: None,
+                task: Some(String::new()),
+                subagents: None,
+            }),
+        )
+        .unwrap();
         assert_eq!(sim.store.snapshot().agents[&id].task, None);
-        sim.api(UID, SessionId(1), titled("Ship the release", TitleSource::Prompt)).unwrap();
+        sim.api(
+            UID,
+            SessionId(1),
+            titled("Ship the release", TitleSource::Prompt),
+        )
+        .unwrap();
         let mut agent = sim.store.snapshot().agents[&id].clone();
         crate::redact::redact_agent(&mut agent);
         assert_eq!(agent.task, None, "a prompt is content");
@@ -1557,7 +1750,9 @@ mod tests {
             title_source: None,
             since: None,
             name: None,
-            meta: None, task: None, subagents: None,
+            meta: None,
+            task: None,
+            subagents: None,
         })
     }
 
@@ -1831,7 +2026,9 @@ mod tests {
                 title_source: None,
                 since: None,
                 name: None,
-                meta: None, task: None, subagents: None,
+                meta: None,
+                task: None,
+                subagents: None,
             }),
         )
         .unwrap();
@@ -1913,7 +2110,9 @@ mod tests {
                 title_source: Some(TitleSource::Prompt),
                 since: Some(Ts(5)),
                 name: Some("renamed".into()),
-                meta: Some(serde_json::json!({"k": 1})), task: None, subagents: None,
+                meta: Some(serde_json::json!({"k": 1})),
+                task: None,
+                subagents: None,
             }),
         )
         .unwrap();
@@ -1943,7 +2142,9 @@ mod tests {
                 title_source: None,
                 since: None,
                 name: None,
-                meta: None, task: None, subagents: None,
+                meta: None,
+                task: None,
+                subagents: None,
             }),
         )
         .unwrap();
@@ -2085,9 +2286,20 @@ mod tests {
     #[test]
     fn the_decks_capacity_bounds_its_slots_both_ways() {
         let mut sim = Sim::new();
-        assert_eq!(sim.store.snapshot().device.capacity(), Slot::DEFAULT, "an old deck holds eight");
+        assert_eq!(
+            sim.store.snapshot().device.capacity(),
+            Slot::DEFAULT,
+            "an old deck holds eight"
+        );
         let ids: Vec<AgentId> = (0..20)
-            .map(|i| sim.register(UID, SessionId(1), &format!("s{i}"), Some(&format!("claude:{i}"))))
+            .map(|i| {
+                sim.register(
+                    UID,
+                    SessionId(1),
+                    &format!("s{i}"),
+                    Some(&format!("claude:{i}")),
+                )
+            })
             .collect();
         assert_eq!(ids.iter().filter(|c| sim.slot_of(c).is_some()).count(), 8);
         // A deck that holds 255 seats every waiting session.
@@ -2108,46 +2320,98 @@ mod tests {
             sim.advance(Duration::from_secs(1));
             let mut r = register(&format!("Chat {i}"), Some(&format!("conol:{i}")));
             r.kind = crate::Kind::Conol;
-            let result = sim.api(UID, SessionId(1), Request::AgentRegister(r)).unwrap();
+            let result = sim
+                .api(UID, SessionId(1), Request::AgentRegister(r))
+                .unwrap();
             let id: AgentId = serde_json::from_value(result["agent"].clone()).unwrap();
             let profile = serde_json::from_value(serde_json::json!({"method":"agent.companion.set", "params": {
                 "agent": id, "profile": {"app_id": "conol", "group_id": "me", "group_label": "Conol",
                     "role": if i == 0 { "launcher" } else { "session" }}}})).unwrap();
             sim.api(UID, SessionId(1), profile).unwrap();
-            sim.api(UID, SessionId(1), update(&id, AgentState::Ready)).unwrap();
+            sim.api(UID, SessionId(1), update(&id, AgentState::Ready))
+                .unwrap();
             chats.push(id);
         }
         assert!(chats.iter().all(|c| sim.slot_of(c).is_some()));
         // Terminal sessions arrive, idle: each takes a ready chat's slot,
         // never the launcher's.
         let cli: Vec<AgentId> = (0..3)
-            .map(|i| sim.register(UID, SessionId(2), &format!("claude {i}"), Some(&format!("claude:{i}"))))
+            .map(|i| {
+                sim.register(
+                    UID,
+                    SessionId(2),
+                    &format!("claude {i}"),
+                    Some(&format!("claude:{i}")),
+                )
+            })
             .collect();
-        assert!(cli.iter().all(|c| sim.slot_of(c).is_some()), "the terminal sessions are on the deck");
+        assert!(
+            cli.iter().all(|c| sim.slot_of(c).is_some()),
+            "the terminal sessions are on the deck"
+        );
         assert!(sim.slot_of(&chats[0]).is_some(), "the launcher stays");
-        assert_eq!(chats.iter().filter(|c| sim.slot_of(c).is_none()).count(), 3, "three chats made room");
+        assert_eq!(
+            chats.iter().filter(|c| sim.slot_of(c).is_none()).count(),
+            3,
+            "three chats made room"
+        );
         // Five more terminal sessions take the rest; the ninth waits.
         let more: Vec<AgentId> = (3..9)
-            .map(|i| sim.register(UID, SessionId(2), &format!("claude {i}"), Some(&format!("claude:{i}"))))
+            .map(|i| {
+                sim.register(
+                    UID,
+                    SessionId(2),
+                    &format!("claude {i}"),
+                    Some(&format!("claude:{i}")),
+                )
+            })
             .collect();
-        let off = more.iter().chain(&cli).filter(|c| sim.slot_of(c).is_none()).count();
+        let off = more
+            .iter()
+            .chain(&cli)
+            .filter(|c| sim.slot_of(c).is_none())
+            .count();
         assert_eq!(off, 1, "eight slots, nine terminal sessions");
-        assert!(sim.slot_of(&chats[0]).is_none(), "and the launcher yields to them too");
+        assert!(
+            sim.slot_of(&chats[0]).is_none(),
+            "and the launcher yields to them too"
+        );
         // The waiting one asks a question: it takes an idle session's slot.
-        let waiting = more.iter().chain(&cli).find(|c| sim.slot_of(c).is_none()).unwrap().clone();
-        sim.api(UID, SessionId(2), update(&waiting, AgentState::Question)).unwrap();
-        assert!(sim.slot_of(&waiting).is_some(), "a question is always on the deck");
+        let waiting = more
+            .iter()
+            .chain(&cli)
+            .find(|c| sim.slot_of(c).is_none())
+            .unwrap()
+            .clone();
+        sim.api(UID, SessionId(2), update(&waiting, AgentState::Question))
+            .unwrap();
+        assert!(
+            sim.slot_of(&waiting).is_some(),
+            "a question is always on the deck"
+        );
         // Busy sessions are not shuffled among themselves.
         for c in more.iter().chain(&cli) {
             if sim.slot_of(c).is_some() {
-                sim.api(UID, SessionId(2), update(c, AgentState::Working)).unwrap();
+                sim.api(UID, SessionId(2), update(c, AgentState::Working))
+                    .unwrap();
             }
         }
         let before: Vec<_> = more.iter().chain(&cli).map(|c| sim.slot_of(c)).collect();
         let late = sim.register(UID, SessionId(2), "claude late", Some("claude:late"));
-        sim.api(UID, SessionId(2), update(&late, AgentState::Working)).unwrap();
-        assert_eq!(sim.slot_of(&late), None, "a working newcomer does not bump a working equal");
-        assert_eq!(more.iter().chain(&cli).map(|c| sim.slot_of(c)).collect::<Vec<_>>(), before);
+        sim.api(UID, SessionId(2), update(&late, AgentState::Working))
+            .unwrap();
+        assert_eq!(
+            sim.slot_of(&late),
+            None,
+            "a working newcomer does not bump a working equal"
+        );
+        assert_eq!(
+            more.iter()
+                .chain(&cli)
+                .map(|c| sim.slot_of(c))
+                .collect::<Vec<_>>(),
+            before
+        );
     }
 
     #[test]
@@ -2682,7 +2946,7 @@ mod tests {
 #[cfg(test)]
 mod companion_tests {
     use super::*;
-    use crate::testkit::{Sim, UID, register};
+    use crate::testkit::{register, Sim, UID};
     use crate::Request;
 
     #[test]
@@ -2691,13 +2955,30 @@ mod companion_tests {
         let mut registration = register("Chat", Some("conol:account:chat"));
         registration.kind = crate::Kind::Conol;
         registration.cwd = None;
-        let result = sim.api(UID, SessionId(1), crate::Request::AgentRegister(registration)).unwrap();
+        let result = sim
+            .api(
+                UID,
+                SessionId(1),
+                crate::Request::AgentRegister(registration),
+            )
+            .unwrap();
         let id: AgentId = serde_json::from_value(result["agent"].clone()).unwrap();
-        assert_eq!(sim.store.snapshot().agents[&id].project().as_deref(), Some("Conol"));
-        sim.api(UID, SessionId(1), crate::Request::AgentFocus { agent: id.clone() }).unwrap();
+        assert_eq!(
+            sim.store.snapshot().agents[&id].project().as_deref(),
+            Some("Conol")
+        );
+        sim.api(
+            UID,
+            SessionId(1),
+            crate::Request::AgentFocus { agent: id.clone() },
+        )
+        .unwrap();
         assert!(sim.events.iter().any(|e| e.kind == EventKind::FocusChanged));
         assert!(!sim.effects.iter().any(|e| matches!(e, Effect::Desktop(_))));
-        sim.apply(crate::Command::Device(crate::DeviceLine::Channel { slot: 1, seq: 1 }));
+        sim.apply(crate::Command::Device(crate::DeviceLine::Channel {
+            slot: 1,
+            seq: 1,
+        }));
         assert!(sim.events.iter().any(|e| e.kind == EventKind::FocusChanged));
         assert!(!sim.effects.iter().any(|e| matches!(e, Effect::Desktop(_))));
     }
@@ -2708,7 +2989,9 @@ mod companion_tests {
         for i in 0..9 {
             let mut r = register(&format!("Chat {i}"), Some(&format!("conol:{i}")));
             r.kind = crate::Kind::Other;
-            let result = sim.api(UID, SessionId(1), Request::AgentRegister(r)).unwrap();
+            let result = sim
+                .api(UID, SessionId(1), Request::AgentRegister(r))
+                .unwrap();
             let id: AgentId = serde_json::from_value(result["agent"].clone()).unwrap();
             let configure = serde_json::from_value(serde_json::json!({"method":"agent.companion.set", "params": {
                 "agent": id, "profile": {"app_id": if i == 2 { "other-app" } else { "example" },
@@ -2724,7 +3007,14 @@ mod companion_tests {
         let launcher = sim.slot_of(&ids[0]);
         let other = sim.slot_of(&ids[1]);
         let other_app = sim.slot_of(&ids[2]);
-        sim.api(UID, SessionId(1), Request::AgentFocus { agent: ids[8].clone() }).unwrap();
+        sim.api(
+            UID,
+            SessionId(1),
+            Request::AgentFocus {
+                agent: ids[8].clone(),
+            },
+        )
+        .unwrap();
         assert!(sim.slot_of(&ids[8]).is_some());
         assert_eq!(sim.slot_of(&ids[0]), launcher);
         assert_eq!(sim.slot_of(&ids[1]), other);
@@ -2742,19 +3032,37 @@ mod companion_tests {
         }
         let mut r = register("Example chat", None);
         r.kind = crate::Kind::Other;
-        let result = sim.api(UID, SessionId(1), Request::AgentRegister(r)).unwrap();
+        let result = sim
+            .api(UID, SessionId(1), Request::AgentRegister(r))
+            .unwrap();
         let id: AgentId = serde_json::from_value(result["agent"].clone()).unwrap();
-        sim.api(UID, SessionId(1), Request::CompanionSet(crate::companion::CompanionSet {
-            agent: id.clone(), profile: Some(crate::companion::CompanionProfile {
-                app_id: "example".into(), group_id: "personal".into(), group_label: "Example".into(),
-                role: crate::companion::CompanionRole::Session,
+        sim.api(
+            UID,
+            SessionId(1),
+            Request::CompanionSet(crate::companion::CompanionSet {
+                agent: id.clone(),
+                profile: Some(crate::companion::CompanionProfile {
+                    app_id: "example".into(),
+                    group_id: "personal".into(),
+                    group_label: "Example".into(),
+                    role: crate::companion::CompanionRole::Session,
+                }),
             }),
-        })).unwrap();
-        sim.api(UID, SessionId(1), Request::AgentFocus { agent: id.clone() }).unwrap();
+        )
+        .unwrap();
+        sim.api(UID, SessionId(1), Request::AgentFocus { agent: id.clone() })
+            .unwrap();
         assert!(sim.slot_of(&id).is_none());
-        assert_eq!(sim.store.snapshot().agents.values().filter(|a| a.slot.is_some()).count(), 8);
+        assert_eq!(
+            sim.store
+                .snapshot()
+                .agents
+                .values()
+                .filter(|a| a.slot.is_some())
+                .count(),
+            8
+        );
     }
-
 }
 
 /// A muted session (`Command::Mute`, a source the owner paused) is kept and
@@ -2844,9 +3152,11 @@ mod mute_tests {
             .collect();
         let paused = sim.register(UID, SessionId(2), "paused", Some("k:paused"));
         for id in &ones {
-            sim.api(UID, SessionId(1), update(id, AgentState::Working)).unwrap();
+            sim.api(UID, SessionId(1), update(id, AgentState::Working))
+                .unwrap();
         }
-        sim.api(UID, SessionId(2), update(&paused, AgentState::Working)).unwrap();
+        sim.api(UID, SessionId(2), update(&paused, AgentState::Working))
+            .unwrap();
         let slot = sim.slot_of(&paused).expect("on the deck");
         // …so a ninth, idle, waits for a slot.
         let waiting = sim.register(UID, SessionId(1), "waiting", Some("k:waiting"));
@@ -2854,8 +3164,15 @@ mod mute_tests {
 
         sim.mute(&[SessionId(2)]);
         assert_eq!(sim.slot_of(&paused), None, "off the deck");
-        assert!(sim.store.snapshot().agents.contains_key(&paused), "and still registered");
-        assert_eq!(sim.slot_of(&waiting), Some(slot), "its slot went to the one waiting");
+        assert!(
+            sim.store.snapshot().agents.contains_key(&paused),
+            "and still registered"
+        );
+        assert_eq!(
+            sim.slot_of(&waiting),
+            Some(slot),
+            "its slot went to the one waiting"
+        );
         assert!(sim.effects.contains(&Effect::Device(DeviceOp::Put(
             Key::AgentGone(slot),
             HostLine::AgentGone { slot: slot.0 }
@@ -2864,7 +3181,12 @@ mod mute_tests {
             .events
             .iter()
             .filter(|e| e.kind == EventKind::AgentSlot)
-            .map(|e| (e.data["agent"].as_str().unwrap_or_default(), &e.data["slot"]))
+            .map(|e| {
+                (
+                    e.data["agent"].as_str().unwrap_or_default(),
+                    &e.data["slot"],
+                )
+            })
             .collect();
         assert_eq!(
             moves,
@@ -2888,10 +3210,18 @@ mod mute_tests {
         let c = sim.register(UID, SessionId(1), "c", Some("k:c"));
         sim.mute(&[SessionId(2)]);
         assert_eq!(sim.slot_of(&b), None);
-        assert_eq!(sim.store.snapshot().by_slot().len(), 2, "nobody was waiting for it");
+        assert_eq!(
+            sim.store.snapshot().by_slot().len(),
+            2,
+            "nobody was waiting for it"
+        );
 
         sim.mute(&[]);
-        assert_eq!(sim.slot_of(&b), Some(Slot(2)), "the slot it had, from the slot memory");
+        assert_eq!(
+            sim.slot_of(&b),
+            Some(Slot(2)),
+            "the slot it had, from the slot memory"
+        );
         assert!(sim.events.iter().any(|e| e.kind == EventKind::AgentSlot
             && e.data["agent"] == b.0
             && e.data["slot"] == 2));
@@ -2916,8 +3246,15 @@ mod mute_tests {
                 sim.register(UID, SessionId(1), &format!("a{i}"), Some(&format!("k:{i}")))
             })
             .collect();
-        assert_eq!(sim.slot_of(&ids[0]), Some(Slot(1)), "the first one took its slot");
-        assert!(ids.iter().all(|id| sim.slot_of(id).is_some()), "a full deck");
+        assert_eq!(
+            sim.slot_of(&ids[0]),
+            Some(Slot(1)),
+            "the first one took its slot"
+        );
+        assert!(
+            ids.iter().all(|id| sim.slot_of(id).is_some()),
+            "a full deck"
+        );
 
         sim.mute(&[]);
         assert_eq!(sim.slot_of(&paused), Some(Slot(1)));
@@ -2946,7 +3283,11 @@ mod mute_tests {
         sim.mute(&[SessionId(2)]);
         sim.register(UID, SessionId(1), "b", Some("k:b"));
         let sitter = sim.register(UID, SessionId(1), "c", Some("k:c"));
-        assert_eq!(sim.slot_of(&sitter), Some(Slot(3)), "the pinned slot was free");
+        assert_eq!(
+            sim.slot_of(&sitter),
+            Some(Slot(3)),
+            "the pinned slot was free"
+        );
 
         sim.mute(&[]);
         assert_eq!(sim.slot_of(&pinned), Some(Slot(3)));
@@ -2983,10 +3324,11 @@ mod mute_tests {
             "no `⌨` copy is kept to outlive the question"
         );
         assert!(
-            sim.effects.contains(&Effect::Device(DeviceOp::Control(Control::CardClear(
-                Slot(1),
-                card.0
-            )))),
+            sim.effects
+                .contains(&Effect::Device(DeviceOp::Control(Control::CardClear(
+                    Slot(1),
+                    card.0
+                )))),
             "the question leaves the deck before its agent does"
         );
         assert_eq!(sim.slot_of(&id), None);
@@ -3000,8 +3342,13 @@ mod mute_tests {
         let mut sim = Sim::new();
         let id = sim.register(UID, SessionId(2), "bot", None);
         sim.mute(&[SessionId(2)]);
-        sim.api(UID, SessionId(2), reply(&id, "Tests pass. Deploy?")).unwrap();
-        assert_eq!(sim.kinds(), vec![EventKind::ReplySet], "the bus still carries it");
+        sim.api(UID, SessionId(2), reply(&id, "Tests pass. Deploy?"))
+            .unwrap();
+        assert_eq!(
+            sim.kinds(),
+            vec![EventKind::ReplySet],
+            "the bus still carries it"
+        );
         assert!(audio(&sim).is_empty(), "{:?}", sim.effects);
         // Its announced states…
         for state in [AgentState::Ready, AgentState::Error] {
@@ -3037,7 +3384,11 @@ mod mute_tests {
 
         sim.mute(&[SessionId(2)]);
         assert_eq!(sim.slot_of(&paused), None);
-        assert_eq!(sim.store.snapshot().agents[&kept], before, "not one field of it moved");
+        assert_eq!(
+            sim.store.snapshot().agents[&kept],
+            before,
+            "not one field of it moved"
+        );
         assert!(
             sim.events.iter().all(|e| e.data["agent"] != kept.0),
             "{:?}",
@@ -3063,9 +3414,17 @@ mod mute_tests {
         let id = sim.register(UID, SessionId(2), "bot", Some("k:bot"));
         sim.mute(&[SessionId(2)]);
         let card = sim.set_card(&id, CardKind::Q, Deliver::Poll, vec!["Yes", "No"]);
-        assert_eq!(sim.slot_of(&id), None, "every slot is free, and still it is not seated");
+        assert_eq!(
+            sim.slot_of(&id),
+            None,
+            "every slot is free, and still it is not seated"
+        );
         assert!(sim.store.snapshot().by_slot().is_empty());
-        assert!(sim.puts().is_empty(), "nothing of it reaches the deck: {:?}", sim.puts());
+        assert!(
+            sim.puts().is_empty(),
+            "nothing of it reaches the deck: {:?}",
+            sim.puts()
+        );
         let agent = &sim.store.snapshot().agents[&id];
         assert_eq!(
             agent.card.as_ref().map(|c| (c.id, c.status.clone())),
@@ -3158,7 +3517,11 @@ mod mute_tests {
         let card = sim.hold(permission(&hook), HoldId(1)).unwrap();
         sim.drain();
         let other = sim.register(UID, SessionId(2), "other", Some("k:other"));
-        assert_eq!(sim.slot_of(&other), Some(Slot(1)), "it took the hook agent's slot");
+        assert_eq!(
+            sim.slot_of(&other),
+            Some(Slot(1)),
+            "it took the hook agent's slot"
+        );
 
         sim.mute(&[SessionId(2)]);
         let released = sim
@@ -3193,13 +3556,23 @@ mod mute_tests {
             .collect();
         sim.mute(&[SessionId(2)]);
         let asking = sim.register(UID, SessionId(2), "asking", Some("k:asking"));
-        assert_eq!(sim.slot_of(&asking), None, "its registration does not seat it");
+        assert_eq!(
+            sim.slot_of(&asking),
+            None,
+            "its registration does not seat it"
+        );
         // A question outranks every idle session on the deck…
-        sim.api(UID, SessionId(2), update(&asking, AgentState::Question)).unwrap();
+        sim.api(UID, SessionId(2), update(&asking, AgentState::Question))
+            .unwrap();
         sim.set_card(&asking, CardKind::Q, Deliver::Poll, vec!["Yes"]);
-        assert_eq!(sim.slot_of(&asking), None, "…and still it takes nobody's slot");
+        assert_eq!(
+            sim.slot_of(&asking),
+            None,
+            "…and still it takes nobody's slot"
+        );
         // …nor does any other ranking change seat it.
-        sim.api(UID, SessionId(1), update(&idle[0], AgentState::Working)).unwrap();
+        sim.api(UID, SessionId(1), update(&idle[0], AgentState::Working))
+            .unwrap();
         assert_eq!(sim.slot_of(&asking), None, "a peer going busy");
         let profile = CompanionProfile {
             app_id: "example".into(),
@@ -3233,12 +3606,24 @@ mod mute_tests {
         // Its connection drops; a paused app reconnects as session 2 and
         // claims it.
         sim.apply(Command::SessionClosed(SessionId(1)));
-        assert_eq!(sim.slot_of(&id), Some(Slot(1)), "an orphan keeps its slot through the grace");
+        assert_eq!(
+            sim.slot_of(&id),
+            Some(Slot(1)),
+            "an orphan keeps its slot through the grace"
+        );
         let res = sim
             .api(UID, SessionId(2), Request::AgentClaim { key: "k:1".into() })
             .unwrap();
-        assert_eq!(sim.slot_of(&id), None, "claimed into a muted session, it leaves the deck");
-        assert_eq!(res["slot"], serde_json::Value::Null, "and the claim says so");
+        assert_eq!(
+            sim.slot_of(&id),
+            None,
+            "claimed into a muted session, it leaves the deck"
+        );
+        assert_eq!(
+            res["slot"],
+            serde_json::Value::Null,
+            "and the claim says so"
+        );
 
         // Claimed again from a session that is not muted, it comes back.
         sim.apply(Command::SessionClosed(SessionId(2)));

@@ -516,9 +516,15 @@ pub fn api_question(
     language: Language,
 ) -> ApiQuestion {
     let (title, confirm) = if on {
-        (language.text("Turn the local API on?"), language.text("Turn On"))
+        (
+            language.text("Turn the local API on?"),
+            language.text("Turn On"),
+        )
     } else {
-        (language.text("Turn the local API off?"), language.text("Turn Off"))
+        (
+            language.text("Turn the local API off?"),
+            language.text("Turn Off"),
+        )
     };
     let mut question = ApiQuestion {
         title: title.to_string(),
@@ -1149,29 +1155,30 @@ impl Shell {
     /// running: **Start**, **Open Log**; never set up: **Set Up…**; held by
     /// macOS: **Open Settings**); and Start at login.
     fn service_background_card(&self, p: &Palette, cx: &Context<Self>) -> Div {
-        let state = if self.state.connected() {
-            Row::new()
-                .title(self.tr("The service is running"))
-                .sub(self.tr("It keeps the deck linked."))
-                .right(
-                    Btn::new("service-restart", self.tr("Restart")).on_click(cx.listener(
-                        |this, _, window, cx| {
-                            this.service_lifecycle(UiAction::ServiceRestart, window, cx)
-                        },
-                    )),
-                )
-                .right(Btn::new("service-stop", self.tr("Stop…")).quiet().on_click(
-                    cx.listener(|this, _, window, cx| this.ask_stop_service(window, cx)),
-                ))
-        } else {
-            let why = self.service_absence();
-            self.no_service_buttons(why, "service-absent", true, cx)
-                .into_iter()
-                .fold(
-                    Row::new().title(no_service_title(why, self.language())),
-                    Row::right,
-                )
-        };
+        let state =
+            if self.state.connected() {
+                Row::new()
+                    .title(self.tr("The service is running"))
+                    .sub(self.tr("It keeps the deck linked."))
+                    .right(
+                        Btn::new("service-restart", self.tr("Restart")).on_click(cx.listener(
+                            |this, _, window, cx| {
+                                this.service_lifecycle(UiAction::ServiceRestart, window, cx)
+                            },
+                        )),
+                    )
+                    .right(Btn::new("service-stop", self.tr("Stop…")).quiet().on_click(
+                        cx.listener(|this, _, window, cx| this.ask_stop_service(window, cx)),
+                    ))
+            } else {
+                let why = self.service_absence();
+                self.no_service_buttons(why, "service-absent", true, cx)
+                    .into_iter()
+                    .fold(
+                        Row::new().title(no_service_title(why, self.language())),
+                        Row::right,
+                    )
+            };
         let login = login_row(
             self.service.agent,
             self.service_installed(),
@@ -1233,7 +1240,11 @@ impl Shell {
                 let updating = crate::win_update::busy();
                 Btn::new(
                     "service-app-check",
-                    if updating { self.tr("Updating\u{2026}") } else { self.tr("Update") },
+                    if updating {
+                        self.tr("Updating\u{2026}")
+                    } else {
+                        self.tr("Update")
+                    },
                 )
                 .disabled(updating)
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -1245,7 +1256,9 @@ impl Shell {
             } else {
                 Btn::new("service-app-check", self.tr("Check"))
                     .disabled(dim || updates::busy(&self.service.firmware.status))
-                    .on_click(cx.listener(|this, _, window, cx| this.refresh_firmware(true, window, cx)))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.refresh_firmware(true, window, cx)),
+                    )
             }
         };
         let firmware = &self.service.firmware;
@@ -1722,10 +1735,16 @@ mod tests {
         let left_out = "The file is saved to the Desktop. Session text is left out.";
         let mut config = fixture(CONFIG_GET);
         assert_eq!(Api::parse(&config).log_content, None);
-        assert_eq!(support_note(Some(&Api::parse(&config)), Language::English), left_out);
+        assert_eq!(
+            support_note(Some(&Api::parse(&config)), Language::English),
+            left_out
+        );
         assert_eq!(support_note(None, Language::English), left_out);
         config["privacy"] = serde_json::json!({"log_content": false});
-        assert_eq!(support_note(Some(&Api::parse(&config)), Language::English), left_out);
+        assert_eq!(
+            support_note(Some(&Api::parse(&config)), Language::English),
+            left_out
+        );
         config["privacy"]["log_content"] = true.into();
         assert_eq!(Api::parse(&config).log_content, Some(true));
         assert_eq!(

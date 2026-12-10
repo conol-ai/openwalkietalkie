@@ -526,7 +526,12 @@ pub enum UtterancePhase {
 #[derive(Clone, Debug)]
 pub enum Command {
     SystemStatus(deck_proto::SystemStatus),
-    SessionControls { agent: AgentId, session: SessionId, settled: bool, controls: crate::session_controls::SessionControls },
+    SessionControls {
+        agent: AgentId,
+        session: SessionId,
+        settled: bool,
+        controls: crate::session_controls::SessionControls,
+    },
     Api {
         principal: Principal,
         session: SessionId,

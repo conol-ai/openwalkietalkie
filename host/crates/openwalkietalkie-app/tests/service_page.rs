@@ -327,7 +327,10 @@ fn start_at_login_adds_the_service_only_once_this_mac_has_seen_a_deck() {
         let row = login_row(agent, true, false, EN);
         assert!(!row.on && !row.enabled && !row.settings, "{agent:?}");
         assert_eq!(row.sub, Some("Link the deck first."), "{agent:?}");
-        assert_eq!(login_row(agent, true, false, ZH).sub, Some("请先连接设备。"));
+        assert_eq!(
+            login_row(agent, true, false, ZH).sub,
+            Some("请先连接设备。")
+        );
         // Seen: it can be turned on.
         let seen = login_row(agent, true, true, EN);
         assert!(seen.enabled && seen.sub.is_none(), "{agent:?}");
@@ -368,7 +371,10 @@ fn another_program_on_the_port_is_said_on_the_local_api_row_and_never_as_the_hoo
     assert!(api_clash(None, &service, EN).is_some());
     service.degraded = Some("hooks_hijack_risk".into());
     let held = api_clash(Some(&on), &service, EN).unwrap();
-    assert!(held.starts_with("Another program answers on port 47201"), "{held}");
+    assert!(
+        held.starts_with("Another program answers on port 47201"),
+        "{held}"
+    );
     for language in [ZH, Language::TraditionalChinese, Language::Japanese] {
         let said = api_clash(Some(&on), &service, language).unwrap();
         assert!(said.contains("47201") && said.contains("API"), "{said}");
@@ -484,8 +490,16 @@ fn the_local_api_off_sheet_offers_repair_first_while_the_old_claude_hooks_use_it
         let question = api_question(false, api, claude, EN);
         assert!(!question.repair_first && question.danger, "{question:?}");
         assert_eq!(
-            (question.title.as_str(), question.body.as_str(), question.confirm.as_str()),
-            ("Turn the local API off?", "The service restarts.", "Turn Off")
+            (
+                question.title.as_str(),
+                question.body.as_str(),
+                question.confirm.as_str()
+            ),
+            (
+                "Turn the local API off?",
+                "The service restarts.",
+                "Turn Off"
+            )
         );
     };
     for claude in [None, Some(&Status::Outdated)] {
@@ -690,9 +704,16 @@ fn every_sentence_of_the_services_firmware_status_has_a_row() {
         assert!(said.contains(&sentence.into()), "{sentence:?} {said:#?}");
     }
     for sentence in &said {
-        assert!(deck_gui_core::i18n::has_entry(sentence), "{sentence:?} has no row");
+        assert!(
+            deck_gui_core::i18n::has_entry(sentence),
+            "{sentence:?} has no row"
+        );
         for language in [ZH, Language::TraditionalChinese, Language::Japanese] {
-            assert_ne!(language.text(sentence), sentence, "{language:?}: {sentence}");
+            assert_ne!(
+                language.text(sentence),
+                sentence,
+                "{language:?}: {sentence}"
+            );
         }
     }
 }
@@ -843,7 +864,10 @@ fn the_firmware_dialog_says_every_phase_of_an_install() {
     let pressed = &walk[3].0;
     for (language, said) in [
         (ZH, "设备上的语音结束后将开始安装…"),
-        (Language::TraditionalChinese, "裝置上的語音結束後將開始安裝…"),
+        (
+            Language::TraditionalChinese,
+            "裝置上的語音結束後將開始安裝…",
+        ),
         (
             Language::Japanese,
             "デバイスの音声が終わったら、インストールを開始します…",
@@ -940,7 +964,10 @@ fn an_install_refused_until_the_deck_links_says_why_in_the_windows_language() {
         message: "invalid".into(),
         data: None,
     };
-    assert_eq!(updates::refusal_line(&plain, ZH), updates::failure_text(&plain));
+    assert_eq!(
+        updates::refusal_line(&plain, ZH),
+        updates::failure_text(&plain)
+    );
 }
 
 /// The firmware row says how an install reaches the deck, in each of the

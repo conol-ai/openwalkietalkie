@@ -270,7 +270,11 @@ pub fn home_short(path: &str) -> String {
     let home = std::env::var("HOME")
         .ok()
         .filter(|home| !home.is_empty())
-        .or_else(|| cfg!(windows).then(|| std::env::var("USERPROFILE").ok()).flatten());
+        .or_else(|| {
+            cfg!(windows)
+                .then(|| std::env::var("USERPROFILE").ok())
+                .flatten()
+        });
     shorten(path, home.as_deref())
 }
 
@@ -296,12 +300,7 @@ fn shorten(path: &str, home: Option<&str>) -> String {
         return path;
     }
     let head = parts[..2].join("/");
-    let short = |kept: usize| {
-        format!(
-            "{head}/\u{2026}/{}",
-            parts[parts.len() - kept..].join("/")
-        )
-    };
+    let short = |kept: usize| format!("{head}/\u{2026}/{}", parts[parts.len() - kept..].join("/"));
     // The most parts there are to keep: all but the head and one folder.
     let most = parts.len() - 3;
     let mut kept = 1;
@@ -341,7 +340,11 @@ fn civil_from_days(days: i64) -> (i32, u32, u32) {
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let shifted = (5 * day_of_year + 2) / 153;
     let day = day_of_year - (153 * shifted + 2) / 5 + 1;
-    let month = if shifted < 10 { shifted + 3 } else { shifted - 9 };
+    let month = if shifted < 10 {
+        shifted + 3
+    } else {
+        shifted - 9
+    };
     let year = year_of_era + era * 400 + i64::from(month <= 2);
     (
         i32::try_from(year).unwrap_or(i32::MAX),
@@ -793,7 +796,10 @@ mod tests {
             ago(Ts::from_millis(now.millis() + 5_000), now, english),
             "just now"
         );
-        assert_eq!(ago(Ts::from_millis(0), Ts::from_millis(0), english), "just now");
+        assert_eq!(
+            ago(Ts::from_millis(0), Ts::from_millis(0), english),
+            "just now"
+        );
     }
 
     #[test]
@@ -803,9 +809,15 @@ mod tests {
         let before = |seconds: u64| Ts::from_millis(now.millis() - seconds * 1_000);
         assert_eq!(ago(now, now, Language::Japanese), "たった今");
         assert_eq!(ago(before(4), now, Language::SimplifiedChinese), "4 秒前");
-        assert_eq!(ago(before(60), now, Language::TraditionalChinese), "1 分鐘前");
+        assert_eq!(
+            ago(before(60), now, Language::TraditionalChinese),
+            "1 分鐘前"
+        );
         assert_eq!(ago(before(3 * 3_600), now, Language::Japanese), "3 時間前");
-        assert_eq!(ago(before(2 * 86_400), now, Language::SimplifiedChinese), "2 天前");
+        assert_eq!(
+            ago(before(2 * 86_400), now, Language::SimplifiedChinese),
+            "2 天前"
+        );
     }
 
     #[test]
@@ -866,7 +878,11 @@ mod tests {
         }
         // Yesterday by the calendar, across a year's end.
         assert_eq!(
-            day_and_time(local(2026, 12, 31, 23, 59), local(2027, 1, 1, 0, 30), english),
+            day_and_time(
+                local(2026, 12, 31, 23, 59),
+                local(2027, 1, 1, 0, 30),
+                english
+            ),
             "yesterday, 23:59"
         );
         // In the window's language, each placing the time its own way.
@@ -892,14 +908,33 @@ mod tests {
         assert_eq!(civil_from_days(-1), (1969, 12, 31));
         for days in (-800_000..800_000).step_by(397) {
             let (year, month, day) = civil_from_days(days);
-            assert_eq!(days_from_civil(year, month, day), days, "{year}-{month}-{day}");
+            assert_eq!(
+                days_from_civil(year, month, day),
+                days,
+                "{year}-{month}-{day}"
+            );
         }
         // The day before 1 March, in a leap year and in another.
-        assert_eq!(civil_from_days(days_from_civil(2024, 3, 1) - 1), (2024, 2, 29));
-        assert_eq!(civil_from_days(days_from_civil(2026, 3, 1) - 1), (2026, 2, 28));
-        assert_eq!(civil_from_days(days_from_civil(2100, 3, 1) - 1), (2100, 2, 28));
-        assert_eq!(civil_from_days(days_from_civil(2000, 3, 1) - 1), (2000, 2, 29));
-        assert_eq!(civil_from_days(days_from_civil(2027, 1, 1) - 1), (2026, 12, 31));
+        assert_eq!(
+            civil_from_days(days_from_civil(2024, 3, 1) - 1),
+            (2024, 2, 29)
+        );
+        assert_eq!(
+            civil_from_days(days_from_civil(2026, 3, 1) - 1),
+            (2026, 2, 28)
+        );
+        assert_eq!(
+            civil_from_days(days_from_civil(2100, 3, 1) - 1),
+            (2100, 2, 28)
+        );
+        assert_eq!(
+            civil_from_days(days_from_civil(2000, 3, 1) - 1),
+            (2000, 2, 29)
+        );
+        assert_eq!(
+            civil_from_days(days_from_civil(2027, 1, 1) - 1),
+            (2026, 12, 31)
+        );
     }
 
     #[test]
@@ -972,7 +1007,10 @@ mod tests {
                 "/Users/owner/Library/Application Support/OpenWalkieTalkie",
                 "~/Library/Application Support/OpenWalkieTalkie",
             ),
-            ("/Users/owner/Library/Logs/OpenWalkieTalkie", "~/Library/Logs/OpenWalkieTalkie"),
+            (
+                "/Users/owner/Library/Logs/OpenWalkieTalkie",
+                "~/Library/Logs/OpenWalkieTalkie",
+            ),
             ("/Users/owner", "~"),
             // A directory that only starts like home is not home.
             ("/Users/owner2/notes", "/Users/owner2/notes"),
@@ -1144,7 +1182,10 @@ mod tests {
         );
         service.degraded = Some("hooks_hijack_risk".into());
         let held = banner(&service).unwrap();
-        assert!(held.starts_with("Another program answers on port 47201"), "{held}");
+        assert!(
+            held.starts_with("Another program answers on port 47201"),
+            "{held}"
+        );
         assert!(held.ends_with("Change the port."), "{held}");
         // Neither says a word about Claude or its hooks, in any language:
         // they reach the service over its socket, not the port.
@@ -1152,7 +1193,10 @@ mod tests {
             service.degraded = Some(reason.into());
             for language in Language::ALL {
                 let said = degraded_banner_localized(&service, language).unwrap();
-                assert!(said.contains("47201") && said.contains("API"), "{language:?}: {said}");
+                assert!(
+                    said.contains("47201") && said.contains("API"),
+                    "{language:?}: {said}"
+                );
                 assert!(!said.contains("Claude"), "{language:?}: {said}");
                 for hooks in ["hook", "钩子", "掛鉤", "フック"] {
                     assert!(!said.to_lowercase().contains(hooks), "{language:?}: {said}");

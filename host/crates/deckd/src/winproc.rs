@@ -62,7 +62,12 @@ extern "system" {
     fn Process32NextW(snapshot: Handle, entry: *mut ProcessEntry) -> i32;
     fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
     fn CloseHandle(handle: Handle) -> i32;
-    fn QueryFullProcessImageNameW(process: Handle, flags: u32, name: *mut u16, size: *mut u32) -> i32;
+    fn QueryFullProcessImageNameW(
+        process: Handle,
+        flags: u32,
+        name: *mut u16,
+        size: *mut u32,
+    ) -> i32;
     fn GetProcessTimes(
         process: Handle,
         created: *mut FileTime,
@@ -117,7 +122,11 @@ pub fn snapshot() -> Vec<Entry> {
     // SAFETY: `entry` is sized; the walk fills it one process at a time.
     let mut more = unsafe { Process32FirstW(snap.0, &mut entry) } != 0;
     while more {
-        let len = entry.exe_file.iter().position(|c| *c == 0).unwrap_or(entry.exe_file.len());
+        let len = entry
+            .exe_file
+            .iter()
+            .position(|c| *c == 0)
+            .unwrap_or(entry.exe_file.len());
         entries.push(Entry {
             pid: entry.pid,
             ppid: entry.parent,
@@ -167,7 +176,9 @@ pub fn exe_path(pid: u32) -> Option<PathBuf> {
     if unsafe { QueryFullProcessImageNameW(process.0, 0, buf.as_mut_ptr(), &mut size) } == 0 {
         return None;
     }
-    Some(PathBuf::from(String::from_utf16_lossy(&buf[..size as usize])))
+    Some(PathBuf::from(String::from_utf16_lossy(
+        &buf[..size as usize],
+    )))
 }
 
 /// `pid`'s parent and names (its executable's file name, then its full

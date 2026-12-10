@@ -346,14 +346,20 @@ impl SttSession for FakeSttSession {
         let ready = std::time::Instant::now() + *self.inner.finish_delay.lock().unwrap();
         let mut result = Some(result);
         Box::pin(std::future::poll_fn(move |_| {
-            if std::time::Instant::now() < ready { std::task::Poll::Pending }
-            else { std::task::Poll::Ready(result.take().unwrap()) }
+            if std::time::Instant::now() < ready {
+                std::task::Poll::Pending
+            } else {
+                std::task::Poll::Ready(result.take().unwrap())
+            }
         }))
     }
 
     fn finish_budget(&self) -> std::time::Duration {
-        if self.inner.never_finishes.load(Ordering::SeqCst) { std::time::Duration::ZERO }
-        else { super::traits::FINISH_BUDGET }
+        if self.inner.never_finishes.load(Ordering::SeqCst) {
+            std::time::Duration::ZERO
+        } else {
+            super::traits::FINISH_BUDGET
+        }
     }
 
     fn cancel(self: Box<Self>) {

@@ -17,9 +17,9 @@ use crate::trust::PeerVerdict;
 use deck_model::Principal;
 use std::path::Path;
 use std::sync::Arc;
-use tokio::sync::watch;
 #[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::watch;
 
 /// macOS's `sun_path` holds 104 bytes including the NUL.
 pub const SUN_PATH_MAX: usize = 103;
@@ -191,7 +191,10 @@ pub fn bind(path: &Path) -> std::io::Result<Listener> {
     let next = instance(path, &security, true).map_err(|e| {
         std::io::Error::new(
             e.kind(),
-            format!("cannot create {} (is another deckd running?): {e}", path.display()),
+            format!(
+                "cannot create {} (is another deckd running?): {e}",
+                path.display()
+            ),
         )
     })?;
     Ok(Listener {

@@ -138,9 +138,18 @@ pub fn sides(state: &LinkState) -> (bool, bool) {
 /// rate), then the two sides; otherwise both sides gone.
 #[must_use]
 pub fn output_rate(state: &LinkState, transport: Option<Transport>) -> u32 {
-    if let (Some(Transport::Usb), LinkState::Ready { info: Some(bytes), .. }) = (transport, state) {
+    if let (
+        Some(Transport::Usb),
+        LinkState::Ready {
+            info: Some(bytes), ..
+        },
+    ) = (transport, state)
+    {
         let info = Info::from_bytes(*bytes);
-        if info.compatible() && info.speaker() && info.features & codec::FEATURE_USB_SPEAKER_48K != 0 {
+        if info.compatible()
+            && info.speaker()
+            && info.features & codec::FEATURE_USB_SPEAKER_48K != 0
+        {
             return codec::USB_SPEAKER_RATE_HZ;
         }
     }
@@ -151,7 +160,9 @@ pub fn route_events(state: &LinkState, transport: Option<Transport>) -> Vec<Rout
     let (mic, speaker) = sides(state);
     let mut events = Vec::with_capacity(3);
     if matches!(state, LinkState::Ready { .. }) {
-        events.push(RouteEvent::NominalRate { rate: output_rate(state, transport) });
+        events.push(RouteEvent::NominalRate {
+            rate: output_rate(state, transport),
+        });
     }
     events.push(RouteEvent::DevicePresent {
         side: DeviceSide::Input,
@@ -916,7 +927,11 @@ impl Spurts {
         let mut result = Ok(());
         while spurt.pending.len() - at >= spurt.per_frame {
             let chunk = &spurt.pending[at..at + spurt.per_frame];
-            let encode = if self.rate == RATE { super::adpcm::audio_frame } else { codec::audio_frame };
+            let encode = if self.rate == RATE {
+                super::adpcm::audio_frame
+            } else {
+                codec::audio_frame
+            };
             let n = encode(spurt.stream, spurt.seq, &mut spurt.state, chunk, &mut buf);
             spurt.seq = spurt.seq.wrapping_add(1);
             at += spurt.per_frame;
@@ -940,7 +955,11 @@ impl Spurts {
         };
         let mut buf = [0u8; MAX_FRAME];
         if reason == END_RELEASE && !spurt.pending.is_empty() {
-            let encode = if self.rate == RATE { super::adpcm::audio_frame } else { codec::audio_frame };
+            let encode = if self.rate == RATE {
+                super::adpcm::audio_frame
+            } else {
+                codec::audio_frame
+            };
             let n = encode(
                 spurt.stream,
                 spurt.seq,
@@ -1172,14 +1191,34 @@ mod tests {
 
     #[test]
     fn high_rate_is_negotiated_only_for_a_capable_usb_speaker() {
-        let capable = LinkState::Ready { max_write: 61, info: Some([1, 1, 16, 20, 7]) };
+        let capable = LinkState::Ready {
+            max_write: 61,
+            info: Some([1, 1, 16, 20, 7]),
+        };
         assert_eq!(output_rate(&capable, Some(Transport::Usb)), 48_000);
         assert_eq!(output_rate(&capable, Some(Transport::Ble)), 16_000);
         assert_eq!(output_rate(&capable, None), 16_000);
-        for info in [None, Some([1, 1, 16, 20, 3]), Some([2, 1, 16, 20, 7]), Some([1, 1, 16, 20, 5])] {
-            assert_eq!(output_rate(&LinkState::Ready { max_write: 61, info }, Some(Transport::Usb)), 16_000);
+        for info in [
+            None,
+            Some([1, 1, 16, 20, 3]),
+            Some([2, 1, 16, 20, 7]),
+            Some([1, 1, 16, 20, 5]),
+        ] {
+            assert_eq!(
+                output_rate(
+                    &LinkState::Ready {
+                        max_write: 61,
+                        info
+                    },
+                    Some(Transport::Usb)
+                ),
+                16_000
+            );
         }
-        assert_eq!(route_events(&capable, Some(Transport::Usb))[0], RouteEvent::NominalRate { rate: 48_000 });
+        assert_eq!(
+            route_events(&capable, Some(Transport::Usb))[0],
+            RouteEvent::NominalRate { rate: 48_000 }
+        );
     }
 
     #[test]
@@ -1194,10 +1233,14 @@ mod tests {
         assert!(usb.on_report(&report));
         let lanes = Lanes::new();
         let mut producer = lanes.take_producer(Lane::Chime).unwrap();
-        for sample in chime_pcm(Chime::Ready, LANE_RATE) { producer.push(sample).unwrap(); }
+        for sample in chime_pcm(Chime::Ready, LANE_RATE) {
+            producer.push(sample).unwrap();
+        }
         let faults = Arc::new(StreamFaults::new());
         let mut output = BleOutput::new(ble.clone());
-        output.open(48_000, lanes.take_mixer_at(48_000).unwrap(), faults).unwrap();
+        output
+            .open(48_000, lanes.take_mixer_at(48_000).unwrap(), faults)
+            .unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut frames = Vec::new();
         loop {
@@ -1206,25 +1249,45 @@ mod tests {
                 let frame = codec::report_frame(&report).unwrap().to_vec();
                 let ended = frame[0] == codec::KIND_END;
                 frames.push(frame);
-                if ended { break; }
-            } else { std::thread::sleep(Duration::from_millis(1)); }
+                if ended {
+                    break;
+                }
+            } else {
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
         output.close();
-        assert_eq!(&frames[0][..5], &[codec::KIND_START, frames[0][1], 1, 48, 20]);
+        assert_eq!(
+            &frames[0][..5],
+            &[codec::KIND_START, frames[0][1], 1, 48, 20]
+        );
         let mut samples = 0;
-        for (i, frame) in frames[1..frames.len()-1].iter().enumerate() {
-            let codec::Frame::Audio { seq, mut state, data, .. } = codec::parse(frame) else { panic!("not audio") };
+        for (i, frame) in frames[1..frames.len() - 1].iter().enumerate() {
+            let codec::Frame::Audio {
+                seq,
+                mut state,
+                data,
+                ..
+            } = codec::parse(frame)
+            else {
+                panic!("not audio")
+            };
             assert_eq!(seq, i as u8);
             assert!(frame.len() <= 61);
-            let mut pcm = [0;320];
+            let mut pcm = [0; 320];
             samples += codec::decode(&mut state, data, &mut pcm);
         }
-        assert!((16_000..24_000).contains(&samples), "about 0.42 seconds at 48 kHz, got {samples}");
+        assert!(
+            (16_000..24_000).contains(&samples),
+            "about 0.42 seconds at 48 kHz, got {samples}"
+        );
         assert_eq!(output.stats().dropped, 0);
         usb.detach(None);
         assert_eq!(output_rate(&ble.state(), ble.transport()), 16_000);
         let mixer = lanes.take_mixer_at(48_000).unwrap();
-        assert!(output.open(48_000, mixer, Arc::new(StreamFaults::new())).is_err());
+        assert!(output
+            .open(48_000, mixer, Arc::new(StreamFaults::new()))
+            .is_err());
     }
     use crate::audio::{FromAudio, LANE_RATE};
     use crate::ble::codec::{
@@ -1818,7 +1881,10 @@ mod tests {
                 uid: Some("ble:FAKE".into())
             }
         );
-        assert!(mac_handle.opens().is_empty(), "a press never opens the Mac's");
+        assert!(
+            mac_handle.opens().is_empty(),
+            "a press never opens the Mac's"
+        );
         deck.notify(&values[4]);
         pump(Instant::now());
         let got = heard.lock().unwrap().clone();

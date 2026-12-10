@@ -312,7 +312,11 @@ fn a_no_device_daemon_checks_its_setup_without_looking_for_the_deck() {
     assert_eq!(row("service")["detail"], "running", "{reply}");
     assert_eq!(row("socket")["ok"], true, "{reply}");
     assert_eq!(row("data dir")["detail"], daemon.dir.display().to_string());
-    assert_eq!(row("codex daemon")["ok"], serde_json::Value::Null, "{reply}");
+    assert_eq!(
+        row("codex daemon")["ok"],
+        serde_json::Value::Null,
+        "{reply}"
+    );
     // launchd did not start this service, so launchd is not asked about
     // the installed one and `~/Library/LaunchAgents` is not read.
     for name in ["launchd deckd", "legacy launch agent"] {
@@ -379,7 +383,12 @@ fn a_no_device_daemon_measures_and_clears_in_its_own_dirs() {
     assert_eq!(item("prefs")["present"], false, "this home has none");
     assert_eq!(item("codex_desktop")["present"], false, "{reply}");
     assert_eq!(item("keychain")["present"], false, "{reply}");
-    let config = call(&daemon.socket(), &["admin"], "config.get", serde_json::json!({}));
+    let config = call(
+        &daemon.socket(),
+        &["admin"],
+        "config.get",
+        serde_json::json!({}),
+    );
     assert_eq!(
         config["result"]["voice"]["tts.key_store"], "config",
         "a --no-device daemon never reaches the Keychain: {config}"
@@ -399,7 +408,11 @@ fn a_no_device_daemon_measures_and_clears_in_its_own_dirs() {
         "care.cache.clear",
         serde_json::json!({"what": "firmware"}),
     );
-    assert_eq!(cleared["result"], serde_json::json!({"removed_bytes": 7}), "{cleared}");
+    assert_eq!(
+        cleared["result"],
+        serde_json::json!({"removed_bytes": 7}),
+        "{cleared}"
+    );
     assert!(!cache.join("release-manifest.json").exists());
     assert!(cache.join("bootloader-backups/F657.bin").exists());
 }
@@ -526,12 +539,19 @@ fn admin_verbs(daemon: &Daemon, cache: &Path) {
         out.contains("--   device: not looked for: this service runs with --no-device\n"),
         "{out}{err}"
     );
-    assert_eq!(code, i32::from(out.lines().any(|line| line.starts_with("FAIL "))), "{out}");
+    assert_eq!(
+        code,
+        i32::from(out.lines().any(|line| line.starts_with("FAIL "))),
+        "{out}"
+    );
 
     let (code, out, err) = verb(daemon, &["care", "clear", "firmware"]);
     assert_eq!(
         (code, out.as_str()),
-        (0, "cleared the firmware downloads: 2 KB freed; the bootloader backups are kept\n"),
+        (
+            0,
+            "cleared the firmware downloads: 2 KB freed; the bootloader backups are kept\n"
+        ),
         "{err}"
     );
     assert!(cache.join("bootloader-backups/F657.bin").exists());

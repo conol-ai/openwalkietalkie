@@ -921,17 +921,18 @@ impl Shell {
     ) -> Vec<Btn> {
         let first = |button: Btn| if primary { button.primary() } else { button };
         match why {
-            NoService::NotRunning => vec![
-                first(Btn::new((id, 0_usize), self.tr("Start")).on_click(
-                    cx.listener(|this, _, window, cx| this.start_service(window, cx)),
-                )),
-                Btn::new((id, 1_usize), self.tr("Open Log"))
-                    .on_click(|_, _, cx: &mut App| cx.open_with_system(&app::launchd_log())),
-            ],
+            NoService::NotRunning => {
+                vec![
+                    first(Btn::new((id, 0_usize), self.tr("Start")).on_click(
+                        cx.listener(|this, _, window, cx| this.start_service(window, cx)),
+                    )),
+                    Btn::new((id, 1_usize), self.tr("Open Log"))
+                        .on_click(|_, _, cx: &mut App| cx.open_with_system(&app::launchd_log())),
+                ]
+            }
             NoService::NotInstalled => vec![first(
-                Btn::new((id, 0_usize), self.tr("Set Up\u{2026}")).on_click(cx.listener(
-                    |this, _, window, cx| this.set_up_service(window, cx),
-                )),
+                Btn::new((id, 0_usize), self.tr("Set Up\u{2026}"))
+                    .on_click(cx.listener(|this, _, window, cx| this.set_up_service(window, cx))),
             )],
             NoService::AwaitingApproval => vec![first(
                 Btn::new((id, 0_usize), self.tr("Open Settings"))

@@ -31,7 +31,9 @@ use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwap;
 use crossbeam_channel::{Receiver, Sender};
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
+use whisper_rs::{
+    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState,
+};
 
 use super::traits::{
     AudioError, BoxFuture, EngineInfo, OnDevice, SttEngine, SttEvent, SttSession, SttStart,
@@ -114,7 +116,11 @@ impl WhisperStt {
     /// `settings` is the cell the core refreshes, `dir` where the models
     /// live (`Paths::stt`), `fallback` Apple's recogniser.
     #[must_use]
-    pub fn new(settings: Arc<ArcSwap<Settings>>, dir: PathBuf, fallback: Arc<dyn SttEngine>) -> Self {
+    pub fn new(
+        settings: Arc<ArcSwap<Settings>>,
+        dir: PathBuf,
+        fallback: Arc<dyn SttEngine>,
+    ) -> Self {
         WhisperStt {
             settings,
             dir,
@@ -472,8 +478,10 @@ impl SttSession for Session {
         if mono_f32.is_empty() || rate == 0 {
             return;
         }
-        self.fed_ms
-            .fetch_add((mono_f32.len() as u64 * 1000) / u64::from(rate), Ordering::Relaxed);
+        self.fed_ms.fetch_add(
+            (mono_f32.len() as u64 * 1000) / u64::from(rate),
+            Ordering::Relaxed,
+        );
         let _ = self.to_worker.send(Msg::Audio(mono_f32.to_vec(), rate));
     }
 
@@ -485,7 +493,10 @@ impl SttSession for Session {
         // Stop a partial in flight first, so the final starts at once.
         self.abort_partial.store(true, Ordering::SeqCst);
         let _ = self.to_worker.send(Msg::Finish);
-        Box::pin(FinalResult { receiver: self.final_rx.clone(), cancel: self.cancel.clone() })
+        Box::pin(FinalResult {
+            receiver: self.final_rx.clone(),
+            cancel: self.cancel.clone(),
+        })
     }
 
     fn finish_budget(&self) -> Duration {
@@ -510,7 +521,9 @@ struct FinalResult {
 }
 
 impl Drop for FinalResult {
-    fn drop(&mut self) { self.cancel.store(true, Ordering::SeqCst); }
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::SeqCst);
+    }
 }
 
 impl std::future::Future for FinalResult {
@@ -594,16 +607,30 @@ fn run(
 ) -> Result<String, String> {
     #[cfg(target_os = "linux")]
     {
-        let zh = decode.language.as_deref().is_some_and(|l| l == "zh" || l.starts_with("zh-"));
+        let zh = decode
+            .language
+            .as_deref()
+            .is_some_and(|l| l == "zh" || l.starts_with("zh-"));
         let auto = decode.language.as_deref().is_none_or(|l| l == "auto");
         if decode.prompt.is_none() && zh {
-            let simplified = Decode { prompt: Some(SIMPLIFIED_PROMPT.into()), ..decode.clone() };
+            let simplified = Decode {
+                prompt: Some(SIMPLIFIED_PROMPT.into()),
+                ..decode.clone()
+            };
             let text = decode_once(state, audio, &simplified, abort)?;
-            return Ok(if echoes_prompt(&text) { String::new() } else { text });
+            return Ok(if echoes_prompt(&text) {
+                String::new()
+            } else {
+                text
+            });
         }
         let text = decode_once(state, audio, decode, abort)?;
         if decode.prompt.is_none() && auto && has_han(&text) {
-            let simplified = Decode { prompt: Some(SIMPLIFIED_PROMPT.into()), language: Some("zh".into()), ..decode.clone() };
+            let simplified = Decode {
+                prompt: Some(SIMPLIFIED_PROMPT.into()),
+                language: Some("zh".into()),
+                ..decode.clone()
+            };
             let again = decode_once(state, audio, &simplified, abort)?;
             if !again.is_empty() && !echoes_prompt(&again) {
                 return Ok(again);
@@ -761,12 +788,18 @@ mod tests {
     #[test]
     fn final_decode_budget_covers_long_presses_and_cancellation_stops_the_worker() {
         assert_eq!(final_budget(Duration::ZERO), Duration::from_secs(30));
-        assert_eq!(final_budget(Duration::from_secs(60)), Duration::from_secs(70));
+        assert_eq!(
+            final_budget(Duration::from_secs(60)),
+            Duration::from_secs(70)
+        );
         assert_eq!(final_budget(Duration::from_secs(200)), FINISH_MAX);
         assert!(FINISH_MAX < deck_model::FINALIZE_BUDGET);
         let (_send, receiver) = crossbeam_channel::bounded(1);
         let cancel = Arc::new(AtomicBool::new(false));
-        let future = FinalResult { receiver, cancel: cancel.clone() };
+        let future = FinalResult {
+            receiver,
+            cancel: cancel.clone(),
+        };
         drop(future);
         assert!(cancel.load(Ordering::SeqCst));
     }
@@ -802,7 +835,11 @@ mod tests {
         let engine = Arc::new(WhisperStt::new(cell.clone(), dir.clone(), Arc::new(apple)));
         assert!(!engine.active());
         assert_eq!(engine.info().name, "fake");
-        assert_eq!(engine.on_device("zh-CN"), OnDevice::Yes, "the fake says yes");
+        assert_eq!(
+            engine.on_device("zh-CN"),
+            OnDevice::Yes,
+            "the fake says yes"
+        );
         let status = engine.status();
         assert!(status.enabled && !status.present && !status.loaded);
         let session = engine
@@ -923,24 +960,36 @@ mod tests {
         let (audio, rate) = match std::env::var("DECKD_WHISPER_WAV") {
             Ok(wav) => read_wav(&PathBuf::from(wav)),
             Err(_) => (
-                (0..32_000).map(|i| ((i as f32) * 0.01).sin() * 0.001).collect(),
+                (0..32_000)
+                    .map(|i| ((i as f32) * 0.01).sin() * 0.001)
+                    .collect(),
                 16_000,
             ),
         };
         // `DECKD_WHISPER_REALTIME=1` feeds at the speed of speech, as a
         // press does; else as fast as the thread takes it.
         let slice = rate as usize / 10;
-        let pace = if std::env::var_os("DECKD_WHISPER_REALTIME").is_some() { 100 } else { 20 };
+        let pace = if std::env::var_os("DECKD_WHISPER_REALTIME").is_some() {
+            100
+        } else {
+            20
+        };
         for chunk in audio.chunks(slice) {
             session.feed(chunk, rate);
             std::thread::sleep(Duration::from_millis(pace));
         }
         let events = session.events();
         let released = Instant::now();
-        let text = crate::audio::block_on_until(session.finish(), Instant::now() + Duration::from_secs(60))
-            .expect("the final arrives well within a minute")
-            .unwrap();
-        eprintln!("whisper final took {} ms after release", released.elapsed().as_millis());
+        let text = crate::audio::block_on_until(
+            session.finish(),
+            Instant::now() + Duration::from_secs(60),
+        )
+        .expect("the final arrives well within a minute")
+        .unwrap();
+        eprintln!(
+            "whisper final took {} ms after release",
+            released.elapsed().as_millis()
+        );
         let partials: Vec<String> = events
             .try_iter()
             .filter_map(|e| match e {
@@ -978,7 +1027,11 @@ mod tests {
             }
             at += 8 + size + (size & 1);
         }
-        assert!(!data.is_empty() && channels > 0, "no PCM in {}", path.display());
+        assert!(
+            !data.is_empty() && channels > 0,
+            "no PCM in {}",
+            path.display()
+        );
         let samples: Vec<f32> = data
             .as_chunks::<2>()
             .0

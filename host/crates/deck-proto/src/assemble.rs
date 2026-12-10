@@ -248,7 +248,10 @@ pub fn parse_device_line(bytes: &[u8]) -> Result<DeviceLine, DecodeError> {
     let o = Obj(&map);
     let m = o.need_str("m")?;
     Ok(match m {
-        "language" => DeviceLine::Language { value: o.need_u8("v", 3)?, revision: o.need_uint("rev", u32::MAX as u64)? as u32 },
+        "language" => DeviceLine::Language {
+            value: o.need_u8("v", 3)?,
+            revision: o.need_uint("rev", u32::MAX as u64)? as u32,
+        },
         "hello" => DeviceLine::Hello {
             v: o.need_u8("v", u8::MAX)?,
             fw: o.need_str("fw")?.to_string(),
@@ -257,7 +260,9 @@ pub fn parse_device_line(bytes: &[u8]) -> Result<DeviceLine, DecodeError> {
             rx: o.need_u16("rx")?,
             agents: o.u8("agents", u8::MAX)?,
             lang: o.u8("lang", 3)?,
-            lang_rev: o.uint("lang_rev", u32::MAX as u64)?.map(|revision| revision as u32),
+            lang_rev: o
+                .uint("lang_rev", u32::MAX as u64)?
+                .map(|revision| revision as u32),
             kinds: o.u8("kinds", u8::MAX)?,
             faces: faces(o.array("faces")?.map_or(&[][..], |a| a.as_slice()))?,
         },
@@ -298,11 +303,18 @@ pub fn parse_device_line(bytes: &[u8]) -> Result<DeviceLine, DecodeError> {
             id: o.need_u16("id")?,
             first: o.need_u16("first")?,
         },
-        "image" => DeviceLine::Image { slot: slot(o.need_u8("agent", MAX_SLOT)?)?, rev: o.need_u16("r")?, index: o.need_u8("i", 255)?, offset: o.need_u16("o")? },
+        "image" => DeviceLine::Image {
+            slot: slot(o.need_u8("agent", MAX_SLOT)?)?,
+            rev: o.need_u16("r")?,
+            index: o.need_u8("i", 255)?,
+            offset: o.need_u16("o")?,
+        },
         "session" => DeviceLine::Session {
             slot: slot(o.need_u8("agent", MAX_SLOT)?)?,
-            field: o.need_u8("f", 2)?, page: o.need_u8("p", 63)?,
-            rev: o.need_u16("r")?, choice: o.need_u8("i", 255)?,
+            field: o.need_u8("f", 2)?,
+            page: o.need_u8("p", 63)?,
+            rev: o.need_u16("r")?,
+            choice: o.need_u8("i", 255)?,
         },
         "tool" => DeviceLine::Tool {
             slot: slot(o.need_u8("agent", MAX_SLOT)?)?,
@@ -411,7 +423,10 @@ pub fn parse_host_line(bytes: &[u8]) -> Result<HostLine, DecodeError> {
             }
         }
         "synced" => HostLine::Synced,
-        "language" => HostLine::Language { value: o.need_u8("v", 3)?, revision: o.need_uint("rev", u32::MAX as u64)? as u32 },
+        "language" => HostLine::Language {
+            value: o.need_u8("v", 3)?,
+            revision: o.need_uint("rev", u32::MAX as u64)? as u32,
+        },
         "agent" => {
             let slot = slot_field(o.need_u8("id", MAX_SLOT)?, "id")?;
             if o.flag("gone")? {
@@ -513,23 +528,49 @@ pub fn parse_host_line(bytes: &[u8]) -> Result<HostLine, DecodeError> {
             text: o.need_str("text")?.to_string(),
             rev: o.need_u16("rev")?,
         },
-        "image" => HostLine::Image { slot: slot(o.need_u8("agent", MAX_SLOT)?)?, rev: o.need_u16("r")?, index: o.need_u8("i", 255)?, offset: o.need_u16("o")?, total: o.need_u16("n")?, width: o.need_u16("w")?, height: o.need_u16("h")?, data: o.need_str("data")?.to_string() },
-        "session" => {
-            if o.array("choices")?.is_some_and(|a| a.len() > 4) { return Err(DecodeError::Range("choices")); }
-            let menu = crate::SessionMenu {
+        "image" => HostLine::Image {
             slot: slot(o.need_u8("agent", MAX_SLOT)?)?,
-            rev: o.need_u16("rev")?, field: o.need_u8("field", 2)?,
-            page: o.need_u8("page", 63)?, status: o.need_u8("status", 3)?,
-            model: o.need_str("model")?.into(),
-            effort: o.need_str("effort")?.into(),
-            note: o.need_str("note")?.into(),
-            choices: o.array("choices")?.ok_or(DecodeError::Parse("choices"))?.iter().map(|v| v.as_str().map(str::to_string).ok_or(DecodeError::Parse("choices"))).collect::<Result<Vec<_>, _>>()?, total: o.need_u8("total", 255)?,
-            selected: o.u8("selected", 254)?,
+            rev: o.need_u16("r")?,
+            index: o.need_u8("i", 255)?,
+            offset: o.need_u16("o")?,
+            total: o.need_u16("n")?,
+            width: o.need_u16("w")?,
+            height: o.need_u16("h")?,
+            data: o.need_str("data")?.to_string(),
+        },
+        "session" => {
+            if o.array("choices")?.is_some_and(|a| a.len() > 4) {
+                return Err(DecodeError::Range("choices"));
+            }
+            let menu = crate::SessionMenu {
+                slot: slot(o.need_u8("agent", MAX_SLOT)?)?,
+                rev: o.need_u16("rev")?,
+                field: o.need_u8("field", 2)?,
+                page: o.need_u8("page", 63)?,
+                status: o.need_u8("status", 3)?,
+                model: o.need_str("model")?.into(),
+                effort: o.need_str("effort")?.into(),
+                note: o.need_str("note")?.into(),
+                choices: o
+                    .array("choices")?
+                    .ok_or(DecodeError::Parse("choices"))?
+                    .iter()
+                    .map(|v| {
+                        v.as_str()
+                            .map(str::to_string)
+                            .ok_or(DecodeError::Parse("choices"))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
+                total: o.need_u8("total", 255)?,
+                selected: o.u8("selected", 254)?,
             };
             if usize::from(menu.page) * 4 + menu.choices.len() > usize::from(menu.total)
-                || menu.selected.is_some_and(|i| i >= menu.total) { return Err(DecodeError::Range("session")); }
+                || menu.selected.is_some_and(|i| i >= menu.total)
+            {
+                return Err(DecodeError::Range("session"));
+            }
             HostLine::SessionMenu(menu)
-        },
+        }
         "transcript" => HostLine::Transcript {
             slot: slot(o.need_u8("agent", MAX_SLOT)?)?,
             text: o.need_str("text")?.to_string(),
@@ -607,11 +648,17 @@ pub fn parse_host_line(bytes: &[u8]) -> Result<HostLine, DecodeError> {
         }
         "system" => {
             let s = crate::SystemStatus {
-                cpu: o.u8("cpu", 100)?, gpu: o.u8("gpu", 100)?,
-                memory_used_mib: o.need_u32("mu")?, memory_total_mib: o.need_u32("mt")?,
-                disk_free_mib: o.need_u32("df")?, disk_total_mib: o.need_u32("dt")?, sample: o.need_u32("seq")?,
+                cpu: o.u8("cpu", 100)?,
+                gpu: o.u8("gpu", 100)?,
+                memory_used_mib: o.need_u32("mu")?,
+                memory_total_mib: o.need_u32("mt")?,
+                disk_free_mib: o.need_u32("df")?,
+                disk_total_mib: o.need_u32("dt")?,
+                sample: o.need_u32("seq")?,
             };
-            if !s.valid() { return Err(DecodeError::Range("system")); }
+            if !s.valid() {
+                return Err(DecodeError::Range("system"));
+            }
             HostLine::System(s)
         }
         "usage" => {
@@ -744,7 +791,8 @@ mod tests {
                 slot: 1,
                 ctx: PttCtx::Answer,
                 card: Some(1),
-                abort: false, press: None,
+                abort: false,
+                press: None,
             }
         );
         assert_eq!(
@@ -754,7 +802,8 @@ mod tests {
                 slot: 0,
                 ctx: PttCtx::Name,
                 card: None,
-                abort: true, press: None,
+                abort: true,
+                press: None,
             }
         );
         assert_eq!(
@@ -764,7 +813,8 @@ mod tests {
                 slot: 2,
                 ctx: PttCtx::Talk,
                 card: None,
-                abort: false, press: None,
+                abort: false,
+                press: None,
             }
         );
         assert_eq!(
@@ -784,7 +834,8 @@ mod tests {
             DeviceLine::Macro { f: 3, i: 0, act: 1 }
         );
         assert_eq!(
-            parsed(r#"{"m":"macrokey","f":3,"i":4,"l":"shot","b":"cw","k":"shift+cmd+4"}"#).unwrap(),
+            parsed(r#"{"m":"macrokey","f":3,"i":4,"l":"shot","b":"cw","k":"shift+cmd+4"}"#)
+                .unwrap(),
             DeviceLine::MacroKey {
                 f: 3,
                 i: 4,
@@ -795,11 +846,21 @@ mod tests {
         );
         assert_eq!(
             parsed(r#"{"m":"macrokey","f":3,"i":8}"#).unwrap(),
-            DeviceLine::MacroKey { f: 3, i: 8, label: None, binding: None, keys: None }
+            DeviceLine::MacroKey {
+                f: 3,
+                i: 8,
+                label: None,
+                binding: None,
+                keys: None
+            }
         );
         assert!(parsed(r#"{"m":"macrokey","f":3,"i":9}"#).is_err());
         assert!(parsed(r#"{"m":"macrokey","f":3,"i":1,"l":"x","k":"cmd+ptt"}"#).is_err());
-        assert!(crate::keystroke_valid("ctrl+alt+delete") && !crate::keystroke_valid("cmd") && !crate::keystroke_valid("cmd+c+v"));
+        assert!(
+            crate::keystroke_valid("ctrl+alt+delete")
+                && !crate::keystroke_valid("cmd")
+                && !crate::keystroke_valid("cmd+c+v")
+        );
         assert_eq!(parsed(r#"{"m":"ws","go":3}"#).unwrap(), DeviceLine::WsGo(3));
         assert_eq!(
             parsed(r#"{"m":"ws","win":2}"#).unwrap(),
@@ -1038,12 +1099,20 @@ mod tests {
             HostLine::Transcript {
                 slot: 1,
                 text: "t".into(),
-                last: true, press: None, failed: false, channel_tip: false, rec: false,
+                last: true,
+                press: None,
+                failed: false,
+                channel_tip: false,
+                rec: false,
             },
             HostLine::Transcript {
                 slot: 1,
                 text: "t".into(),
-                last: false, press: None, failed: false, channel_tip: false, rec: false,
+                last: false,
+                press: None,
+                failed: false,
+                channel_tip: false,
+                rec: false,
             },
             HostLine::Focus {
                 slot: 1,

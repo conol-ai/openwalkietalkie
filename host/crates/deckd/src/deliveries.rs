@@ -89,7 +89,9 @@ pub const PICKER_WINDOW: Duration = Duration::from_secs(10);
 const OTHER: &str = "other";
 /// Where a card came from: the source of its agent's session
 /// (`care::sources::Ledger::word`). A connected app is `app`, never its name.
-const FROM: &[&str] = &["claude", "codex", "grokbot", "other", "app", "daemon", "unknown"];
+const FROM: &[&str] = &[
+    "claude", "codex", "grokbot", "other", "app", "daemon", "unknown",
+];
 const KINDS: &[&str] = &["q", "r"];
 const ORIGINS: &[&str] = &["permission", "question", "elicitation", "custom", "ready"];
 const DELIVERS: &[&str] = &["hold", "push", "poll", "focus", "none"];

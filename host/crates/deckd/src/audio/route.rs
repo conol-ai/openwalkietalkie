@@ -286,7 +286,9 @@ impl RouteMachine {
         // Unlike Classic Bluetooth, 16 ↔ 48 kHz is a route change, not SCO.
         if self.settled_route == Route::Ble && matches!(rate, 16_000 | 48_000) {
             self.settled = rate;
-            if moved && self.open_at.is_some() { self.close(actions); }
+            if moved && self.open_at.is_some() {
+                self.close(actions);
+            }
         }
         if !moved {
             return;
@@ -576,8 +578,22 @@ mod tests {
         assert_eq!(opens(&changed), vec![48_000]);
         assert_eq!(sm.route(), Route::Ble);
         assert_eq!(sm.settled_rate(), 48_000);
-        drive(&mut sm, RouteEvent::OurCapture { open: true, rate: 16_000 }, now);
-        let released = drive(&mut sm, RouteEvent::OurCapture { open: false, rate: 0 }, now);
+        drive(
+            &mut sm,
+            RouteEvent::OurCapture {
+                open: true,
+                rate: 16_000,
+            },
+            now,
+        );
+        let released = drive(
+            &mut sm,
+            RouteEvent::OurCapture {
+                open: false,
+                rate: 0,
+            },
+            now,
+        );
         assert_eq!(opens(&released), vec![48_000]);
         let fallback = drive(&mut sm, RouteEvent::NominalRate { rate: 16_000 }, now);
         assert_eq!(opens(&fallback), vec![16_000]);

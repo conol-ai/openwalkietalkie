@@ -84,8 +84,8 @@ pub fn literals(source: &str) -> Vec<String> {
                 i += 1;
             }
             let word: String = chars[start..i].iter().collect();
-            let lookup = LOOKUPS.contains(&word.as_str())
-                || (dotted && METHODS.contains(&word.as_str()));
+            let lookup =
+                LOOKUPS.contains(&word.as_str()) || (dotted && METHODS.contains(&word.as_str()));
             let open = skip_space(&chars, i);
             if lookup && chars.get(open) == Some(&'(') {
                 if let Some((text, _)) = string_literal(&chars, skip_space(&chars, open + 1)) {
@@ -202,7 +202,11 @@ fn string_literal(chars: &[char], i: usize) -> Option<(String, usize)> {
 /// The escape whose letter is at `i` (just after its `\`): push what it
 /// stands for, and answer where the string goes on.
 fn unescape(chars: &[char], i: usize, text: &mut String) -> usize {
-    let code = |digits: String| u32::from_str_radix(&digits, 16).ok().and_then(char::from_u32);
+    let code = |digits: String| {
+        u32::from_str_radix(&digits, 16)
+            .ok()
+            .and_then(char::from_u32)
+    };
     match chars.get(i) {
         Some('n') => text.push('\n'),
         Some('t') => text.push('\t'),

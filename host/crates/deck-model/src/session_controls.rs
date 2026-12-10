@@ -5,9 +5,9 @@ use crate::{
     AdapterKind, AgentId, Control, DeviceOp, EventKind, Kind, Principal, SessionId, Slot, Store,
 };
 use deck_proto::SessionMenu;
-use std::time::Duration;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -205,25 +205,60 @@ mod tests {
 
     #[test]
     fn public_settings_work_for_every_agent_kind_and_only_the_owner_can_report_them() {
-        for kind in [Kind::Other, Kind::Claude, Kind::Codex, Kind::Gemini, Kind::Conol] {
+        for kind in [
+            Kind::Other,
+            Kind::Claude,
+            Kind::Codex,
+            Kind::Gemini,
+            Kind::Conol,
+        ] {
             let mut sim = Sim::new();
             let mut reg = testkit::register("Native chat", Some("example:session"));
             reg.kind = kind;
-            let result = sim.api(Principal::Uid(501), SessionId(1), Request::AgentRegister(reg)).unwrap();
+            let result = sim
+                .api(
+                    Principal::Uid(501),
+                    SessionId(1),
+                    Request::AgentRegister(reg),
+                )
+                .unwrap();
             let agent = AgentId(result["agent"].as_str().unwrap().into());
             let slot = sim.store.snapshot().agents[&agent].slot.unwrap().0;
-            let report = SessionSet { agent: agent.clone(), request_rev: None, controls: SessionControls {
-                model: "Example Model".into(), effort: "High".into(), note: "Change settings in the app.".into(),
-                ..SessionControls::default()
-            }};
-            assert!(sim.api(Principal::Uid(501), SessionId(2), Request::SessionSet(report.clone())).is_err());
-            sim.api(Principal::Uid(501), SessionId(1), Request::SessionSet(report)).unwrap();
+            let report = SessionSet {
+                agent: agent.clone(),
+                request_rev: None,
+                controls: SessionControls {
+                    model: "Example Model".into(),
+                    effort: "High".into(),
+                    note: "Change settings in the app.".into(),
+                    ..SessionControls::default()
+                },
+            };
+            assert!(sim
+                .api(
+                    Principal::Uid(501),
+                    SessionId(2),
+                    Request::SessionSet(report.clone())
+                )
+                .is_err());
+            sim.api(
+                Principal::Uid(501),
+                SessionId(1),
+                Request::SessionSet(report),
+            )
+            .unwrap();
             request(&mut sim, slot, 0, 0, 0, 255);
             let m = menu(&sim);
-            assert_eq!((&*m.model, &*m.effort, m.status), ("Example Model", "High", 0));
+            assert_eq!(
+                (&*m.model, &*m.effort, m.status),
+                ("Example Model", "High", 0)
+            );
             assert_eq!(m.note, "Change settings in the app.");
             request(&mut sim, slot, 1, 0, m.rev, 0);
-            assert!(sim.events.is_empty(), "read-only reports cannot enable choices");
+            assert!(
+                sim.events.is_empty(),
+                "read-only reports cannot enable choices"
+            );
         }
     }
 
@@ -233,19 +268,60 @@ mod tests {
         request(&mut sim, slot, 1, 0, 0, 255);
         let rev = menu(&sim).rev;
         request(&mut sim, slot, 1, 0, rev, 1);
-        let event = sim.events.iter().find(|e| e.kind == EventKind::SessionSettingsRequested).unwrap();
+        let event = sim
+            .events
+            .iter()
+            .find(|e| e.kind == EventKind::SessionSettingsRequested)
+            .unwrap();
         assert_eq!(event.data["request_rev"], rev);
-        controls.model = "m1".into(); controls.effort = "low".into();
-        let report = SessionSet { agent, controls, request_rev: Some(rev.wrapping_add(1)) };
-        assert!(sim.api(Principal::Uid(501), SessionId(1), Request::SessionSet(report.clone())).is_err());
-        let refresh = SessionSet { request_rev: None, ..report.clone() };
-        sim.api(Principal::Uid(501), SessionId(1), Request::SessionSet(refresh)).unwrap();
+        controls.model = "m1".into();
+        controls.effort = "low".into();
+        let report = SessionSet {
+            agent,
+            controls,
+            request_rev: Some(rev.wrapping_add(1)),
+        };
+        assert!(sim
+            .api(
+                Principal::Uid(501),
+                SessionId(1),
+                Request::SessionSet(report.clone())
+            )
+            .is_err());
+        let refresh = SessionSet {
+            request_rev: None,
+            ..report.clone()
+        };
+        sim.api(
+            Principal::Uid(501),
+            SessionId(1),
+            Request::SessionSet(refresh),
+        )
+        .unwrap();
         request(&mut sim, slot, 1, 0, 0, 255);
-        assert_eq!(menu(&sim).status, 2, "an ordinary report cannot confirm a request");
-        let confirm = SessionSet { request_rev: Some(rev), ..report };
-        sim.api(Principal::Uid(501), SessionId(1), Request::SessionSet(confirm.clone())).unwrap();
+        assert_eq!(
+            menu(&sim).status,
+            2,
+            "an ordinary report cannot confirm a request"
+        );
+        let confirm = SessionSet {
+            request_rev: Some(rev),
+            ..report
+        };
+        sim.api(
+            Principal::Uid(501),
+            SessionId(1),
+            Request::SessionSet(confirm.clone()),
+        )
+        .unwrap();
         assert_eq!((menu(&sim).status, menu(&sim).selected), (1, Some(1)));
-        assert!(sim.api(Principal::Uid(501), SessionId(1), Request::SessionSet(confirm)).is_err());
+        assert!(sim
+            .api(
+                Principal::Uid(501),
+                SessionId(1),
+                Request::SessionSet(confirm)
+            )
+            .is_err());
     }
 
     #[test]
@@ -259,9 +335,17 @@ mod tests {
                 2 => bad.models[0].efforts.push("low".into()),
                 _ => bad.note = "x".repeat(257),
             }
-            assert!(sim.api(Principal::Uid(501), SessionId(1), Request::SessionSet(SessionSet {
-                agent: agent.clone(), controls: bad, request_rev: None,
-            })).is_err());
+            assert!(sim
+                .api(
+                    Principal::Uid(501),
+                    SessionId(1),
+                    Request::SessionSet(SessionSet {
+                        agent: agent.clone(),
+                        controls: bad,
+                        request_rev: None,
+                    })
+                )
+                .is_err());
         }
     }
 
@@ -316,23 +400,52 @@ pub struct SessionSet {
 impl SessionControls {
     fn validate(&self) -> Result<(), crate::ApiError> {
         let bounded = |value: &str, max| value.len() <= max && !value.chars().any(char::is_control);
-        if !bounded(&self.model, 128) || !bounded(&self.effort, 32) || !bounded(&self.note, 256)
-            || self.models.len() > 64 {
-            return Err(crate::ApiError::invalid("controls", "model/effort/note/catalog exceeds bounds"));
+        if !bounded(&self.model, 128)
+            || !bounded(&self.effort, 32)
+            || !bounded(&self.note, 256)
+            || self.models.len() > 64
+        {
+            return Err(crate::ApiError::invalid(
+                "controls",
+                "model/effort/note/catalog exceeds bounds",
+            ));
         }
         let mut ids = std::collections::HashSet::new();
         for model in &self.models {
-            if model.id.is_empty() || !bounded(&model.id, 128) || model.label.trim().is_empty()
-                || !bounded(&model.label, 128) || !ids.insert(&model.id) || model.efforts.len() > 16
-                || model.efforts.iter().any(|e| e.is_empty() || !bounded(e, 32))
-                || model.efforts.iter().collect::<std::collections::HashSet<_>>().len() != model.efforts.len()
-                || (!model.default_effort.is_empty() && !model.efforts.contains(&model.default_effort)) {
-                return Err(crate::ApiError::invalid("controls.models", "invalid or duplicate model/effort option"));
+            if model.id.is_empty()
+                || !bounded(&model.id, 128)
+                || model.label.trim().is_empty()
+                || !bounded(&model.label, 128)
+                || !ids.insert(&model.id)
+                || model.efforts.len() > 16
+                || model
+                    .efforts
+                    .iter()
+                    .any(|e| e.is_empty() || !bounded(e, 32))
+                || model
+                    .efforts
+                    .iter()
+                    .collect::<std::collections::HashSet<_>>()
+                    .len()
+                    != model.efforts.len()
+                || (!model.default_effort.is_empty()
+                    && !model.efforts.contains(&model.default_effort))
+            {
+                return Err(crate::ApiError::invalid(
+                    "controls.models",
+                    "invalid or duplicate model/effort option",
+                ));
             }
         }
-        if self.editable && !self.models.iter().any(|m| m.id == self.model
-            && (self.effort.is_empty() || m.efforts.contains(&self.effort))) {
-            return Err(crate::ApiError::invalid("controls.model", "current selection must belong to the catalog"));
+        if self.editable
+            && !self.models.iter().any(|m| {
+                m.id == self.model && (self.effort.is_empty() || m.efforts.contains(&self.effort))
+            })
+        {
+            return Err(crate::ApiError::invalid(
+                "controls.model",
+                "current selection must belong to the catalog",
+            ));
         }
         Ok(())
     }
@@ -348,13 +461,20 @@ pub(crate) struct Panel {
 }
 
 impl Store {
-    pub(crate) fn set_session_controls(&mut self, session: SessionId, request: SessionSet) -> crate::ApiResult {
+    pub(crate) fn set_session_controls(
+        &mut self,
+        session: SessionId,
+        request: SessionSet,
+    ) -> crate::ApiResult {
         self.owned(&request.agent, session)?;
         request.controls.validate()?;
         let aux = self.aux.entry(request.agent).or_default();
         if let Some(rev) = request.request_rev {
             if aux.settings_pending.is_none() || aux.settings_request_rev != Some(rev) {
-                return Err(crate::ApiError::invalid("request_rev", "stale settings confirmation"));
+                return Err(crate::ApiError::invalid(
+                    "request_rev",
+                    "stale settings confirmation",
+                ));
             }
             aux.settings_pending = None;
             aux.settings_request_rev = None;

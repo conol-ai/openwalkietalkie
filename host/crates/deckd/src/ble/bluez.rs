@@ -47,10 +47,16 @@ impl Backend {
         let started = std::thread::Builder::new()
             .name("deckd-ble-bluez".into())
             .spawn(move || {
-                let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                let runtime = match tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
                     Ok(runtime) => runtime,
                     Err(e) => {
-                        shared.set_problem(Transport::Ble, Some(format!("cannot start the BlueZ link: {e}")));
+                        shared.set_problem(
+                            Transport::Ble,
+                            Some(format!("cannot start the BlueZ link: {e}")),
+                        );
                         return;
                     }
                 };
@@ -88,16 +94,27 @@ async fn run(shared: Arc<Shared>, name: String, wake: Arc<Notify>, stop: Arc<Ato
         }
         shared.set_peer(Transport::Ble, None);
         shared.set_state(Transport::Ble, LinkState::Detached);
-        let wait = (RETRY * 2u32.saturating_pow(failures.saturating_sub(1).min(5))).min(MAX_BACKOFF);
+        let wait =
+            (RETRY * 2u32.saturating_pow(failures.saturating_sub(1).min(5))).min(MAX_BACKOFF);
         tokio::time::sleep(if failures == 0 { RETRY } else { wait }).await;
     }
 }
 
 async fn find(adapter: &Adapter, name: &str) -> Result<Option<Device>, String> {
-    let addresses = adapter.device_addresses().await.map_err(|e| e.to_string())?;
+    let addresses = adapter
+        .device_addresses()
+        .await
+        .map_err(|e| e.to_string())?;
     for address in addresses {
-        let Ok(device) = adapter.device(address) else { continue };
-        let named = device.name().await.ok().flatten().is_some_and(|got| got == name);
+        let Ok(device) = adapter.device(address) else {
+            continue;
+        };
+        let named = device
+            .name()
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|got| got == name);
         if named && device.is_connected().await.unwrap_or(false) {
             return Ok(Some(device));
         }
@@ -142,8 +159,13 @@ async fn attach(
     wake: &Arc<Notify>,
     stop: &Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let session = bluer::Session::new().await.map_err(|e| format!("BlueZ: {e}"))?;
-    let adapter = session.default_adapter().await.map_err(|e| format!("no Bluetooth adapter: {e}"))?;
+    let session = bluer::Session::new()
+        .await
+        .map_err(|e| format!("BlueZ: {e}"))?;
+    let adapter = session
+        .default_adapter()
+        .await
+        .map_err(|e| format!("no Bluetooth adapter: {e}"))?;
     if !adapter.is_powered().await.unwrap_or(false) {
         return Err("the Bluetooth adapter is off".into());
     }
@@ -153,7 +175,11 @@ async fn attach(
     let address: Address = device.address();
     shared.set_peer(
         Transport::Ble,
-        Some(Peer { name: Some(name.to_string()), id: address.to_string(), transport: Transport::Ble }),
+        Some(Peer {
+            name: Some(name.to_string()),
+            id: address.to_string(),
+            transport: Transport::Ble,
+        }),
     );
     shared.set_state(Transport::Ble, LinkState::Attaching);
 
@@ -171,9 +197,10 @@ async fn attach(
     };
 
     let info = match info {
-        Some(info) => step("info", info.read()).await.ok().and_then(|v| {
-            (v.len() >= 5).then(|| [v[0], v[1], v[2], v[3], v[4]])
-        }),
+        Some(info) => step("info", info.read())
+            .await
+            .ok()
+            .and_then(|v| (v.len() >= 5).then(|| [v[0], v[1], v[2], v[3], v[4]])),
         None => None,
     };
     let mut writer = step("speaker", speaker.write_io()).await?;

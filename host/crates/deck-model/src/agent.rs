@@ -366,7 +366,11 @@ pub struct Reply {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
-pub enum ChatRole { User, Assistant, Tool }
+pub enum ChatRole {
+    User,
+    Assistant,
+    Tool,
+}
 
 /// Small references only. Image bytes never enter snapshots or the event ring.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -481,21 +485,31 @@ impl Agent {
         u32::from(self.subagents) + runs
     }
 
-    pub fn native_companion(&self) -> bool { self.companion.is_some() || self.kind == Kind::Conol }
+    pub fn native_companion(&self) -> bool {
+        self.companion.is_some() || self.kind == Kind::Conol
+    }
 
     /// Native clients use the app/session grammar on the deck. Brand-specific
     /// artwork can remain, while provider kinds stay intact in the API.
     pub fn device_kind(&self) -> Kind {
-        if self.companion.is_some() && self.kind != Kind::Conol { Kind::Other } else { self.kind }
+        if self.companion.is_some() && self.kind != Kind::Conol {
+            Kind::Other
+        } else {
+            self.kind
+        }
     }
 
     /// The project the session runs in: `project_label` of its cwd. State,
     /// not content — it is what the roster is grouped by on every surface.
     #[must_use]
     pub fn project(&self) -> Option<String> {
-        if let Some(profile) = &self.companion { return Some(profile.group_label.clone()); }
+        if let Some(profile) = &self.companion {
+            return Some(profile.group_label.clone());
+        }
         // Legacy registrations retain the Conol brand grouping.
-        if self.kind == Kind::Conol { return Some("Conol".into()); }
+        if self.kind == Kind::Conol {
+            return Some("Conol".into());
+        }
         // A Grok Bot lives in Grok Bot's cloud, not in a directory: the bots
         // share one page. A Grok session that runs somewhere does not.
         if self.kind == Kind::Grok && self.session.cwd.is_none() {

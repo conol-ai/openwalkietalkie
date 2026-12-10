@@ -104,7 +104,10 @@ pub fn url_problem(url: &str) -> Option<&'static str> {
     if url.is_empty() || url.len() > 2048 {
         return Some("empty or longer than 2048 characters");
     }
-    if url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '\\') {
+    if url
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '\\')
+    {
         return Some("a space, a quote or a control character");
     }
     let lower = url.to_ascii_lowercase();
@@ -117,7 +120,9 @@ pub fn url_problem(url: &str) -> Option<&'static str> {
         Err(why) => return Some(why),
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let authority = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
     let (host, port) = match authority.strip_prefix('[') {
         // [v6]:port
         Some(v6) => match v6.split_once(']') {
@@ -130,7 +135,9 @@ pub fn url_problem(url: &str) -> Option<&'static str> {
         },
     };
     if host.is_empty()
-        || !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '_'))
+        || !host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '_'))
     {
         return Some("no host, or a host with characters a host cannot have");
     }
@@ -268,7 +275,11 @@ pub fn send(curl: &Path, request: &Request, timeout: Duration) -> Result<(u16, S
     }
     // Read on a thread of its own so that a full pipe never holds curl up
     // while this one watches the clock.
-    let max = if request.method == "GET" { LIST_MAX } else { OUTPUT_MAX };
+    let max = if request.method == "GET" {
+        LIST_MAX
+    } else {
+        OUTPUT_MAX
+    };
     let reader = child.stdout.take().map(|stdout| {
         std::thread::spawn(move || {
             let mut out = Vec::new();
@@ -363,10 +374,18 @@ mod tests {
 
     #[test]
     fn openrouter_alone_is_asked_not_to_reason() {
-        let chat = |endpoint| Chat { endpoint, model: "m", key: None, messages: vec![], max_tokens: 8 };
-        let routed: serde_json::Value = serde_json::from_str(&body(&chat("https://openrouter.ai/api/v1"))).unwrap();
+        let chat = |endpoint| Chat {
+            endpoint,
+            model: "m",
+            key: None,
+            messages: vec![],
+            max_tokens: 8,
+        };
+        let routed: serde_json::Value =
+            serde_json::from_str(&body(&chat("https://openrouter.ai/api/v1"))).unwrap();
         assert_eq!(routed["reasoning"], serde_json::json!({"enabled": false}));
-        let plain: serde_json::Value = serde_json::from_str(&body(&chat("https://api.openai.com/v1"))).unwrap();
+        let plain: serde_json::Value =
+            serde_json::from_str(&body(&chat("https://api.openai.com/v1"))).unwrap();
         assert!(plain.get("reasoning").is_none());
     }
 

@@ -25,13 +25,13 @@
 //! does not call back synchronously today, but nothing promises it) waits
 //! its turn rather than panicking or being lost.
 use super::attach::{self, Action, Attach, Input, Radio, Reach, Report};
-use super::link::Transport;
 use super::cb::{
     CBAdvertisementDataLocalNameKey, CBCentralManager, CBCentralManagerDelegate,
     CBCentralManagerOptionShowPowerAlertKey, CBCharacteristic, CBManager, CBPeripheral,
     CBPeripheralDelegate, CBService, CBUUID, PERIPHERAL_DISCONNECTED,
     PROPERTY_WRITE_WITHOUT_RESPONSE, WRITE_WITHOUT_RESPONSE,
 };
+use super::link::Transport;
 use super::link::{LinkState, Peer, Shared};
 use super::{
     hex, Info, AUDIO_SERVICE_UUID, BATTERY_SERVICE_UUID, INFO_UUID, MIC_UUID, SPEAKER_UUID,
