@@ -31,6 +31,7 @@ use serde_json::json;
 
 const EN: Language = Language::English;
 const ZH: Language = Language::SimplifiedChinese;
+const ON_WINDOWS: bool = cfg!(windows);
 
 /// The Whisper model's size, as the service catalogues it.
 const WHISPER_BYTES: u64 = 1_624_555_275;
@@ -126,9 +127,14 @@ fn the_reply_radio_is_the_voice_that_speaks_and_the_default_cloud_with_no_key_is
 
 #[test]
 fn the_recognition_radio_is_the_engine_the_settings_name() {
+    // recogniser() maps the configured "apple" engine to Whisper on Windows.
     assert_eq!(
         recogniser(&stt("apple", "auto", "en-US", true)),
-        Some(Recogniser::Apple)
+        if ON_WINDOWS {
+            Some(Recogniser::Whisper)
+        } else {
+            Some(Recogniser::Apple)
+        }
     );
     assert_eq!(
         recogniser(&stt("whisper", "auto", "en-US", true)),
@@ -384,14 +390,36 @@ fn the_signal_path_names_what_hears_and_what_speaks_now() {
     let path = |hears: Stop, speaker: Stop| {
         vec![Stop::Microphone, hears, Stop::Agent, speaker, Stop::Speaker]
     };
+    // recogniser() maps "apple" to Whisper on Windows; SYSTEM_VOICE is "Windows".
     for (recogniser, hears) in [
-        ("apple", Stop::OnMac("Apple")),
+        (
+            "apple",
+            if ON_WINDOWS {
+                Stop::OnMac("Whisper")
+            } else {
+                Stop::OnMac("Apple")
+            },
+        ),
         ("whisper", Stop::OnMac("Whisper")),
     ] {
         let config = stt(recogniser, "auto", "en-US", false);
         for (voice, speaker) in [
-            (tts("apple", "openai", ""), Stop::OnMac("Apple")),
-            (tts("cloud", "openai", ""), Stop::OnMac("Apple")),
+            (
+                tts("apple", "openai", ""),
+                if ON_WINDOWS {
+                    Stop::OnMac("Windows")
+                } else {
+                    Stop::OnMac("Apple")
+                },
+            ),
+            (
+                tts("cloud", "openai", ""),
+                if ON_WINDOWS {
+                    Stop::OnMac("Windows")
+                } else {
+                    Stop::OnMac("Apple")
+                },
+            ),
             (tts("cloud", "openai", key), Stop::Cloud("OpenAI".into())),
             (
                 tts("cloud", "elevenlabs", key),
@@ -434,7 +462,15 @@ fn the_signal_path_names_what_hears_and_what_speaks_now() {
         present: false,
         ..kokoro_here.clone()
     };
-    assert_eq!(speaks(&kokoro, Some(&not_here)), Stop::OnMac("Apple"));
+    // speaks() uses SYSTEM_VOICE when the selected Kokoro model is absent.
+    assert_eq!(
+        speaks(&kokoro, Some(&not_here)),
+        if ON_WINDOWS {
+            Stop::OnMac("Windows")
+        } else {
+            Stop::OnMac("Apple")
+        }
+    );
     assert_eq!(speaks(&kokoro, None), Stop::OnMac("Kokoro"));
     // A provider this window does not know is named as the service names it.
     assert_eq!(
@@ -1033,8 +1069,24 @@ fn the_harness_scenes_are_the_services_replies_parsed_as_the_page_reads_them() {
         &downloading.tts,
         Some(&downloading.kokoro),
     );
-    assert_eq!(routes[0].1[1], Stop::OnMac("Apple"));
-    assert_eq!(routes[0].1[3], Stop::OnMac("Apple"));
+    // signal_path() leaves Windows' Apple fallback empty until Whisper is ready.
+    assert_eq!(
+        routes[0].1[1],
+        if ON_WINDOWS {
+            Stop::Other("".into())
+        } else {
+            Stop::OnMac("Apple")
+        }
+    );
+    // SYSTEM_VOICE names the Windows system synthesiser "Windows".
+    assert_eq!(
+        routes[0].1[3],
+        if ON_WINDOWS {
+            Stop::OnMac("Windows")
+        } else {
+            Stop::OnMac("Apple")
+        }
+    );
     // The key: ElevenLabs speaks, Apple's recogniser hears, Conol is off, and
     // the dialog is up.
     let key = staged(Scene::VoiceKey).expect("the key scene");
@@ -1044,9 +1096,22 @@ fn the_harness_scenes_are_the_services_replies_parsed_as_the_page_reads_them() {
     assert_eq!(dialog_provider(Some(&key.tts)), "elevenlabs");
     assert_eq!(
         key_kept(Some(&key.tts), EN),
-        "The key is kept in your Keychain on this Mac."
+        // key_kept() uses here(mac, pc), selecting Credential Manager on Windows.
+        if ON_WINDOWS {
+            "The key is kept in Windows Credential Manager on this PC."
+        } else {
+            "The key is kept in your Keychain on this Mac."
+        }
     );
-    assert_eq!(recogniser(&key.stt_config), Some(Recogniser::Apple));
+    // recogniser() maps the fixture's "apple" setting to Whisper on Windows.
+    assert_eq!(
+        recogniser(&key.stt_config),
+        if ON_WINDOWS {
+            Some(Recogniser::Whisper)
+        } else {
+            Some(Recogniser::Apple)
+        }
+    );
     assert_eq!(stt_slot(&key.whisper), Slot::Installed);
     assert!(matches!(
         tts_slot(&key.kokoro),
@@ -1064,7 +1129,15 @@ fn the_harness_scenes_are_the_services_replies_parsed_as_the_page_reads_them() {
     // First run's voice step draws the engine cards over a fresh Mac's
     // replies: Apple's recogniser and voice, nothing fetched, Conol on.
     let fresh = staged(Scene::FirstVoice).expect("first run's voice step");
-    assert_eq!(recogniser(&fresh.stt_config), Some(Recogniser::Apple));
+    // recogniser() also maps the first-run fixture's "apple" setting to Whisper.
+    assert_eq!(
+        recogniser(&fresh.stt_config),
+        if ON_WINDOWS {
+            Some(Recogniser::Whisper)
+        } else {
+            Some(Recogniser::Apple)
+        }
+    );
     assert_eq!(synthesiser(&fresh.tts), Some(Synthesiser::Apple));
     assert_eq!(
         stt_slot(&fresh.whisper),
@@ -1130,29 +1203,50 @@ fn the_windows_words_have_rows() {
 #[test]
 fn the_key_dialog_says_where_the_service_keeps_the_key() {
     i18n::install();
+    // key_kept() uses here(mac, pc): Windows names Credential Manager and this PC.
     let kept = |store: &str| TtsConfig {
         key_store: store.into(),
         ..tts("cloud", "openai", "\u{2026}abcd (22 chars)")
     };
     assert_eq!(
         key_kept(Some(&kept("keychain")), EN),
-        "The key is kept in your Keychain on this Mac."
+        if ON_WINDOWS {
+            "The key is kept in Windows Credential Manager on this PC."
+        } else {
+            "The key is kept in your Keychain on this Mac."
+        }
     );
-    let settings = "The key is kept in the service's settings on this Mac.";
+    let settings = if ON_WINDOWS {
+        "The key is kept in the service's settings on this PC."
+    } else {
+        "The key is kept in the service's settings on this Mac."
+    };
     assert_eq!(key_kept(Some(&kept("config")), EN), settings);
     assert_eq!(key_kept(Some(&kept("")), EN), settings, "an older service");
     assert_eq!(key_kept(None, EN), settings, "nothing read yet");
     assert_eq!(
         key_kept(Some(&kept("keychain")), ZH),
-        "密钥保存在此 Mac 上的钥匙串中。"
+        if ON_WINDOWS {
+            "密钥保存在此电脑上的 Windows 凭据管理器中。"
+        } else {
+            "密钥保存在此 Mac 上的钥匙串中。"
+        }
     );
     assert_eq!(
         key_kept(Some(&kept("keychain")), Language::TraditionalChinese),
-        "金鑰儲存在此 Mac 上的鑰匙圈中。"
+        if ON_WINDOWS {
+            "金鑰儲存在此電腦上的 Windows 認證管理員中。"
+        } else {
+            "金鑰儲存在此 Mac 上的鑰匙圈中。"
+        }
     );
     assert_eq!(
         key_kept(Some(&kept("keychain")), Language::Japanese),
-        "キーはこの Mac のキーチェーンに保存されます。"
+        if ON_WINDOWS {
+            "キーはこの PC の Windows 資格情報マネージャーに保存されます。"
+        } else {
+            "キーはこの Mac のキーチェーンに保存されます。"
+        }
     );
 }
 
@@ -1206,8 +1300,15 @@ fn a_fresh_test_services_own_replies_draw_apple_on_both_cards_and_offer_both_dow
     let tts = TtsConfig::parse(&config);
     let stt_status = SttStatus::parse(&recorded(RECORDED_STT));
     let tts_status = TtsStatus::parse(&recorded(RECORDED_TTS));
-    // Apple hears and speaks: the service's default `cloud` has no key.
-    assert_eq!(recogniser(&stt), Some(Recogniser::Apple));
+    // recogniser() maps "apple" to Whisper on Windows; cloud without a key is system voice.
+    assert_eq!(
+        recogniser(&stt),
+        if ON_WINDOWS {
+            Some(Recogniser::Whisper)
+        } else {
+            Some(Recogniser::Apple)
+        }
+    );
     assert_eq!(synthesiser(&tts), Some(Synthesiser::Apple));
     assert_eq!(
         stt_slot(&stt_status),
@@ -1220,22 +1321,42 @@ fn a_fresh_test_services_own_replies_draw_apple_on_both_cards_and_offer_both_dow
     assert!(stt.companion);
     assert_eq!(
         signal_path(&stt, Some(&stt_status), &tts, Some(&tts_status)),
-        vec![
-            (
-                Route::Agents,
-                vec![
-                    Stop::Microphone,
-                    Stop::OnMac("Apple"),
-                    Stop::Agent,
-                    Stop::OnMac("Apple"),
-                    Stop::Speaker
-                ]
-            ),
-            (
-                Route::Conol,
-                vec![Stop::Microphone, Stop::ConolCloud, Stop::Chat]
-            ),
-        ]
+        // signal_path() leaves Windows' Apple fallback empty; SYSTEM_VOICE is "Windows".
+        if ON_WINDOWS {
+            vec![
+                (
+                    Route::Agents,
+                    vec![
+                        Stop::Microphone,
+                        Stop::Other("".into()),
+                        Stop::Agent,
+                        Stop::OnMac("Windows"),
+                        Stop::Speaker,
+                    ],
+                ),
+                (
+                    Route::Conol,
+                    vec![Stop::Microphone, Stop::ConolCloud, Stop::Chat],
+                ),
+            ]
+        } else {
+            vec![
+                (
+                    Route::Agents,
+                    vec![
+                        Stop::Microphone,
+                        Stop::OnMac("Apple"),
+                        Stop::Agent,
+                        Stop::OnMac("Apple"),
+                        Stop::Speaker,
+                    ],
+                ),
+                (
+                    Route::Conol,
+                    vec![Stop::Microphone, Stop::ConolCloud, Stop::Chat],
+                ),
+            ]
+        }
     );
     // `voice.engines` is refused with no audio engine (`-32013`), so the
     // page has no engines: the popup offers Automatic and the locale the
@@ -1283,17 +1404,31 @@ fn server_only_language_warns_before_a_press() {
         "locale_support":[{"locale":"zh-CN", "on_device":false}]}]
     }));
     let mut config = stt("apple", "zh", "zh-CN", false);
-    assert!(
-        voice::language_warning(Some(&config), None, Some(&engines), EN)
-            .unwrap()
-            .contains("cannot recognise")
-    );
-    assert!(voice::apple_needs_network(
-        Some(&engines),
-        "zh_CN",
-        &config,
-        None
-    ));
+    // apple_needs_network() is false when recogniser() selects Whisper on Windows.
+    if ON_WINDOWS {
+        assert_eq!(
+            voice::language_warning(Some(&config), None, Some(&engines), EN),
+            None
+        );
+        assert!(!voice::apple_needs_network(
+            Some(&engines),
+            "zh_CN",
+            &config,
+            None
+        ));
+    } else {
+        assert!(
+            voice::language_warning(Some(&config), None, Some(&engines), EN)
+                .unwrap()
+                .contains("cannot recognise")
+        );
+        assert!(voice::apple_needs_network(
+            Some(&engines),
+            "zh_CN",
+            &config,
+            None
+        ));
+    }
     config.allow_server = true;
     assert!(voice::language_warning(Some(&config), None, Some(&engines), EN).is_none());
     config.allow_server = false;
@@ -1541,12 +1676,22 @@ fn a_resolved_offline_language_failure_is_removed_from_the_current_page() {
     let engines = Engines::parse(
         &json!({"stt":[{"id":"apple", "locale_support":[{"locale":"zh-CN","on_device":true}]}]}),
     );
-    assert!(voice::failure_resolved(
-        &failure,
-        Some(&config),
-        None,
-        Some(&engines)
-    ));
+    // failure_resolved() cannot use Apple's offline capabilities when recognises() is Whisper.
+    if ON_WINDOWS {
+        assert!(!voice::failure_resolved(
+            &failure,
+            Some(&config),
+            None,
+            Some(&engines)
+        ));
+    } else {
+        assert!(voice::failure_resolved(
+            &failure,
+            Some(&config),
+            None,
+            Some(&engines)
+        ));
+    }
     let engines = Engines::parse(&json!({"stt":[{"id":"apple", "detecting":true}]}));
     assert!(!voice::failure_resolved(
         &failure,
@@ -1556,12 +1701,22 @@ fn a_resolved_offline_language_failure_is_removed_from_the_current_page() {
     ));
     let mut allowed = config.clone();
     allowed.allow_server = true;
-    assert!(voice::failure_resolved(
-        &failure,
-        Some(&allowed),
-        None,
-        None
-    ));
+    // failure_resolved() checks the actual Apple recogniser before allow_server.
+    if ON_WINDOWS {
+        assert!(!voice::failure_resolved(
+            &failure,
+            Some(&allowed),
+            None,
+            None
+        ));
+    } else {
+        assert!(voice::failure_resolved(
+            &failure,
+            Some(&allowed),
+            None,
+            None
+        ));
+    }
 }
 
 #[test]
