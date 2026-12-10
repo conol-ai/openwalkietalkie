@@ -976,3 +976,19 @@ running. `firmware.status` then says what there is to update: the deck's
 firmware (by cable, or by the version the deck named in its hello) and the
 app (`app`, from the release manifest's `app.version`). `[updates] check =
 false` stops the looks; `--no-device` never makes one.
+
+## Device recordings
+
+On a Rev B deck, hold Shift and turn the wheel to **Recording**, immediately
+before Arcade in the default strip. With the desktop service connected, press
+Enter or tap Start. Press again to save. Switching cards or turning the
+screen off keeps the capture running. The service saves the received audio
+if the link breaks and ends a recording after 24 hours.
+
+Open **Recordings** in the desktop app (⌘6 on macOS, Ctrl+6 on Windows).
+Search or sort the library, select a recording to play or seek, and use
+**Transcribe** to run the Whisper model installed from Voice. Recordings are
+16 kHz mono WAV files under the service's data directory, in `recordings`.
+On macOS the default is `~/Library/Application Support/OpenWalkieTalkie`.
+Renaming changes the display name. Export audio or text to a new file.
+A failed transcription can be retried without losing the previous text.

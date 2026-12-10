@@ -45,6 +45,38 @@ const INDEX_STEP: [i8; 16] = [-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 
 pub const KIND_START: u8 = 0x01;
 pub const KIND_AUDIO: u8 = 0x02;
 pub const KIND_END: u8 = 0x03;
+// Recorder frames have their own kinds even if START is lost. Older receivers
+// ignore the entire recording. The payload layout matches the voice codec.
+pub const RECORD_START: u8 = 0x31;
+pub const RECORD_AUDIO: u8 = 0x32;
+pub const RECORD_END: u8 = 0x33;
+pub const RECORD_ACK: u8 = 0x34;
+pub const REC_READY: u8 = 1;
+pub const REC_READY_24: u8 = 4;
+pub const fn recording_samples(ack: u8) -> u32 {
+    (if ack == REC_READY_24 { 24 } else { 8 }) * 3600 * RATE_HZ
+}
+/// Exact sample budget for one user recording, including a short final USB frame.
+pub struct RecordingBudget(u32);
+impl RecordingBudget {
+    pub const fn new(ack: u8) -> Self { Self(recording_samples(ack)) }
+    pub fn take(&mut self, frame: usize) -> usize {
+        let n = frame.min(self.0 as usize);
+        self.0 -= n as u32;
+        n
+    }
+    pub const fn finished(&self) -> bool { self.0 == 0 }
+
+    /// Checked between PDM reads. All three exits use the same DMA stop path.
+    pub fn end_reason(&self, subscribed: bool, ack: u8, stale_ms: u32, stop: bool) -> Option<u8> {
+        if !subscribed || ack == REC_ERROR || stale_ms > 5000 { Some(END_ERROR) }
+        else if self.finished() { Some(END_LIMIT) }
+        else if stop { Some(END_RELEASE) }
+        else { None }
+    }
+}
+pub const REC_SAVED: u8 = 2;
+pub const REC_ERROR: u8 = 3;
 pub const KIND_MIC: u8 = 0x10;
 pub const KIND_LISTEN: u8 = 0x11;
 pub const KIND_INFO: u8 = 0x12;

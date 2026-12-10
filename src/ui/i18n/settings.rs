@@ -1,6 +1,18 @@
 use super::Entry;
 
 pub const STRINGS: &[Entry] = &[
+    ("Ready to record", "可以录音", "可以錄音", "録音できます"),
+    ("Recording saved", "录音已保存", "錄音已儲存", "録音を保存しました"),
+    ("Recording interrupted", "录音已中断", "錄音已中斷", "録音が中断しました"),
+    ("Retry", "重试", "重試", "再試行"),
+    ("Recording", "录音", "錄音", "録音"),
+    ("Connecting", "连接中", "連接中", "接続中"),
+    ("Stop recording", "停止录音", "停止錄音", "録音停止"),
+    ("Saving", "保存中", "儲存中", "保存中"),
+    ("Saved / Start", "已保存 / 开始", "已儲存 / 開始", "保存済 / 開始"),
+    ("Interrupted / Retry", "已中断 / 重试", "已中斷 / 重試", "中断 / 再試行"),
+    ("Connect App", "请连接 App", "請連接 App", "App 接続"),
+    ("Mic busy", "麦克风忙", "麥克風忙", "マイク使用中"),
     ("Volume", "音量", "音量", "音量"),
     ("Speech", "播报", "播報", "音声"),
     ("Alerts", "提醒", "提醒", "通知"),

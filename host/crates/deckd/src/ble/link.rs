@@ -296,6 +296,23 @@ impl BleAudio {
         self.inner.shared.links.1.clone()
     }
 
+    /// Attach the recording writer to this daemon-owned audio link.
+    pub fn enable_recordings(&self, dir: std::path::PathBuf) {
+        let weak = Arc::downgrade(&self.inner);
+        self.inner.shared.recordings.get_or_init(|| {
+            [Transport::Ble, Transport::Usb].map(|transport| {
+                let weak = weak.clone();
+                super::recordings::Input::spawn(dir.clone(), transport, move |generation, frame| {
+                    if let Some(inner) = weak.upgrade() {
+                        if inner.shared.queue_recording_ack(transport, generation, frame) {
+                            BleAudio { inner }.wake(transport);
+                        }
+                    }
+                })
+            })
+        });
+    }
+
     /// The microphone, decoded (bounded at about four seconds; overflow is
     /// dropped and counted). Clones compete for events: one reader.
     #[must_use]
@@ -310,9 +327,16 @@ impl BleAudio {
     /// queue is full.
     pub fn send(&self, frame: &[u8]) -> Result<(), SendError> {
         self.inner.shared.send(frame)?;
-        match self.inner.shared.active() {
-            Some(Transport::Usb) => self.inner.shared.wake_usb(),
-            _ => match &self.inner.backend {
+        if let Some(transport) = self.inner.shared.active() {
+            self.wake(transport);
+        }
+        Ok(())
+    }
+
+    fn wake(&self, transport: Transport) {
+        match transport {
+            Transport::Usb => self.inner.shared.wake_usb(),
+            Transport::Ble => match &self.inner.backend {
                 #[cfg(target_os = "macos")]
                 Backend::CoreBluetooth(backend) => backend.kick(),
                 #[cfg(target_os = "linux")]
@@ -322,7 +346,6 @@ impl BleAudio {
                 Backend::Manual => {}
             },
         }
-        Ok(())
     }
 
     /// Send a MIC request: `mode` is `codec::MIC_OFF`, `MIC_ON` or
@@ -506,7 +529,7 @@ impl UsbPort {
     /// owed, or a frame queued while the cable is the port in use.
     #[must_use]
     pub fn is_due(&self) -> bool {
-        self.attached && (self.listen.is_some() || (self.is_active() && self.shared.queued() > 0))
+        self.attached && (self.listen.is_some() || self.shared.queued_for(Transport::Usb))
     }
 
     /// One input report. `true` when it was a channel-7 report and was
@@ -617,6 +640,7 @@ pub(crate) struct Shared {
     links: (Sender<LinkState>, Receiver<LinkState>),
     mics: (Sender<MicEvent>, Receiver<MicEvent>),
     decoder: Mutex<MicDecoder>,
+    recordings: std::sync::OnceLock<[super::recordings::Input; Transport::COUNT]>,
     /// The port the live microphone stream arrives on: when that port goes
     /// away the stream died with it, whatever the other port is doing.
     stream_port: Mutex<Option<Transport>>,
@@ -643,6 +667,9 @@ struct Snapshot {
 /// One transport's own state, as its platform last set it.
 #[derive(Default)]
 struct Port {
+    // A disk completion may arrive after a rapid detach/reattach on this port.
+    generation: u64,
+    recording_acks: SendQueue,
     state: LinkState,
     peer: Option<Peer>,
     problem: Option<String>,
@@ -682,6 +709,7 @@ impl Shared {
             links: bounded(LINK_EVENTS),
             mics: bounded(MIC_EVENTS),
             decoder: Mutex::default(),
+            recordings: Default::default(),
             stream_port: Mutex::default(),
             tx: Mutex::default(),
             mic_overflow: AtomicU64::new(0),
@@ -726,6 +754,13 @@ impl Shared {
             let port = &mut ports[transport.index()];
             if state != LinkState::Detached {
                 port.problem = None;
+            }
+            if !ready && matches!(port.state, LinkState::Ready { .. }) {
+                if let Some(inputs) = self.recordings.get() {
+                    inputs[transport.index()].post(port.generation, &[]);
+                }
+                port.generation = port.generation.wrapping_add(1);
+                port.recording_acks.clear();
             }
             port.state = state;
         }
@@ -798,6 +833,16 @@ impl Shared {
 
     /// One mic frame, from the port it arrived on, decoded here and now.
     pub(crate) fn notify(&self, transport: Transport, value: &[u8]) {
+        if matches!(value.first(), Some(&codec::RECORD_START | &codec::RECORD_AUDIO | &codec::RECORD_END)) {
+            if let Some(inputs) = self.recordings.get() {
+                let ports = lock(&self.ports);
+                let port = &ports[transport.index()];
+                if matches!(port.state, LinkState::Ready { .. }) {
+                    inputs[transport.index()].post(port.generation, value);
+                }
+            }
+            return;
+        }
         let mut decoder = lock(&self.decoder);
         let before = decoder.live();
         decoder.push(value, |event| self.deliver(event));
@@ -810,27 +855,37 @@ impl Shared {
         *lock(&self.stream_port) = after.map(|_| transport);
     }
 
-    /// Write queued frames while `can_send` allows (see
-    /// [`SendQueue::drain`]), for the port in use only: another port's
-    /// platform gets nothing, however ready it is.
+    /// Deliver this connection's recording acknowledgements first. Ordinary
+    /// speaker and microphone commands still follow the preferred port.
     pub(crate) fn drain_for(
         &self,
         transport: Transport,
-        can_send: impl FnMut() -> bool,
-        write: impl FnMut(&[u8]),
+        mut can_send: impl FnMut() -> bool,
+        mut write: impl FnMut(&[u8]),
     ) -> usize {
+        let sent = lock(&self.ports)[transport.index()]
+            .recording_acks.drain(&mut can_send, &mut write);
         if self.active() != Some(transport) {
-            return 0;
+            return sent;
         }
-        lock(&self.tx).queue.drain(can_send, write)
+        sent + lock(&self.tx).queue.drain(can_send, write)
     }
 
     fn wake_usb(&self) {
         let _ = self.usb_wake.0.try_send(());
     }
 
-    fn queued(&self) -> usize {
-        lock(&self.tx).queue.len()
+    fn queued_for(&self, transport: Transport) -> bool {
+        let has_ack = !lock(&self.ports)[transport.index()].recording_acks.is_empty();
+        has_ack || (self.active() == Some(transport) && !lock(&self.tx).queue.is_empty())
+    }
+
+    fn queue_recording_ack(&self, transport: Transport, generation: u64, frame: &[u8]) -> bool {
+        let mut ports = lock(&self.ports);
+        let port = &mut ports[transport.index()];
+        port.generation == generation
+            && matches!(port.state, LinkState::Ready { max_write, .. } if frame.len() <= max_write)
+            && port.recording_acks.push(frame)
     }
 
     fn send(&self, frame: &[u8]) -> Result<(), SendError> {
@@ -850,10 +905,15 @@ impl Shared {
     }
 
     fn stats(&self) -> Stats {
-        let (sent, dropped, queued) = {
+        let (mut sent, mut dropped, mut queued) = {
             let tx = lock(&self.tx);
             (tx.queue.sent(), tx.queue.dropped(), tx.queue.len())
         };
+        for port in lock(&self.ports).iter() {
+            sent += port.recording_acks.sent();
+            dropped += port.recording_acks.dropped();
+            queued += port.recording_acks.len();
+        }
         Stats {
             sent,
             dropped,
@@ -893,6 +953,20 @@ mod tests {
     };
 
     const INFO: [u8; 5] = [1, 1, 16, 20, 3];
+
+    #[test]
+    fn delayed_disk_ack_cannot_reach_a_reconnected_port() {
+        let (link, deck) = BleAudio::with_fake();
+        let shared = &link.inner.shared;
+        deck.attach(MAX_FRAME, Some(INFO));
+        let generation = lock(&shared.ports)[Transport::Ble.index()].generation;
+        let saved = [codec::RECORD_ACK, 1, codec::REC_SAVED];
+        assert!(shared.queue_recording_ack(Transport::Ble, generation, &saved));
+        deck.detach("lost BLE");
+        deck.attach(MAX_FRAME, Some(INFO));
+        assert!(!shared.queue_recording_ack(Transport::Ble, generation, &saved));
+        assert!(deck.written(8).is_empty());
+    }
 
     fn audio(stream: u8, seq: u8) -> Vec<u8> {
         let mut out = [0u8; MAX_FRAME];

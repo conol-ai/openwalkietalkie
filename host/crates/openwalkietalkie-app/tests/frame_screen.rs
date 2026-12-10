@@ -11,7 +11,7 @@ use openwalkietalkie_app::shell::Screen;
 use openwalkietalkie_app::shots::{board_snapshot, offline_snapshot};
 
 /// Every screen the sidebar is drawn beside but the Deck's.
-const OTHER_PAGES: [Screen; 8] = [
+const OTHER_PAGES: [Screen; 8 + cfg!(any(target_os = "macos", windows)) as usize] = [
     Screen::FacesKeys,
     Screen::Integrations,
     Screen::Voice,
@@ -20,6 +20,8 @@ const OTHER_PAGES: [Screen; 8] = [
     Screen::LocalApi,
     Screen::Kit,
     Screen::MenuPreview,
+    #[cfg(any(target_os = "macos", windows))]
+    Screen::Recordings,
 ];
 
 #[test]
@@ -153,6 +155,8 @@ fn a_deck_that_is_linked_and_silent_is_linked_with_an_amber_dot() {
 #[test]
 fn the_service_strip_is_over_every_page_but_the_deck_and_the_boards() {
     let not_running = NoService::NotRunning;
+    #[cfg(any(target_os = "macos", windows))]
+    assert_eq!(strip(false, false, not_running, Screen::Recordings), None);
     for screen in [
         Screen::FacesKeys,
         Screen::Integrations,

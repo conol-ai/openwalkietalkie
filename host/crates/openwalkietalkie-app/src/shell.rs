@@ -109,6 +109,8 @@ pub enum Screen {
     Integrations,
     Voice,
     Service,
+    #[cfg(any(target_os = "macos", windows))]
+    Recordings,
     Footprint,
     LocalApi,
     /// Model access: the providers context aware transcription chooses its
@@ -121,12 +123,14 @@ pub enum Screen {
 }
 
 impl Screen {
-    pub const ALL: [Screen; 10] = [
+    pub const ALL: [Screen; 10 + cfg!(any(target_os = "macos", windows)) as usize] = [
         Screen::Deck,
         Screen::FacesKeys,
         Screen::Integrations,
         Screen::Voice,
         Screen::Service,
+        #[cfg(any(target_os = "macos", windows))]
+        Screen::Recordings,
         Screen::Footprint,
         Screen::LocalApi,
         Screen::Models,
@@ -135,12 +139,14 @@ impl Screen {
     ];
 
     /// The sidebar's rows, in order.
-    pub const NAV: [Screen; 5] = [
+    pub const NAV: [Screen; 5 + cfg!(any(target_os = "macos", windows)) as usize] = [
         Screen::Deck,
         Screen::FacesKeys,
         Screen::Integrations,
         Screen::Voice,
         Screen::Service,
+        #[cfg(any(target_os = "macos", windows))]
+        Screen::Recordings,
     ];
 
     /// Its English name, which is also its key in the tables.
@@ -149,6 +155,8 @@ impl Screen {
             Screen::Deck => "Deck",
             Screen::FacesKeys => "Faces & Keys",
             Screen::Integrations => "Integrations",
+            #[cfg(any(target_os = "macos", windows))]
+            Screen::Recordings => "Recordings",
             Screen::Voice => "Voice",
             Screen::Service => "Service",
             Screen::Footprint => "Footprint",
@@ -165,6 +173,8 @@ impl Screen {
             Screen::Deck => "deck",
             Screen::FacesKeys => "faces",
             Screen::Integrations => "integrations",
+            #[cfg(any(target_os = "macos", windows))]
+            Screen::Recordings => "recordings",
             Screen::Voice => "voice",
             Screen::Service => "service",
             Screen::Footprint => "footprint",
@@ -181,6 +191,8 @@ impl Screen {
             Screen::Deck => "nav-deck",
             Screen::FacesKeys => "nav-faces",
             Screen::Integrations => "nav-integrations",
+            #[cfg(any(target_os = "macos", windows))]
+            Screen::Recordings => "nav-recordings",
             Screen::Voice => "nav-voice",
             Screen::Service => "nav-service",
             Screen::Footprint => "nav-footprint",
@@ -197,6 +209,8 @@ impl Screen {
             Screen::Deck => ic::DECK,
             Screen::FacesKeys => ic::WIDGET,
             Screen::Integrations => ic::PLUG,
+            #[cfg(any(target_os = "macos", windows))]
+            Screen::Recordings => ic::PLAY,
             Screen::Voice | Screen::Models => ic::MICROPHONE,
             Screen::Service | Screen::Footprint | Screen::LocalApi => ic::SERVER,
             Screen::Kit => ic::TUNING,
@@ -214,6 +228,8 @@ impl Screen {
             | Screen::Integrations
             | Screen::Voice
             | Screen::Service => Some(self),
+            #[cfg(any(target_os = "macos", windows))]
+            Screen::Recordings => Some(self),
             Screen::Footprint | Screen::LocalApi => Some(Screen::Service),
             Screen::Models => Some(Screen::Voice),
             Screen::Kit | Screen::MenuPreview => None,
@@ -323,6 +339,8 @@ pub struct Shell {
     pub(crate) faces: FacesPane,
     pub(crate) integrations: IntegrationsPane,
     pub(crate) voice: VoicePane,
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) recordings: crate::recordings::Library,
     pub(crate) service: ServicePane,
     pub(crate) first_run: FirstRunPane,
     /// The Tokens scene's own state ([`crate::kitboard`]).
@@ -466,6 +484,8 @@ impl Shell {
         })
         .detach();
         let mut keys = deck_keys;
+        #[cfg(any(target_os = "macos", windows))]
+        let recordings = crate::recordings::Library::new(window, cx, &mut keys);
         for more in [
             faces_keys,
             integrations_keys,
@@ -484,6 +504,8 @@ impl Shell {
             faces,
             integrations,
             voice,
+            #[cfg(any(target_os = "macos", windows))]
+            recordings,
             service,
             first_run,
             kit,
@@ -794,6 +816,8 @@ impl Shell {
             Screen::Deck => self.refresh_deck(force, window, cx),
             Screen::FacesKeys => self.refresh_faces(force, window, cx),
             Screen::Integrations => self.refresh_integrations(force, window, cx),
+            #[cfg(any(target_os = "macos", windows))]
+            Screen::Recordings => self.recordings.refresh(),
             Screen::Voice => self.refresh_voice(force, window, cx),
             Screen::Models => self.refresh_voice(true, window, cx),
             Screen::Service | Screen::Footprint | Screen::LocalApi => {
@@ -809,6 +833,8 @@ impl Shell {
         self.tick_faces(beat, window, cx);
         self.tick_integrations(beat, window, cx);
         self.tick_voice(beat, window, cx);
+        #[cfg(any(target_os = "macos", windows))]
+        self.tick_recordings(beat, window, cx);
         self.tick_service(beat, window, cx);
         self.tick_firstrun(beat, window, cx);
     }
@@ -830,6 +856,8 @@ impl Shell {
             Screen::Deck => self.render_deck(dim, cx),
             Screen::FacesKeys => self.render_faces(dim, cx),
             Screen::Integrations => self.render_integrations(dim, cx),
+            #[cfg(any(target_os = "macos", windows))]
+            Screen::Recordings => self.render_recordings(cx),
             Screen::Voice => self.render_voice(dim, cx),
             Screen::Models => self.render_models(dim, cx),
             Screen::Service | Screen::Footprint | Screen::LocalApi => self.render_service(dim, cx),
@@ -1233,6 +1261,8 @@ impl Render for Shell {
                 let root = view::<app::ShowFacesKeys>(root, Screen::FacesKeys, cx);
                 let root = view::<app::ShowIntegrations>(root, Screen::Integrations, cx);
                 let root = view::<app::ShowVoice>(root, Screen::Voice, cx);
+                #[cfg(any(target_os = "macos", windows))]
+                let root = view::<app::ShowRecordings>(root, Screen::Recordings, cx);
                 view::<app::ShowService>(root, Screen::Service, cx)
             })
             .font(style::ui_font(self.language()))
@@ -1463,7 +1493,7 @@ mod tests {
         let labels: Vec<&str> = Screen::NAV.iter().map(|s| s.label()).collect();
         assert_eq!(
             labels,
-            vec!["Deck", "Faces & Keys", "Integrations", "Voice", "Service"]
+            vec!["Deck", "Faces & Keys", "Integrations", "Voice", "Service", #[cfg(any(target_os = "macos", windows))] "Recordings"]
         );
         for screen in Screen::ALL {
             let row = screen.nav();

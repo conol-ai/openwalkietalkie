@@ -113,7 +113,7 @@ fn draw_lines(band: &mut Band, lines: [&str; 2], first_baseline: i32, color: u32
 
 /// The strip's faces as chips, the tutorial's own selection outlined.
 fn draw_panels(band: &mut Band, ui: &UiState) {
-    let count = (ui.global.strip_len as i32).clamp(1, crate::ui::state::MAX_FACES as i32);
+    let count = i32::from(ui.strip_len().max(1));
     let width = (theme::SCREEN - 2 * theme::MARGIN - (count - 1) * CHIP_GAP) / count;
     let left = (theme::SCREEN - (count * width + (count - 1) * CHIP_GAP)) / 2;
     for index in 0..count {
@@ -183,8 +183,8 @@ pub fn signature(ui: &UiState, sig: &mut SigBuilder) {
             h.u8(view.detents);
         }),
         Step::Panels => sig.region_with(CONTENT, |h| {
-            h.u8(view.panel).u8(ui.global.strip_len);
-            for index in 0..ui.global.strip_len {
+            h.u8(view.panel).u8(ui.strip_len());
+            for index in 0..ui.strip_len() {
                 if let Some(face) = ui.face_at(index) {
                     h.text(&face.name);
                 }

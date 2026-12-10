@@ -157,6 +157,8 @@ pub enum Strip {
 /// on every page, the Deck's included.
 pub fn strip(connected: bool, resyncing: bool, absent: NoService, screen: Screen) -> Option<Strip> {
     match screen {
+        #[cfg(any(target_os = "macos", windows))]
+        Screen::Recordings => None,
         Screen::Kit | Screen::MenuPreview => None,
         Screen::Deck if !connected => None,
         _ if !connected => Some(Strip::NoService(absent)),

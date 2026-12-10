@@ -62,6 +62,8 @@ gpui::actions!(
         ShowVoice,
         /// View ▸ **Service** (⌘5).
         ShowService,
+        /// View ▸ Recordings (⌘6 / Ctrl+6).
+        ShowRecordings,
         /// Window ▸ **Minimize** (⌘M).
         Minimize,
         /// Window ▸ **Zoom**.
@@ -486,13 +488,15 @@ pub fn menus(language: Language) -> Vec<Menu> {
     ]
 }
 
-/// What opens `screen` from the View menu: one of the sidebar's five pages.
+/// What opens `screen` from the View menu: one of the sidebar's main pages.
 /// A sub-page and the harness's own screens have none.
 pub fn page_action(screen: Screen) -> Option<Box<dyn Action>> {
     match screen {
         Screen::Deck => Some(Box::new(ShowDeck)),
         Screen::FacesKeys => Some(Box::new(ShowFacesKeys)),
         Screen::Integrations => Some(Box::new(ShowIntegrations)),
+        #[cfg(any(target_os = "macos", windows))]
+        Screen::Recordings => Some(Box::new(ShowRecordings)),
         Screen::Voice => Some(Box::new(ShowVoice)),
         Screen::Service => Some(Box::new(ShowService)),
         Screen::Footprint
@@ -503,7 +507,7 @@ pub fn page_action(screen: Screen) -> Option<Box<dyn Action>> {
     }
 }
 
-/// The app's own keys: ⌘Q; ⌘1 to ⌘5 for the five pages, in the sidebar's
+/// The app's own keys: ⌘Q; number shortcuts for the pages, in the sidebar's
 /// order; ⌘M and ⌘W for the window. They hold wherever the keyboard is in
 /// the window, a text field included, as a menu's keys do. Edit's keys are
 /// the text field's own (gpui-component binds them in the field).
@@ -519,6 +523,8 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(&key("3"), ShowIntegrations, None),
         KeyBinding::new(&key("4"), ShowVoice, None),
         KeyBinding::new(&key("5"), ShowService, None),
+        #[cfg(any(target_os = "macos", windows))]
+        KeyBinding::new(&key("6"), ShowRecordings, None),
         KeyBinding::new(&key("m"), Minimize, None),
         KeyBinding::new(&key("w"), CloseWindow, None),
     ]
@@ -845,6 +851,8 @@ mod tests {
                 row("Integrations", "openwalkietalkie::ShowIntegrations", ""),
                 row("Voice", "openwalkietalkie::ShowVoice", ""),
                 row("Service", "openwalkietalkie::ShowService", ""),
+                #[cfg(any(target_os = "macos", windows))]
+                row("Recordings", "openwalkietalkie::ShowRecordings", ""),
             ]
         );
         assert_eq!(
@@ -961,6 +969,8 @@ mod tests {
                 key("3", "openwalkietalkie::ShowIntegrations"),
                 key("4", "openwalkietalkie::ShowVoice"),
                 key("5", "openwalkietalkie::ShowService"),
+                #[cfg(any(target_os = "macos", windows))]
+                key("6", "openwalkietalkie::ShowRecordings"),
                 key("m", "openwalkietalkie::Minimize"),
                 key("w", "openwalkietalkie::CloseWindow"),
             ]

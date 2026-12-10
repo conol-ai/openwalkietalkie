@@ -11,7 +11,8 @@
 //! characteristic, the USB host with a LISTEN frame. A stream goes to one
 //! link, chosen when it starts ([`audio_link`]: the cable first, as the deck
 //! events go), and ends with `END_ERROR` if that link stops listening.
-use core::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, Ordering};
+use crate::ui::state::recording::Recording;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
@@ -126,6 +127,38 @@ pub fn audio_link() -> Option<Link> {
     Link::PREFERENCE.into_iter().find(|link| subscribed(*link))
 }
 
+pub const RECORD_MODE: u8 = 0x80;
+static RECORD_STATE: AtomicU8 = AtomicU8::new(Recording::Idle as u8);
+pub static RECORD_STOP: AtomicBool = AtomicBool::new(false);
+pub static ACK: AtomicU8 = AtomicU8::new(0);
+pub static ACK_MS: AtomicU32 = AtomicU32::new(0);
+pub static RECORD_KEY: AtomicU16 = AtomicU16::new(u16::MAX);
+pub fn record_state(s: Recording) { RECORD_STATE.store(s as u8, Ordering::Release); }
+
+pub fn recording_status() -> Recording {
+    use Recording::*;
+    let value = RECORD_STATE.load(Ordering::Acquire);
+    [Opening, Active, Saving, Saved, Interrupted, NeedsApp, Busy].into_iter()
+        .find(|s| *s as u8 == value).unwrap_or(Idle)
+}
+
+pub fn toggle_recording(online: bool) {
+    match recording_status() {
+        Recording::Active | Recording::Opening => {
+            RECORD_STOP.store(true, Ordering::Release);
+            record_state(Recording::Saving);
+        }
+        Recording::Saving => {}
+        _ if !online || audio_link().is_none() => record_state(Recording::NeedsApp),
+        _ if CAPTURING.load(Ordering::Acquire) => record_state(Recording::Busy),
+        _ => {
+            RECORD_STOP.store(false, Ordering::Release);
+            record_state(Recording::Opening);
+            request(MicRequest::Start { mode: RECORD_MODE, limit_s: 0, host: false });
+        }
+    }
+}
+
 /// A deck event from the UI (`policy::ptt`): a PTT press opens the
 /// microphone for a present host, its release always closes it.
 pub fn on_deck_event(event: &Event, online: bool) {
@@ -139,6 +172,13 @@ pub fn on_deck_event(event: &Event, online: bool) {
 /// everything else queues for the speaker. Returns false when a frame had
 /// to be dropped.
 pub fn host_frame(link: Link, bytes: &[u8]) -> bool {
+    if let [codec::RECORD_ACK, stream, result] = bytes {
+        if RECORD_KEY.load(Ordering::Acquire) == ((link.index() as u16) << 8 | u16::from(*stream)) {
+            ACK_MS.store(crate::control::now_ms(), Ordering::Release);
+            ACK.store(*result, Ordering::Release);
+        }
+        return true;
+    }
     match policy::host_frame(&codec::parse(bytes)) {
         policy::HostFrame::Mic(r) => {
             request(r);

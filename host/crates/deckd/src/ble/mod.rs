@@ -50,6 +50,7 @@ mod cb;
 mod central;
 pub mod link;
 pub mod mic;
+pub mod recordings;
 pub mod probe;
 pub mod sendq;
 pub mod signal;

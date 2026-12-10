@@ -33,6 +33,8 @@ gpui-component = { workspace = true }
 # would need libxdo and an app-indicator library for a tray this app never shows.
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 tray-icon = { workspace = true }
+directories = { workspace = true }
+chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-service-management = { workspace = true }
@@ -48,10 +50,7 @@ raw-window-handle = "0.6"
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui = { workspace = true, features = ["wayland", "x11"] }
 
-# Windows (the minimal port): chrono's local zone in place of
-# `localtime_r`/`mktime` (`present::local_clock`); already in this lock.
 [target.'cfg(windows)'.dependencies]
-chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
 # The window's handle, to hide it to the tray (`win_window`): gpui cannot.
 raw-window-handle = "0.6"
 # The app's own update checks the preview zip against the release's
