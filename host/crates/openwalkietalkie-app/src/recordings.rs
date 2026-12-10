@@ -38,9 +38,9 @@ mod macos;
 #[cfg(windows)]
 mod windows;
 #[cfg(target_os = "macos")]
-use macos::Player;
+use macos::{open_transcript, Player};
 #[cfg(windows)]
-use windows::Player;
+use windows::{open_transcript, Player};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Sort {
@@ -628,9 +628,8 @@ impl Shell {
                         move |this, _, _, cx| {
                             match directory()
                                 .and_then(|dir| store::transcript_path(&dir, &key))
-                                .and_then(|path| {
-                                    Command::new("notepad.exe").arg(path).spawn().map(|_| ())
-                                }) {
+                                .and_then(|path| open_transcript(&path))
+                            {
                                 Ok(()) => (),
                                 Err(e) => this.recordings.notice = e.to_string(),
                             }

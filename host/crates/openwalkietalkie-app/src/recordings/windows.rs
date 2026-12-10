@@ -1,5 +1,9 @@
 use super::{directory, store};
-use std::{fs, io};
+use std::{io, path::Path, process::Command};
+
+pub(super) fn open_transcript(path: &Path) -> io::Result<()> {
+    Command::new("notepad.exe").arg(path).spawn().map(|_| ())
+}
 
 fn mci(command: &str) -> io::Result<String> {
     #[link(name = "winmm")]
@@ -27,7 +31,7 @@ fn mci(command: &str) -> io::Result<String> {
 // DirectShow streams from the WAV on disk. Times are milliseconds and stay
 // below 86,400,001 for a 24-hour recording, including a seek to its endpoint.
 pub(super) struct Player {
-    _guard: fs::File,
+    _guard: store::RecordingGuard,
     pub(super) duration: u64,
     pub(super) position: u64,
     pub(super) playing: bool,

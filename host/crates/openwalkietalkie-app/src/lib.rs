@@ -39,10 +39,10 @@ pub mod kitboard;
 pub mod login_item;
 #[cfg(target_os = "macos")]
 pub mod macos;
-#[cfg(any(target_os = "macos", windows))]
-mod recordings;
 pub mod prefs;
 pub mod present;
+#[cfg(any(target_os = "macos", windows))]
+mod recordings;
 #[cfg(windows)]
 pub(crate) mod run_key;
 #[cfg(windows)]

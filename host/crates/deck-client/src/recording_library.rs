@@ -85,7 +85,24 @@ fn delete_stage(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{DELETE_PREFIX}{id}"))
 }
 
-fn lock(dir: &Path, id: &str, exclusive: bool) -> io::Result<File> {
+/// Keeps the recording locked through playback or a library operation.
+pub struct RecordingGuard(File);
+
+impl RecordingGuard {
+    pub fn file(&self) -> &File {
+        &self.0
+    }
+}
+
+impl Drop for RecordingGuard {
+    fn drop(&mut self) {
+        // On Unix a duplicate of the open file description (including across
+        // fork) can outlive this handle. Release the lock at operation end.
+        let _ = self.0.unlock();
+    }
+}
+
+fn lock(dir: &Path, id: &str, exclusive: bool) -> io::Result<RecordingGuard> {
     let file = lock_audio(dir, id, exclusive)?;
     if delete_stage(dir, id).try_exists()? {
         return Err(io::Error::new(
@@ -96,7 +113,7 @@ fn lock(dir: &Path, id: &str, exclusive: bool) -> io::Result<File> {
     Ok(file)
 }
 
-fn lock_audio(dir: &Path, id: &str, exclusive: bool) -> io::Result<File> {
+fn lock_audio(dir: &Path, id: &str, exclusive: bool) -> io::Result<RecordingGuard> {
     let path = audio_path(dir, id)?;
     if capture_present(&path)? {
         return Err(io::Error::new(
@@ -134,12 +151,13 @@ fn lock_audio(dir: &Path, id: &str, exclusive: bool) -> io::Result<File> {
     })?;
     // A delete may have already finished between opening the file and taking
     // the lock. Never resurrect sidecars for an unlinked recording.
+    let guard = RecordingGuard(file);
     regular(&path)?;
-    Ok(file)
+    Ok(guard)
 }
 
 /// Keep this handle until the player closes the recording, including while paused.
-pub fn playback_guard(dir: &Path, id: &str) -> io::Result<File> {
+pub fn playback_guard(dir: &Path, id: &str) -> io::Result<RecordingGuard> {
     lock(dir, id, false)
 }
 
@@ -197,8 +215,13 @@ pub fn list(dir: &Path) -> io::Result<Vec<Item>> {
         // An unfinished transcript represents a crash only after the worker's
         // exclusive audio lock is released. Hold the read guard while observing
         // terminal sidecars so a new worker cannot invalidate that snapshot.
-        let guard = lock(dir, &id, false);
-        let busy = guard.is_err();
+        let guard = match lock(dir, &id, false) {
+            Ok(guard) => Some(guard),
+            Err(e) if e.kind() == ErrorKind::WouldBlock => None,
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        let busy = guard.is_none();
         let pending = regular(&path.with_extension("stt-pending")).is_ok();
         let failure = if busy {
             None
@@ -269,7 +292,7 @@ pub fn transcribe(
             Err(e) => return Err(e.to_string()),
         }
         let mut tmp = File::create_new(&pending).map_err(|e| e.to_string())?;
-        decode(&mut audio, &mut tmp)?;
+        decode(&mut audio.0, &mut tmp)?;
         tmp.sync_all().map_err(|e| e.to_string())?;
         drop(tmp);
         match fs::remove_file(&error_path) {
@@ -323,7 +346,7 @@ pub fn export(dir: &Path, id: &str, kind: ExportKind, destination: &Path) -> io:
     }
     let mut tmp = NamedTempFile::new_in(&parent)?;
     match kind {
-        ExportKind::Audio => io::copy(&mut audio, &mut tmp)?,
+        ExportKind::Audio => io::copy(&mut audio.0, &mut tmp)?,
         ExportKind::Transcript => io::copy(&mut File::open(transcript_path(dir, id)?)?, &mut tmp)?,
     };
     tmp.as_file().sync_all()?;

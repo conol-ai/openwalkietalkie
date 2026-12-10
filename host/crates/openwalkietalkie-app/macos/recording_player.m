@@ -1,6 +1,12 @@
 // AVPlayer reads from the file URL as needed, including after a long seek.
+#import <AppKit/AppKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <math.h>
+
+bool owt_open_transcript(const char *path) {
+    NSURL *url = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil];
+    return [[NSWorkspace sharedWorkspace] openURL:url];
+}
 
 void *owt_player_open(const char *path) {
     NSURL *url = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil];

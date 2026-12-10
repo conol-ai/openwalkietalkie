@@ -183,6 +183,26 @@ fn worker_crash_releases_lock_and_retry_replaces_only_temporary_text() {
     assert!(!wav.with_extension("stt-pending").exists());
 }
 
+// flock survives close while another descriptor refers to the same open
+// file description. Model the duplicate a concurrently spawning child inherits.
+#[cfg(unix)]
+#[test]
+fn finishing_an_operation_unlocks_even_with_a_duplicate_descriptor() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join(ID), [0; 44]).unwrap();
+    let mut duplicate = None;
+    transcribe(dir, ID, |audio, out| {
+        duplicate = Some(audio.try_clone().unwrap());
+        out.write_all(b"complete").map_err(|e| e.to_string())
+    })
+    .unwrap();
+    let row = list(dir).unwrap().pop().unwrap();
+    assert!(row.has_text && !row.busy && row.failure.is_none());
+    rename(dir, ID, "complete").unwrap();
+    drop(duplicate);
+}
+
 #[test]
 fn interrupted_delete_rolls_back_before_audio_move_and_finishes_after_it() {
     let tmp = tempfile::tempdir().unwrap();

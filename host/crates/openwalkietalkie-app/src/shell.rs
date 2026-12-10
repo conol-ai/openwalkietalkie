@@ -1493,7 +1493,15 @@ mod tests {
         let labels: Vec<&str> = Screen::NAV.iter().map(|s| s.label()).collect();
         assert_eq!(
             labels,
-            vec!["Deck", "Faces & Keys", "Integrations", "Voice", "Service", #[cfg(any(target_os = "macos", windows))] "Recordings"]
+            vec![
+                "Deck",
+                "Faces & Keys",
+                "Integrations",
+                "Voice",
+                "Service",
+                #[cfg(any(target_os = "macos", windows))]
+                "Recordings"
+            ]
         );
         for screen in Screen::ALL {
             let row = screen.nav();

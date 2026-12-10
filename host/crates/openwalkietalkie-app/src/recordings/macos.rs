@@ -1,7 +1,6 @@
 use super::{directory, store};
 use std::{
     ffi::{c_char, c_void, CString},
-    fs::File,
     io,
     os::unix::ffi::OsStrExt,
     path::Path,
@@ -9,6 +8,7 @@ use std::{
 };
 
 unsafe extern "C" {
+    fn owt_open_transcript(path: *const c_char) -> bool;
     fn owt_player_open(path: *const c_char) -> *mut c_void;
     fn owt_player_close(handle: *mut c_void);
     fn owt_player_play(handle: *mut c_void);
@@ -17,10 +17,21 @@ unsafe extern "C" {
     fn owt_player_position(handle: *mut c_void) -> i64;
 }
 
+pub(super) fn open_transcript(path: &Path) -> io::Result<()> {
+    let path = CString::new(path.as_os_str().as_bytes())?;
+    if unsafe { owt_open_transcript(path.as_ptr()) } {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            "Cannot open the transcript in its default application",
+        ))
+    }
+}
+
 // Owned on the GPUI thread. The playback lock covers the native player's lifetime.
 pub(super) struct Player {
     handle: NonNull<c_void>,
-    _guard: File,
+    _guard: store::RecordingGuard,
     pub(super) duration: u64,
     pub(super) position: u64,
     pub(super) playing: bool,
@@ -36,7 +47,7 @@ impl Player {
         let path = store::audio_path(dir, id)?;
         let path = CString::new(path.as_os_str().as_bytes())?;
         // The service writes mono 16 kHz PCM, 16 bits per sample and a 44-byte header.
-        let duration = guard.metadata()?.len().saturating_sub(44) / 32;
+        let duration = guard.file().metadata()?.len().saturating_sub(44) / 32;
         let handle = NonNull::new(unsafe { owt_player_open(path.as_ptr()) })
             .ok_or_else(|| io::Error::other("Cannot open recording for playback"))?;
         Ok(Self {

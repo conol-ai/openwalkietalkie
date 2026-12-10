@@ -304,7 +304,10 @@ impl BleAudio {
                 let weak = weak.clone();
                 super::recordings::Input::spawn(dir.clone(), transport, move |generation, frame| {
                     if let Some(inner) = weak.upgrade() {
-                        if inner.shared.queue_recording_ack(transport, generation, frame) {
+                        if inner
+                            .shared
+                            .queue_recording_ack(transport, generation, frame)
+                        {
                             BleAudio { inner }.wake(transport);
                         }
                     }
@@ -833,7 +836,10 @@ impl Shared {
 
     /// One mic frame, from the port it arrived on, decoded here and now.
     pub(crate) fn notify(&self, transport: Transport, value: &[u8]) {
-        if matches!(value.first(), Some(&codec::RECORD_START | &codec::RECORD_AUDIO | &codec::RECORD_END)) {
+        if matches!(
+            value.first(),
+            Some(&codec::RECORD_START | &codec::RECORD_AUDIO | &codec::RECORD_END)
+        ) {
             if let Some(inputs) = self.recordings.get() {
                 let ports = lock(&self.ports);
                 let port = &ports[transport.index()];
@@ -864,7 +870,8 @@ impl Shared {
         mut write: impl FnMut(&[u8]),
     ) -> usize {
         let sent = lock(&self.ports)[transport.index()]
-            .recording_acks.drain(&mut can_send, &mut write);
+            .recording_acks
+            .drain(&mut can_send, &mut write);
         if self.active() != Some(transport) {
             return sent;
         }
@@ -876,7 +883,9 @@ impl Shared {
     }
 
     fn queued_for(&self, transport: Transport) -> bool {
-        let has_ack = !lock(&self.ports)[transport.index()].recording_acks.is_empty();
+        let has_ack = !lock(&self.ports)[transport.index()]
+            .recording_acks
+            .is_empty();
         has_ack || (self.active() == Some(transport) && !lock(&self.tx).queue.is_empty())
     }
 

@@ -330,7 +330,9 @@ impl Scene {
     /// A page as the test service leaves it, drawn from no fixture.
     pub const fn live(self) -> bool {
         #[cfg(any(target_os = "macos", windows))]
-        if matches!(self, Scene::LiveRecordings) { return true; }
+        if matches!(self, Scene::LiveRecordings) {
+            return true;
+        }
         matches!(
             self,
             Scene::LiveDeck

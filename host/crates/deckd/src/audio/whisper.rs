@@ -358,24 +358,39 @@ pub fn transcribe_recording(paths: &crate::config::Paths, name: &str) -> Result<
     })
 }
 
-fn decode_recording(paths: &crate::config::Paths, file: &mut std::fs::File, out: &mut std::fs::File) -> Result<(), String> {
+fn decode_recording(
+    paths: &crate::config::Paths,
+    file: &mut std::fs::File,
+    out: &mut std::fs::File,
+) -> Result<(), String> {
     use std::io::{Read, Write};
     let mut h = [0; 44];
     file.read_exact(&mut h).map_err(|e| e.to_string())?;
     let bytes = u32::from_le_bytes(h[40..].try_into().unwrap());
-    if bytes > u32::MAX - 36 || h != crate::ble::recordings::header(bytes) || !bytes.is_multiple_of(2)
-        || file.metadata().map_err(|e| e.to_string())?.len() != u64::from(bytes) + 44 {
+    if bytes > u32::MAX - 36
+        || h != crate::ble::recordings::header(bytes)
+        || !bytes.is_multiple_of(2)
+        || file.metadata().map_err(|e| e.to_string())?.len() != u64::from(bytes) + 44
+    {
         return Err("Invalid or unfinished recording".into());
     }
     let config = crate::config::Config::load(&paths.config).map_err(|e| e.to_string())?;
     let settings = Settings::from_config(&config);
     if !stt::present(&paths.stt, &settings.model) {
-        return Err(format!("Install the local {} Whisper model in Voice, then retry.", settings.model));
+        return Err(format!(
+            "Install the local {} Whisper model in Voice, then retry.",
+            settings.model
+        ));
     }
     let model = stt::model_path(&paths.stt, &settings.model);
-    let ctx = WhisperContext::new_with_params(&model, WhisperContextParameters::default()).map_err(|e| e.to_string())?;
+    let ctx = WhisperContext::new_with_params(&model, WhisperContextParameters::default())
+        .map_err(|e| e.to_string())?;
     let mut state = ctx.create_state().map_err(|e| e.to_string())?;
-    let decode = Decode { language: settings.language_for(&config.voice.stt.locale), threads: settings.thread_count(), prompt: None };
+    let decode = Decode {
+        language: settings.language_for(&config.voice.stt.locale),
+        threads: settings.thread_count(),
+        prompt: None,
+    };
     let mut raw = vec![0u8; RATE as usize * 2 * 30];
     let mut audio = Vec::with_capacity(raw.len() / 2);
     let mut offset = 0;
@@ -385,12 +400,23 @@ fn decode_recording(paths: &crate::config::Paths, file: &mut std::fs::File, out:
         // A digital-silence window cannot contain speech.
         if raw[..n].iter().any(|b| *b != 0) {
             audio.clear();
-            audio.extend(raw[..n].chunks_exact(2).map(|p| f32::from(i16::from_le_bytes([p[0],p[1]])) / 32768.));
+            audio.extend(
+                raw[..n]
+                    .chunks_exact(2)
+                    .map(|p| f32::from(i16::from_le_bytes([p[0], p[1]])) / 32768.),
+            );
             let text = run(&mut state, &audio, &decode, None)?;
             if !text.is_empty() {
                 let sec = offset / 2 / RATE;
-                writeln!(out, "[{:02}:{:02}:{:02}] {}", sec / 3600, sec / 60 % 60, sec % 60, text)
-                    .map_err(|e| e.to_string())?;
+                writeln!(
+                    out,
+                    "[{:02}:{:02}:{:02}] {}",
+                    sec / 3600,
+                    sec / 60 % 60,
+                    sec % 60,
+                    text
+                )
+                .map_err(|e| e.to_string())?;
             }
         }
         offset += n as u32;
