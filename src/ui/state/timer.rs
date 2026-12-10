@@ -529,7 +529,7 @@ pub(super) fn on_tick(ui: &mut UiState, now_ms: u32, out: &mut Update) {
         view.done = true;
         view.ring(super::arcade::sound::Effect::Alarm, now_ms);
         out.dirty = true;
-        let face = (0..ui.global.strip_len)
+        let face = (0..ui.strip_len())
             .filter_map(|index| ui.face_at(index))
             .find(|face| face.template == Template::Timer)
             .map_or(0, |face| face.id);
@@ -563,7 +563,7 @@ fn finish_pomodoro(ui: &mut UiState, now_ms: u32, out: &mut Update) -> bool {
         };
         ui.timer.ring(sound, now_ms);
         out.dirty = true;
-        let face = (0..ui.global.strip_len)
+        let face = (0..ui.strip_len())
             .filter_map(|index| ui.face_at(index))
             .find(|face| face.template == Template::Timer)
             .map_or(0, |face| face.id);

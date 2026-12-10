@@ -1969,6 +1969,8 @@ fn invalid_system_readings_are_rejected_at_both_ends() {
 /// so this is a transcription, and `the_host_keeps_the_decks_strip_rules`
 /// fails when the original changes.
 fn deck_restores(list: &[FaceEntry]) -> bool {
+    // The host's Template type contains only configurable faces. Recording
+    // is local to the device and cannot be deserialized into a FaceEntry.
     let Some((first, rest)) = list.split_first() else {
         return false;
     };
@@ -2011,6 +2013,7 @@ fn collapsed(text: &str) -> String {
 /// The firmware's text from the first `head` in `source` to the first `tail`
 /// after it, collapsed.
 fn fw_item(source: &str, head: &str, tail: &str) -> String {
+    let source = source.replace("\r\n", "\n");
     let start = source
         .find(head)
         .unwrap_or_else(|| panic!("`{head}` is no longer in the firmware"));
@@ -2064,7 +2067,7 @@ fn the_host_keeps_the_decks_strip_rules() {
             && last.template == Template::Settings
             && middle
                 .iter()
-                .all(|face| !matches!(face.template, Template::Agents | Template::Settings))
+                .all(|face| Template::ALL.contains(&face.template) && !matches!(face.template, Template::Agents | Template::Settings))
             && list.iter().filter(|face| face.template == Template::Macropad).count() <= MAX_MACRO_SETS
     }";
     // The gallery: no face past eight, no fourth Macropad, no second Timer
@@ -2073,7 +2076,7 @@ fn the_host_keeps_the_decks_strip_rules() {
         || (template == Template::Macropad && macropads(ui) >= MAX_MACRO_SETS)
         || (template == Template::Timer && has_timer(ui));";
     const HAS_TIMER: &str = "pub(crate) fn has_timer(ui: &UiState) -> bool {
-        (0..ui.global.strip_len).any(|index| ui.face_at(index).is_some_and(|face| face.template == Template::Timer))
+        (0..ui.global.strip_len).any(|index| ui.profile_face_at(index).is_some_and(|face| face.template == Template::Timer))
     }";
     let rules = [
         (fw_item(MANAGER, "fn valid_strip(", "\n}\n"), VALID_STRIP),
@@ -2100,6 +2103,16 @@ fn the_host_keeps_the_decks_strip_rules() {
         fw_item(include_str!("fw/ui.rs"), "pub const DEFAULT_STRIP", "];"),
         fw_item(STATE, "pub const DEFAULT_STRIP", "];")
     );
+}
+
+#[test]
+fn local_recording_face_cannot_be_restored_as_a_host_slot() {
+    assert!(serde_json::from_str::<Template>(r#""recording""#).is_err());
+    let mut faces = default_faces();
+    assert_eq!(ALL_TEMPLATES.map(fw_template), msg::Template::ALL);
+    faces[1].f = msg::Template::Recording.default_id();
+    assert_eq!(strip_problem(&faces), Some("f 1..=8"));
+    assert!(!deck_restores(&faces));
 }
 
 /// The strip the deck reports, alone and in its hello, passes the host's

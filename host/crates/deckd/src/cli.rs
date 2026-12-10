@@ -280,6 +280,8 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Cmd {
+    /// Transcribe a completed recording locally with the installed Whisper model.
+    RecordingTranscribe { name: String },
     /// Stdio MCP bridge, launched by the Claude plugin.
     ClaudeChannel,
     /// Run the service (the LaunchAgent entry point).
@@ -856,6 +858,10 @@ fn run(cli: Cli) -> Result<i32, String> {
     };
     let paths = paths(data_dir)?;
     match cmd {
+        Cmd::RecordingTranscribe { name } => {
+            crate::audio::whisper::transcribe_recording(&paths, &name)?;
+            Ok(0)
+        }
         Cmd::ClaudeChannel => crate::claude_channel::main(&paths.data),
         // Answered above, where a missing data directory is a missing
         // socket rather than an error exit; kept so the match is total.

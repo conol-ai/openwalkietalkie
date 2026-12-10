@@ -66,7 +66,9 @@ fn hello_gets_a_hello_reply_without_any_channel2_request() {
     assert_eq!(reply.len(), 1);
     assert!(reply[0].starts_with(r#"{"m":"hello","v":1,"fw":""#), "{}", reply[0]);
     let agents = core.ui.deck.agents.len();
-    assert!(reply[0].contains(&format!(r#""boot":1,"rx":1024,"agents":{agents},"lang":0,"lang_rev":0,"kinds":6,"faces":[{{"f":1,"t":"agents","n":"Agents"}}"#)), "{}", reply[0]);
+    assert!(reply[0].contains(&format!(r#""boot":1,"rx":1024,"agents":{agents},"lang":0,"lang_rev":0,"kinds":6"#)), "{}", reply[0]);
+    assert!(reply[0].contains(r#""faces":[{"f":1,"t":"agents","n":"Agents"}"#), "{}", reply[0]);
+    assert!(!reply[0].contains("Recording"), "device-only recorder must stay out of persisted profiles");
     assert!(core.ui.deck.host_present && !core.ui.deck.demo_active());
     assert_eq!(core.ui.deck.sid, 7);
     assert!(core.ui.deck.clock_valid);
@@ -519,7 +521,7 @@ fn a_session_from_boot_through_the_demo_to_a_real_host_and_its_loss() {
     tap(42, &mut now);
     assert_eq!(core.ui.agents.view, AgentsView::Roster);
     // SHIFT+SCROLL to the far end of the strip and back, one face per detent.
-    let faces = core.ui.global.strip_len as usize;
+    let faces = core.ui.strip_len() as usize;
     key(43, true, now);
     for (wheel, expect) in [(41, faces - 1), (21, 0)] {
         for _ in 0..faces + 1 {

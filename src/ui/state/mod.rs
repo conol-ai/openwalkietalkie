@@ -77,6 +77,7 @@ pub mod macropad;
 pub mod manager;
 pub mod notify;
 pub mod omarchy;
+pub mod recording;
 pub mod settings;
 pub mod timer;
 pub mod touch;
@@ -219,6 +220,7 @@ pub struct Update {
     /// Settings > About > Factory reset was confirmed: the runtime erases the
     /// deck's storage (pairing, preferences) and restarts.
     pub factory_reset: bool,
+    pub toggle_recording: bool,
     /// The tutorial was finished or skipped: the runtime remembers it.
     pub tutorial_done: bool,
     /// A device-local language change for the runtime's preference store.
@@ -234,6 +236,7 @@ impl Update {
             wake: false,
             power_off: false,
             factory_reset: false,
+            toggle_recording: false,
             tutorial_done: false,
             language: None,
         }
@@ -301,6 +304,7 @@ pub struct UiState {
     pub usage: usage::View,
     pub arcade: arcade::View,
     pub settings: settings::View,
+    pub recording: recording::Recording,
     pub timer: timer::View,
     pub manager: manager::View,
     pub tutorial: tutorial::View,
@@ -341,6 +345,7 @@ impl UiState {
             usage: usage::View::new(),
             arcade: arcade::View::new(),
             settings: settings::View::new(),
+            recording: recording::Recording::Idle,
             timer: timer::View::new(),
             manager: manager::View::new(),
             tutorial: tutorial::View::new(),
@@ -372,6 +377,7 @@ impl UiState {
         self.usage = usage::View::new();
         self.arcade = arcade::View::new();
         self.settings = settings::View::new();
+        self.recording = recording::Recording::Idle;
         self.timer = timer::View::new();
         self.manager = manager::View::new();
         self.tutorial = tutorial::View::new();
@@ -640,13 +646,52 @@ impl UiState {
             .unwrap_or(FaceEntry::new(1, Template::Agents, "Agents"))
     }
 
+    fn profile(&self) -> &[FaceEntry] {
+        &self.global.strip[..usize::from(self.global.strip_len).min(MAX_FACES)]
+    }
+
+    pub fn strip_len(&self) -> u8 {
+        let len = self.profile().len() as u8;
+        len + u8::from(len > 0)
+    }
+
+    // Preserve every profile slot. Without Arcade, insert before Settings
+    // when present, otherwise append after the last configured card.
+    fn recorder_index(&self) -> u8 {
+        let profile = self.profile();
+        profile.iter().position(|f| f.template == Template::Arcade)
+            .or_else(|| profile.iter().position(|f| f.template == Template::Settings))
+            .unwrap_or(profile.len()) as u8
+    }
+
+    fn visible_index(&self, profile_index: u8) -> u8 {
+        profile_index + u8::from(profile_index >= self.recorder_index())
+    }
+
     pub fn face_at(&self, index: u8) -> Option<FaceEntry> {
+        if index >= self.strip_len() { return None; }
+        let recorder = self.recorder_index();
+        if index == recorder {
+            let template = Template::Recording;
+            return Some(FaceEntry::new(template.default_id(), template, template.label()));
+        }
+        self.profile_face_at(index - u8::from(index > recorder))
+    }
+
+    pub fn profile_face_at(&self, index: u8) -> Option<FaceEntry> {
         let len = (self.global.strip_len as usize).min(MAX_FACES);
         self.global.strip[..len].get(index as usize).copied()
     }
 
     /// Strip index of the face with this id.
     pub fn index_of_face(&self, id: u8) -> Option<u8> {
+        if id == Template::Recording.default_id() && self.strip_len() > 0 {
+            return Some(self.recorder_index());
+        }
+        self.profile_index_of_face(id).map(|i| self.visible_index(i))
+    }
+
+    pub(crate) fn profile_index_of_face(&self, id: u8) -> Option<u8> {
         let len = (self.global.strip_len as usize).min(MAX_FACES);
         self.global.strip[..len]
             .iter()
@@ -657,12 +702,10 @@ impl UiState {
     /// Test/preview helper: jump-cut to the first face of this template with
     /// every overlay closed. No teardown, no events.
     pub fn on_face(&mut self, template: Template) {
-        let len = (self.global.strip_len as usize).min(MAX_FACES);
-        if let Some(index) = self.global.strip[..len]
-            .iter()
-            .position(|entry| entry.template == template)
+        if let Some(index) = (0..self.strip_len())
+            .find(|&i| self.face_at(i).is_some_and(|f| f.template == template))
         {
-            self.global.current = index as u8;
+            self.global.current = index;
             self.global.strip_x = index as i32 * FACE_W * STRIP_ONE;
         }
         self.global.overlay = Overlay::None;
@@ -773,6 +816,7 @@ pub(super) fn dispatch(ui: &mut UiState, control: Control, at_ms: u32, out: &mut
         Overlay::None => {
             let face = ui.current_face();
             match face.template {
+                Template::Recording => recording::on_control(ui, control, out),
                 Template::Agents => agents::on_control(ui, face.id, control, at_ms, out),
                 Template::Omarchy => omarchy::on_control(ui, face.id, control, at_ms, out),
                 Template::Macropad => macropad::on_control(ui, face.id, control, at_ms, out),
@@ -815,6 +859,7 @@ pub(super) fn touch_hit(ui: &UiState, x: i32, y: i32) -> Option<(Layer, Target)>
         Overlay::None => {
             let face = ui.current_face();
             match face.template {
+                Template::Recording => recording::hit(x, y),
                 Template::Agents => agents::hit(ui, face.id, x, y),
                 Template::Omarchy => omarchy::hit(ui, face.id, x, y),
                 Template::Macropad => macropad::hit(ui, face.id, x, y),
@@ -843,7 +888,8 @@ pub(super) fn touch_deliver(
         Layer::Notify => notify::on_touch(ui, target, act, at_ms, out),
         Layer::Manager => manager::on_touch(ui, target, act, at_ms, out),
         Layer::Face(template, id) => match template {
-            Template::Agents => agents::on_touch(ui, id, target, act, at_ms, out),
+            Template::Recording => recording::on_touch(ui, act, out),
+                Template::Agents => agents::on_touch(ui, id, target, act, at_ms, out),
             Template::Omarchy => omarchy::on_touch(ui, id, target, act, at_ms, out),
             Template::Macropad => macropad::on_touch(ui, id, target, act, at_ms, out),
             Template::System => {},
@@ -979,17 +1025,18 @@ mod tests {
         let mut ui = std::boxed::Box::new(UiState::new());
         ui.reset();
         assert!(!ui.deck.demo_active());
-        let templates: std::vec::Vec<_> = (0..ui.global.strip_len)
+        let templates: std::vec::Vec<_> = (0..ui.strip_len())
             .map(|index| ui.face_at(index).unwrap())
             .map(|face| (face.id, face.template, face.name))
             .collect();
-        assert_eq!(templates.len(), 7);
+        assert_eq!(templates.len(), 8);
         for (index, template) in [
             Template::Agents,
             Template::Omarchy,
             Template::Macropad,
             Template::Usage,
             Template::System,
+            Template::Recording,
             Template::Arcade,
             Template::Settings,
         ]
@@ -1002,8 +1049,8 @@ mod tests {
         }
         assert_eq!(ui.current_face().template, Template::Agents);
         assert!(ui.strip_at_rest());
-        assert_eq!(ui.face_at(7), None);
-        assert_eq!(ui.index_of_face(5), Some(6));
+        assert_eq!(ui.face_at(8), None);
+        assert_eq!(ui.index_of_face(5), Some(7));
         assert_eq!(ui.user_brightness(), 5);
         assert!(ui.still_default());
         let mut renamed = fresh();

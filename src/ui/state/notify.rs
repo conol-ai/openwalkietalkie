@@ -684,7 +684,7 @@ fn jump(ui: &mut UiState, agent: u8, card: u16, at_ms: u32, out: &mut Update) {
     if ui.global.overlay == global::Overlay::Drawer {
         global::set_overlay(ui, global::Overlay::None, at_ms, out);
     }
-    let home = (0..ui.global.strip_len)
+    let home = (0..ui.strip_len())
         .find(|&index| ui.face_at(index).is_some_and(|face| face.template == Template::Agents));
     if let Some(index) = home {
         global::jump_to(ui, index, at_ms, out);

@@ -122,7 +122,7 @@ fn is_plus(ui: &UiState, index: u8) -> bool {
 
 /// Agents, Settings and "+" stay where they are.
 fn pinned(ui: &UiState, index: u8) -> bool {
-    ui.face_at(index)
+    ui.profile_face_at(index)
         .is_none_or(|face| matches!(face.template, Template::Agents | Template::Settings))
 }
 
@@ -168,7 +168,7 @@ fn refit(ui: &mut UiState, current_id: u8, fallback: u8) {
     let len = strip_len(ui);
     let index = ui
         .index_of_face(current_id)
-        .unwrap_or(fallback.min(len.saturating_sub(1)));
+        .unwrap_or_else(|| ui.visible_index(fallback.min(len.saturating_sub(1))));
     ui.global.current = index;
     ui.global.strip_x = index as i32 * FACE_W * STRIP_ONE;
     ui.manager.origin = ui.index_of_face(ui.manager.origin_id).unwrap_or(index);
@@ -240,14 +240,14 @@ fn revert(ui: &mut UiState) {
 
 fn macropads(ui: &UiState) -> usize {
     (0..strip_len(ui))
-        .filter_map(|index| ui.face_at(index))
+        .filter_map(|index| ui.profile_face_at(index))
         .filter(|face| face.template == Template::Macropad)
         .count()
 }
 
 /// Lowest id no face uses.
 fn free_id(ui: &UiState) -> Option<u8> {
-    (1..=MAX_FACES as u8).find(|&id| ui.index_of_face(id).is_none())
+    (1..=MAX_FACES as u8).find(|&id| ui.profile_index_of_face(id).is_none())
 }
 
 fn open_gallery(ui: &mut UiState, at_ms: u32, out: &mut Update) {
@@ -260,7 +260,7 @@ fn open_gallery(ui: &mut UiState, at_ms: u32, out: &mut Update) {
 
 /// The strip already has a Timer face: the gallery offers no second one.
 pub(crate) fn has_timer(ui: &UiState) -> bool {
-    (0..ui.global.strip_len).any(|index| ui.face_at(index).is_some_and(|face| face.template == Template::Timer))
+    (0..ui.global.strip_len).any(|index| ui.profile_face_at(index).is_some_and(|face| face.template == Template::Timer))
 }
 
 /// Gallery row chosen: on to naming, unless the template is used up.
@@ -312,7 +312,7 @@ fn add_face(ui: &mut UiState, at_ms: u32, out: &mut Update) {
 /// Confirmed: take face `id` out of the strip and free its macro set.
 fn remove_face(ui: &mut UiState, id: u8, at_ms: u32, out: &mut Update) {
     let len = strip_len(ui) as usize;
-    if let Some(index) = ui.index_of_face(id).filter(|&index| !pinned(ui, index)) {
+    if let Some(index) = ui.profile_index_of_face(id).filter(|&index| !pinned(ui, index)) {
         let current_id = ui.current_face().id;
         ui.global.strip[index as usize..len].rotate_left(1);
         ui.global.strip[len - 1] = FaceEntry::EMPTY;
@@ -375,7 +375,7 @@ pub(super) fn on_control(ui: &mut UiState, control: Control, at_ms: u32, out: &m
                     revert(ui);
                     out.dirty = true;
                 } else if !pinned(ui, selected) {
-                    if let Some(face) = ui.face_at(selected) {
+                    if let Some(face) = ui.profile_face_at(selected) {
                         ui.manager.confirm_face = face.id;
                         ui.manager.pressed = None;
                         global::set_overlay(ui, Overlay::ConfirmRemove, at_ms, out);
@@ -559,7 +559,7 @@ fn valid_strip(list: &[FaceEntry]) -> bool {
         && last.template == Template::Settings
         && middle
             .iter()
-            .all(|face| !matches!(face.template, Template::Agents | Template::Settings))
+            .all(|face| Template::ALL.contains(&face.template) && !matches!(face.template, Template::Agents | Template::Settings))
         && list.iter().filter(|face| face.template == Template::Macropad).count() <= MAX_MACRO_SETS
 }
 
@@ -639,7 +639,7 @@ pub(super) fn open(ui: &mut UiState, at_ms: u32, out: &mut Update) {
     ui.manager.grabbed = false;
     ui.manager.changed = false;
     ui.manager.pressed = None;
-    select(ui, ui.global.current);
+    select(ui, ui.profile_index_of_face(ui.manager.origin_id).unwrap_or(0));
     global::set_overlay(ui, Overlay::Manager, at_ms, out);
     out.dirty = true;
 }
@@ -655,7 +655,7 @@ pub(super) fn close(ui: &mut UiState, at_ms: u32, out: &mut Update) {
     let target = if is_plus(ui, ui.manager.selected) {
         ui.index_of_face(ui.manager.origin_id).unwrap_or(ui.global.current)
     } else {
-        ui.manager.selected
+        ui.visible_index(ui.manager.selected)
     };
     commit(ui, out);
     let was = (ui.global.current, ui.current_face().id);
@@ -689,7 +689,7 @@ mod tests {
     }
 
     fn ids(ui: &UiState) -> std::vec::Vec<u8> {
-        (0..ui.global.strip_len).map(|i| ui.face_at(i).unwrap().id).collect()
+        (0..ui.global.strip_len).map(|i| ui.profile_face_at(i).unwrap().id).collect()
     }
 
     fn faces(out: &Update) -> usize {

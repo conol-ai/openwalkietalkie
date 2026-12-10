@@ -31,7 +31,7 @@ fn pixel(frame: &[u8], x: usize, y: usize) -> [u8; 2] {
 #[test]
 fn a_strip_at_rest_is_the_static_face_byte_for_byte() {
     let mut ui = ui();
-    for index in 0..ui.global.strip_len {
+    for index in 0..ui.strip_len() {
         ui.global.current = index;
         ui.global.strip_x = index as i32 * FACE_W * STRIP_ONE;
         let face = ui.face_at(index).unwrap();
@@ -51,7 +51,7 @@ fn a_strip_at_rest_is_the_static_face_byte_for_byte() {
 #[test]
 fn a_slide_shows_the_two_neighbours_side_by_side() {
     let mut ui = quiet();
-    for from in 0..ui.global.strip_len - 1 {
+    for from in 0..ui.strip_len() - 1 {
         // Face pixels move; the Bluetooth indicator remains fixed on top.
         let left = full_draw(|band| scene::draw_face(band, &ui, ui.face_at(from).unwrap()));
         let right = full_draw(|band| scene::draw_face(band, &ui, ui.face_at(from + 1).unwrap()));
@@ -99,8 +99,8 @@ fn beyond_the_ends_of_the_strip_is_canvas() {
             assert_eq!(pixel(&frame, x, y), expected);
         }
     }
-    ui.global.current = ui.global.strip_len - 1;
-    ui.global.strip_x = ((ui.global.strip_len as i32 - 1) * FACE_W + 12) * STRIP_ONE;
+    ui.global.current = ui.strip_len() - 1;
+    ui.global.strip_x = ((ui.strip_len() as i32 - 1) * FACE_W + 12) * STRIP_ONE;
     let frame = full(&ui);
     assert!((0..480).all(|y| (468..480).all(|x| pixel(&frame, x, y) == [0, 0])));
 }

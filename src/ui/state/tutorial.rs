@@ -189,7 +189,7 @@ fn progress<const N: usize>(view: &View, out: &mut Text<N>, language: Language) 
 pub(super) fn open(ui: &mut UiState, replay: bool, at_ms: u32, out: &mut Update) {
     ui.tutorial = View::new();
     ui.tutorial.replay = replay;
-    ui.tutorial.panel = ui.global.current.min(ui.global.strip_len.saturating_sub(1));
+    ui.tutorial.panel = ui.global.current.min(ui.strip_len().saturating_sub(1));
     global::set_overlay(ui, Overlay::Tutorial, at_ms, out);
     out.dirty = true;
 }
@@ -269,7 +269,7 @@ pub(super) fn on_control(ui: &mut UiState, control: Control, at_ms: u32, out: &m
                 out.dirty = true;
             }
             Step::Panels if ui.global.shift => {
-                let last = ui.global.strip_len.saturating_sub(1);
+                let last = ui.strip_len().saturating_sub(1);
                 let next = ui.tutorial.panel as i32 + super::selection_step(wheel);
                 ui.tutorial.panel = next.clamp(0, last as i32) as u8;
                 ui.tutorial.needs_shift = false;

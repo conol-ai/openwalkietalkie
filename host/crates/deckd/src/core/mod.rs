@@ -3412,9 +3412,17 @@ pub fn run(mut opts: RunOptions) -> Result<i32, CoreError> {
     // Bluetooth through CoreBluetooth, BlueZ or WinRT; the link's cable port
     // carries the deck's audio over USB on every platform.
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    if let Err(error) = crate::ble::recordings::recover(&opts.paths.data.join("recordings")) {
+        tracing::warn!(%error, "recording recovery incomplete");
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     let voice_link = (!opts.no_device
         && opts.config.voice.transport == crate::config::VoiceTransport::Ble)
         .then(crate::ble::BleAudio::spawn);
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    if let Some(link) = &voice_link {
+        link.enable_recordings(opts.paths.data.join("recordings"));
+    }
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     let voice_link: Option<crate::ble::BleAudio> = None;
     // `--no-device`: the hid thread runs without hardware (never enumerates),

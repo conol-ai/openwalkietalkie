@@ -166,6 +166,8 @@ pub enum Template {
     System,
     /// Stopwatch and countdown timer, run on the device alone.
     Timer,
+    /// Local recorder, projected outside the eight profile slots.
+    Recording,
 }
 impl Template {
     pub const ALL: [Template; 8] = [
@@ -191,6 +193,7 @@ impl Template {
             Template::Arcade => "Arcade",
             Template::System => "System",
             Template::Timer => "Timer",
+            Template::Recording => "Recording",
         }
     }
 }

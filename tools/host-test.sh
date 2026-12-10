@@ -53,7 +53,7 @@ gui_crate=openwalkietalkie-app
 # Counts are measured on macOS: require equality there, report only elsewhere.
 # An explicit override is an exact expected count on every host. gate_ratchet
 # keeps this default and docs/host-service.md's total/breakdown in step.
-min_tests=${OWT_MIN_HOST_WS_TESTS:-1937}
+min_tests=${OWT_MIN_HOST_WS_TESTS:-1948}
 if [ "${OWT_MIN_HOST_WS_TESTS+x}" = x ]; then
     min_tests=$OWT_MIN_HOST_WS_TESTS
 fi

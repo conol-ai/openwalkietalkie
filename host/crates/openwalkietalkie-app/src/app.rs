@@ -60,7 +60,9 @@ gpui::actions!(
         ShowIntegrations,
         /// View ▸ **Voice** (⌘4).
         ShowVoice,
-        /// View ▸ **Service** (⌘5).
+        /// View ▸ **Recordings** (⌘5 / Ctrl+5).
+        ShowRecordings,
+        /// View ▸ **Service**, the last sidebar page.
         ShowService,
         /// Window ▸ **Minimize** (⌘M).
         Minimize,
@@ -98,7 +100,7 @@ pub const WINDOW_WIDTH: f32 = 1040.;
 pub const WINDOW_HEIGHT: f32 = 780.;
 /// It can be made taller or wider, never narrower than the sidebar and a
 /// whole content column, and never shorter than 600 (the column scrolls,
-/// the sidebar does not, and its foot needs the room under the five pages).
+/// the sidebar does not, and its foot needs the room under the page list).
 pub const MIN_WIDTH: f32 = 1040.;
 pub const MIN_HEIGHT: f32 = 600.;
 
@@ -427,7 +429,7 @@ pub const WINDOW_MENU: usize = 3;
 /// The menu bar in `language`, in macOS's own words for it: the app's menu
 /// (Quit), **Edit** for the text fields (a macro key's label, the cloud
 /// voice's key, the Local API's port and a token's name), **View** with
-/// the five pages and **Window**.
+/// the sidebar pages and **Window**.
 ///
 /// Edit's items are a text field's own actions, each marked as the macOS
 /// command it is ([`OsAction`]): they are enabled only while a field has
@@ -486,13 +488,15 @@ pub fn menus(language: Language) -> Vec<Menu> {
     ]
 }
 
-/// What opens `screen` from the View menu: one of the sidebar's five pages.
+/// What opens `screen` from the View menu: one of the sidebar's main pages.
 /// A sub-page and the harness's own screens have none.
 pub fn page_action(screen: Screen) -> Option<Box<dyn Action>> {
     match screen {
         Screen::Deck => Some(Box::new(ShowDeck)),
         Screen::FacesKeys => Some(Box::new(ShowFacesKeys)),
         Screen::Integrations => Some(Box::new(ShowIntegrations)),
+        #[cfg(any(target_os = "macos", windows))]
+        Screen::Recordings => Some(Box::new(ShowRecordings)),
         Screen::Voice => Some(Box::new(ShowVoice)),
         Screen::Service => Some(Box::new(ShowService)),
         Screen::Footprint
@@ -503,7 +507,7 @@ pub fn page_action(screen: Screen) -> Option<Box<dyn Action>> {
     }
 }
 
-/// The app's own keys: ⌘Q; ⌘1 to ⌘5 for the five pages, in the sidebar's
+/// The app's own keys: ⌘Q; number shortcuts for the pages, in the sidebar's
 /// order; ⌘M and ⌘W for the window. They hold wherever the keyboard is in
 /// the window, a text field included, as a menu's keys do. Edit's keys are
 /// the text field's own (gpui-component binds them in the field).
@@ -518,6 +522,11 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(&key("2"), ShowFacesKeys, None),
         KeyBinding::new(&key("3"), ShowIntegrations, None),
         KeyBinding::new(&key("4"), ShowVoice, None),
+        #[cfg(any(target_os = "macos", windows))]
+        KeyBinding::new(&key("5"), ShowRecordings, None),
+        #[cfg(any(target_os = "macos", windows))]
+        KeyBinding::new(&key("6"), ShowService, None),
+        #[cfg(not(any(target_os = "macos", windows)))]
         KeyBinding::new(&key("5"), ShowService, None),
         KeyBinding::new(&key("m"), Minimize, None),
         KeyBinding::new(&key("w"), CloseWindow, None),
@@ -836,7 +845,7 @@ mod tests {
                 row("Select All", "input::SelectAll", "select all"),
             ]
         );
-        // The sidebar's five pages, in its order.
+        // The sidebar's pages, in order.
         assert_eq!(
             items(&menus[2]),
             [
@@ -844,6 +853,8 @@ mod tests {
                 row("Faces & Keys", "openwalkietalkie::ShowFacesKeys", ""),
                 row("Integrations", "openwalkietalkie::ShowIntegrations", ""),
                 row("Voice", "openwalkietalkie::ShowVoice", ""),
+                #[cfg(any(target_os = "macos", windows))]
+                row("Recordings", "openwalkietalkie::ShowRecordings", ""),
                 row("Service", "openwalkietalkie::ShowService", ""),
             ]
         );
@@ -960,6 +971,11 @@ mod tests {
                 key("2", "openwalkietalkie::ShowFacesKeys"),
                 key("3", "openwalkietalkie::ShowIntegrations"),
                 key("4", "openwalkietalkie::ShowVoice"),
+                #[cfg(any(target_os = "macos", windows))]
+                key("5", "openwalkietalkie::ShowRecordings"),
+                #[cfg(any(target_os = "macos", windows))]
+                key("6", "openwalkietalkie::ShowService"),
+                #[cfg(not(any(target_os = "macos", windows)))]
                 key("5", "openwalkietalkie::ShowService"),
                 key("m", "openwalkietalkie::Minimize"),
                 key("w", "openwalkietalkie::CloseWindow"),

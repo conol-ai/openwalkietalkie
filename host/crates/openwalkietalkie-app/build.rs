@@ -24,6 +24,16 @@ fn main() {
         return;
     }
 
+    println!("cargo:rerun-if-changed=macos/recording_player.m");
+    cc::Build::new()
+        .file("macos/recording_player.m")
+        .flag("-fobjc-arc")
+        .compile("owt_recording_player");
+    println!("cargo:rustc-link-lib=framework=AppKit");
+    println!("cargo:rustc-link-lib=framework=AVFoundation");
+    println!("cargo:rustc-link-lib=framework=CoreMedia");
+    println!("cargo:rustc-link-lib=framework=Foundation");
+
     let Some(framework_dir) = env::var_os("OWT_SPARKLE_FRAMEWORK_DIR").map(PathBuf::from) else {
         // Normal source builds deliberately use the no-op Rust implementation.
         // Release packaging supplies the pinned framework directory.

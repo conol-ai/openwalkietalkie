@@ -609,7 +609,7 @@ pub(super) fn release_owned(ui: &mut UiState, out: &mut Update) {
 
 /// Jump-cut to the Agents roster (CANCEL at a face's top level, idle-home).
 pub(super) fn go_home(ui: &mut UiState, at_ms: u32, out: &mut Update) {
-    let home = (0..ui.global.strip_len)
+    let home = (0..ui.strip_len())
         .find(|&index| ui.face_at(index).is_some_and(|face| face.template == Template::Agents))
         .unwrap_or(0);
     jump_to(ui, home, at_ms, out);
@@ -618,7 +618,7 @@ pub(super) fn go_home(ui: &mut UiState, at_ms: u32, out: &mut Update) {
 
 /// Programmatic jump: teardown, cut (no slide), `face` event.
 pub(super) fn jump_to(ui: &mut UiState, index: u8, _at_ms: u32, out: &mut Update) {
-    if index >= ui.global.strip_len {
+    if index >= ui.strip_len() {
         return;
     }
     release_owned(ui, out);
@@ -671,6 +671,7 @@ pub(super) fn emit_channel(ui: &mut UiState, agent: u8, out: &mut Update) {
 
 /// The visible face changed.
 pub(super) fn emit_face(ui: &mut UiState, out: &mut Update) {
+    if ui.current_face().template == Template::Recording { return; }
     out.push_deck(Event::Face {
         id: ui.current_face().id,
     });
@@ -788,9 +789,9 @@ fn shift_wheel(ui: &mut UiState, wheel: Wheel, at_ms: u32, out: &mut Update) {
     ui.global.detent_ms = Some(at_ms);
     let step = super::selection_step(wheel);
     let next = ui.global.current as i32 + step;
-    if (0..ui.global.strip_len as i32).contains(&next) {
+    if (0..ui.strip_len() as i32).contains(&next) {
         slide_to(ui, next as u8, at_ms, out);
-    } else if !ui.global.bounced && ui.global.strip_len != 0 {
+    } else if !ui.global.bounced && ui.strip_len() != 0 {
         ui.global.bounced = true;
         ui.global.bounce = step as i8;
         retarget(ui, at_ms, BOUNCE_MS);
@@ -852,6 +853,8 @@ fn slide(ui: &mut UiState, now_ms: u32, out: &mut Update) {
 // ---- PTT ------------------------------------------------------------------------------------
 
 fn ptt_pressed(ui: &mut UiState, at_ms: u32, out: &mut Update) {
+    use super::recording::Recording;
+    if matches!(ui.recording, Recording::Opening | Recording::Active | Recording::Saving) { return; }
     if ui.global.ptt.is_some() {
         return;
     }
@@ -1136,7 +1139,7 @@ mod tests {
         tick(&mut ui, 3060);
         let [_, second] = ui.visible_faces();
         assert_eq!(second.unwrap().face, None);
-        assert_eq!(ui.global.current, ui.global.strip_len - 1);
+        assert_eq!(ui.global.current, ui.strip_len() - 1);
     }
 
     #[test]

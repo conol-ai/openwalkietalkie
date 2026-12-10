@@ -7,6 +7,9 @@
 //! and direct pub-field setup. `tools/preview-all.py`
 //! renders all of them and lays the mockup scenes over `mock/*.png`.
 #![allow(dead_code)]
+#[cfg(test)]
+#[path = "../../../src/power.rs"]
+mod power;
 #[path = "../../../src/battery/state.rs"]
 mod battery;
 #[path = "../../../src/control/types.rs"]
@@ -31,7 +34,7 @@ const BASE_SCENES: [&str; 2] = ["default", "splash"];
 
 /// Deck scenes; the first eight are the mockups (`tools/preview-all.py` knows
 /// which `mock/*.png` each one reproduces).
-const DECK_SCENES: [&str; 115] = [
+const DECK_SCENES: [&str; 119] = [
     "screen-locked",
     "screen-unlocking",
     "question-answer",
@@ -112,6 +115,10 @@ const DECK_SCENES: [&str; 115] = [
     "usage-fable",
     "usage-reset-expiring",
     "usage-updating",
+    "recording-idle",
+    "recording-active",
+    "recording-saved",
+    "recording-interrupted",
     "settings-volume",
     "settings-speech",
     "settings-alerts",
@@ -178,6 +185,16 @@ fn deck_scene(ui: &mut UiState, scene: &str) {
     ui.deck.host_present = true;
     ui.connected = true;
     match scene {
+        "recording-idle" | "recording-active" | "recording-saved" | "recording-interrupted" => {
+            use ui::state::recording::Recording;
+            ui.on_face(Template::Recording);
+            ui.recording = match scene {
+                "recording-active" => Recording::Active,
+                "recording-saved" => Recording::Saved,
+                "recording-interrupted" => Recording::Interrupted,
+                _ => Recording::Idle,
+            };
+        }
         "screen-locked" | "screen-unlocking" => {
             ui.set_screen_lock(Some(if scene == "screen-locked" { 0 } else { 2 }));
         }
