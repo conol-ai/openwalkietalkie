@@ -60,10 +60,10 @@ gpui::actions!(
         ShowIntegrations,
         /// View ▸ **Voice** (⌘4).
         ShowVoice,
-        /// View ▸ **Service** (⌘5).
-        ShowService,
-        /// View ▸ Recordings (⌘6 / Ctrl+6).
+        /// View ▸ **Recordings** (⌘5 / Ctrl+5).
         ShowRecordings,
+        /// View ▸ **Service**, the last sidebar page.
+        ShowService,
         /// Window ▸ **Minimize** (⌘M).
         Minimize,
         /// Window ▸ **Zoom**.
@@ -100,7 +100,7 @@ pub const WINDOW_WIDTH: f32 = 1040.;
 pub const WINDOW_HEIGHT: f32 = 780.;
 /// It can be made taller or wider, never narrower than the sidebar and a
 /// whole content column, and never shorter than 600 (the column scrolls,
-/// the sidebar does not, and its foot needs the room under the five pages).
+/// the sidebar does not, and its foot needs the room under the page list).
 pub const MIN_WIDTH: f32 = 1040.;
 pub const MIN_HEIGHT: f32 = 600.;
 
@@ -429,7 +429,7 @@ pub const WINDOW_MENU: usize = 3;
 /// The menu bar in `language`, in macOS's own words for it: the app's menu
 /// (Quit), **Edit** for the text fields (a macro key's label, the cloud
 /// voice's key, the Local API's port and a token's name), **View** with
-/// the five pages and **Window**.
+/// the sidebar pages and **Window**.
 ///
 /// Edit's items are a text field's own actions, each marked as the macOS
 /// command it is ([`OsAction`]): they are enabled only while a field has
@@ -522,9 +522,12 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(&key("2"), ShowFacesKeys, None),
         KeyBinding::new(&key("3"), ShowIntegrations, None),
         KeyBinding::new(&key("4"), ShowVoice, None),
-        KeyBinding::new(&key("5"), ShowService, None),
         #[cfg(any(target_os = "macos", windows))]
-        KeyBinding::new(&key("6"), ShowRecordings, None),
+        KeyBinding::new(&key("5"), ShowRecordings, None),
+        #[cfg(any(target_os = "macos", windows))]
+        KeyBinding::new(&key("6"), ShowService, None),
+        #[cfg(not(any(target_os = "macos", windows)))]
+        KeyBinding::new(&key("5"), ShowService, None),
         KeyBinding::new(&key("m"), Minimize, None),
         KeyBinding::new(&key("w"), CloseWindow, None),
     ]
@@ -842,7 +845,7 @@ mod tests {
                 row("Select All", "input::SelectAll", "select all"),
             ]
         );
-        // The sidebar's five pages, in its order.
+        // The sidebar's pages, in order.
         assert_eq!(
             items(&menus[2]),
             [
@@ -850,9 +853,9 @@ mod tests {
                 row("Faces & Keys", "openwalkietalkie::ShowFacesKeys", ""),
                 row("Integrations", "openwalkietalkie::ShowIntegrations", ""),
                 row("Voice", "openwalkietalkie::ShowVoice", ""),
-                row("Service", "openwalkietalkie::ShowService", ""),
                 #[cfg(any(target_os = "macos", windows))]
                 row("Recordings", "openwalkietalkie::ShowRecordings", ""),
+                row("Service", "openwalkietalkie::ShowService", ""),
             ]
         );
         assert_eq!(
@@ -968,9 +971,12 @@ mod tests {
                 key("2", "openwalkietalkie::ShowFacesKeys"),
                 key("3", "openwalkietalkie::ShowIntegrations"),
                 key("4", "openwalkietalkie::ShowVoice"),
-                key("5", "openwalkietalkie::ShowService"),
                 #[cfg(any(target_os = "macos", windows))]
-                key("6", "openwalkietalkie::ShowRecordings"),
+                key("5", "openwalkietalkie::ShowRecordings"),
+                #[cfg(any(target_os = "macos", windows))]
+                key("6", "openwalkietalkie::ShowService"),
+                #[cfg(not(any(target_os = "macos", windows)))]
+                key("5", "openwalkietalkie::ShowService"),
                 key("m", "openwalkietalkie::Minimize"),
                 key("w", "openwalkietalkie::CloseWindow"),
             ]

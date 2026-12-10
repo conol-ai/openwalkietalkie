@@ -1,5 +1,5 @@
 //! The frame around the pages: the sidebar — the traffic lights' place, the
-//! brand, the five pages and, at its foot, whether the deck is linked — and
+//! brand, the page list and, at its foot, whether the deck is linked — and
 //! the strips over the main column while no service answers (not running,
 //! never set up, or held by macOS for the owner's approval, each with what
 //! can be done about it) or the mirror is being read again. The status item
@@ -171,7 +171,7 @@ impl Shell {
     /// deck at its foot. A page is fetched on arrival rather than polled,
     /// so a row's click is a [`Shell::go`].
     ///
-    /// The five rows are one stop on the Tab order ([`ui::Group`]): Tab
+    /// The sidebar rows are one stop on the Tab order ([`ui::Group`]): Tab
     /// reaches the page that is up, Up and Down move the keyboard along the
     /// rows, and Return or Space opens the one that has it.
     pub(crate) fn render_sidebar(&self, cx: &Context<Self>) -> AnyElement {

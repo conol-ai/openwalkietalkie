@@ -985,7 +985,7 @@ Enter or tap Start. Press again to save. Switching cards or turning the
 screen off keeps the capture running. The service saves the received audio
 if the link breaks and ends a recording after 24 hours.
 
-Open **Recordings** in the desktop app (⌘6 on macOS, Ctrl+6 on Windows).
+Open **Recordings** in the desktop app (⌘5 on macOS, Ctrl+5 on Windows).
 Search or sort the library, select a recording to play or seek, and use
 **Transcribe** to run the Whisper model installed from Voice. Recordings are
 16 kHz mono WAV files under the service's data directory, in `recordings`.

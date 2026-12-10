@@ -98,7 +98,7 @@ pub const TITLEBAR_HEIGHT: f32 = 28.;
 /// How wide the shell's own question is drawn.
 const SHEET_WIDTH: f32 = 420.;
 
-/// The window's screens. The first five are the sidebar's rows; Footprint
+/// The window's screens. The main pages are the sidebar's rows; Footprint
 /// and Local API are Service's own sub-pages and keep its row outlined; the
 /// Tokens scene and the menu preview are reached only by the harness or by
 /// [`SCREEN_ENV`].
@@ -108,9 +108,9 @@ pub enum Screen {
     FacesKeys,
     Integrations,
     Voice,
-    Service,
     #[cfg(any(target_os = "macos", windows))]
     Recordings,
+    Service,
     Footprint,
     LocalApi,
     /// Model access: the providers context aware transcription chooses its
@@ -128,9 +128,9 @@ impl Screen {
         Screen::FacesKeys,
         Screen::Integrations,
         Screen::Voice,
-        Screen::Service,
         #[cfg(any(target_os = "macos", windows))]
         Screen::Recordings,
+        Screen::Service,
         Screen::Footprint,
         Screen::LocalApi,
         Screen::Models,
@@ -144,9 +144,9 @@ impl Screen {
         Screen::FacesKeys,
         Screen::Integrations,
         Screen::Voice,
-        Screen::Service,
         #[cfg(any(target_os = "macos", windows))]
         Screen::Recordings,
+        Screen::Service,
     ];
 
     /// Its English name, which is also its key in the tables.
@@ -1489,7 +1489,7 @@ mod tests {
     }
 
     #[test]
-    fn the_sidebar_names_the_five_pages_and_a_sub_page_keeps_service_outlined() {
+    fn the_sidebar_names_the_pages_in_order_and_a_sub_page_keeps_service_outlined() {
         let labels: Vec<&str> = Screen::NAV.iter().map(|s| s.label()).collect();
         assert_eq!(
             labels,
@@ -1498,9 +1498,9 @@ mod tests {
                 "Faces & Keys",
                 "Integrations",
                 "Voice",
-                "Service",
                 #[cfg(any(target_os = "macos", windows))]
-                "Recordings"
+                "Recordings",
+                "Service",
             ]
         );
         for screen in Screen::ALL {
