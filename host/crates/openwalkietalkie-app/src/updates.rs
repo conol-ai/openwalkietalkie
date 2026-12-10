@@ -464,7 +464,12 @@ impl Shell {
     /// (`win_update::run`), then quit: the new copy is already starting.
     /// A failure is said and changes nothing that runs.
     #[cfg(windows)]
-    pub(crate) fn update_app(&mut self, version: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn update_app(
+        &mut self,
+        version: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if crate::win_update::busy() {
             return;
         }
@@ -483,7 +488,11 @@ impl Shell {
             this.update_in(cx, |this, window, cx| match answer {
                 Ok(()) => cx.quit(),
                 Err(why) => {
-                    this.toast(this.fmt("The update did not install: {0}", &[&why]), window, cx);
+                    this.toast(
+                        this.fmt("The update did not install: {0}", &[&why]),
+                        window,
+                        cx,
+                    );
                     cx.notify();
                 }
             })

@@ -225,7 +225,10 @@ fn the_mirror_follows_the_real_store_through_a_link_its_reports_the_drops_and_th
     let keys = &day.state.mirror().macros[&3].keys;
     assert_eq!(keys.len(), 3);
     assert_eq!(keys[0], build);
-    assert!(keys[1].label.is_empty(), "the empty slot keeps `lock` third");
+    assert!(
+        keys[1].label.is_empty(),
+        "the empty slot keeps `lock` third"
+    );
 
     // A drop: the stall, then the link down, which clears what the deck
     // said and stamps when it was lost.

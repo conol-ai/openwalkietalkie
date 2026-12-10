@@ -198,7 +198,8 @@ fn now_ms() -> u64 {
 }
 
 /// The text of the test call (`grokbot.test`).
-pub const TEST_TEXT: &str = "This is a test from my OpenWalkieTalkie deck. Reply with a short hello \
+pub const TEST_TEXT: &str =
+    "This is a test from my OpenWalkieTalkie deck. Reply with a short hello \
                              so I can hear it on the deck.";
 
 // ---------------------------------------------------------------------------
@@ -330,7 +331,13 @@ pub async fn api_dispatch(ctx: &ConnCtx, verb: &str, params: Value) -> Result<Va
                 return Err(ApiError::too_large(TEXT_MAX));
             }
             let speak = params.get("speak").and_then(Value::as_bool).unwrap_or(true);
-            ask_module(&hub, |reply| Cmd::Say { bot, text, speak, reply }).await
+            ask_module(&hub, |reply| Cmd::Say {
+                bot,
+                text,
+                speak,
+                reply,
+            })
+            .await
         }
         "state" => {
             let bot = text_param(&params, "bot")?;
@@ -339,19 +346,20 @@ pub async fn api_dispatch(ctx: &ConnCtx, verb: &str, params: Value) -> Result<Va
                 Some("idle") => AgentState::Idle,
                 Some("ready") => AgentState::Ready,
                 Some("error") => AgentState::Error,
-                _ => {
-                    return Err(ApiError::invalid(
-                        "state",
-                        "working, idle, ready or error",
-                    ))
-                }
+                _ => return Err(ApiError::invalid("state", "working, idle, ready or error")),
             };
             let title = params
                 .get("title")
                 .and_then(Value::as_str)
                 .map(|t| sanitize::cut(&sanitize::collapse(t), TITLE_MAX))
                 .filter(|t| !t.is_empty());
-            ask_module(&hub, |reply| Cmd::State { bot, state, title, reply }).await
+            ask_module(&hub, |reply| Cmd::State {
+                bot,
+                state,
+                title,
+                reply,
+            })
+            .await
         }
         "ask" => {
             let bot = text_param(&params, "bot")?;
@@ -375,7 +383,10 @@ pub async fn api_dispatch(ctx: &ConnCtx, verb: &str, params: Value) -> Result<Va
                 Some(_) => return Err(ApiError::invalid("choices", "a list of strings")),
             };
             if choices.len() > CHOICES_MAX {
-                return Err(ApiError::invalid("choices", "the deck shows at most four choices"));
+                return Err(ApiError::invalid(
+                    "choices",
+                    "the deck shows at most four choices",
+                ));
             }
             let free_text = params
                 .get("free_text")
@@ -471,8 +482,14 @@ async fn add(ctx: &ConnCtx, hub: &Hub, params: &Value) -> Result<Value, ApiError
         .map(str::trim)
         .filter(|k| !k.is_empty())
         .map(str::to_string);
-    if key.as_ref().is_some_and(|k| k.len() > 4096 || k.chars().any(char::is_control)) {
-        return Err(ApiError::invalid("key", "the key is one line of at most 4096 characters"));
+    if key
+        .as_ref()
+        .is_some_and(|k| k.len() > 4096 || k.chars().any(char::is_control))
+    {
+        return Err(ApiError::invalid(
+            "key",
+            "the key is one line of at most 4096 characters",
+        ));
     }
     // The key first: a bot on the deck whose key did not take would refuse
     // every order, and the owner would not know why.
@@ -485,8 +502,14 @@ async fn add(ctx: &ConnCtx, hub: &Hub, params: &Value) -> Result<Value, ApiError
             .map_err(|e| ApiError::internal(&format!("the key was not kept: {e}")))?;
     }
     let patch = vec![
-        (format!("grokbot.bots.{id}.name"), Value::String(name.clone())),
-        (format!("grokbot.bots.{id}.webhook"), Value::String(webhook.clone())),
+        (
+            format!("grokbot.bots.{id}.name"),
+            Value::String(name.clone()),
+        ),
+        (
+            format!("grokbot.bots.{id}.webhook"),
+            Value::String(webhook.clone()),
+        ),
     ];
     let next = write_config(&attached.config, patch).await?;
     reload(ctx, hub, next).await;
@@ -512,8 +535,11 @@ async fn remove(ctx: &ConnCtx, hub: &Hub, params: &Value) -> Result<Value, ApiEr
         Resolved::Configured(id) => id,
         Resolved::Unlisted { .. } => return Err(ApiError::not_found("bot")),
     };
-    let next =
-        write_config(&attached.config, vec![(format!("grokbot.bots.{id}"), Value::Null)]).await?;
+    let next = write_config(
+        &attached.config,
+        vec![(format!("grokbot.bots.{id}"), Value::Null)],
+    )
+    .await?;
     let keys = attached.keys.clone();
     let key_removed = {
         let id = id.clone();
@@ -570,7 +596,10 @@ async fn reload(ctx: &ConnCtx, hub: &Hub, next: crate::config::Config) {
         .call(crate::api::Api::internal_ctx(), "config.reload", json!({}))
         .await;
     if let Err(e) = reply.result {
-        tracing::debug!(code = e.code, "grokbot: the reload after a write was refused");
+        tracing::debug!(
+            code = e.code,
+            "grokbot: the reload after a write was refused"
+        );
     }
 }
 
@@ -602,7 +631,10 @@ enum Mail {
         outcome: webhook::Outcome,
     },
     /// The wait was refused: the agent is gone from the store.
-    Gone { id: String, agent: AgentId },
+    Gone {
+        id: String,
+        agent: AgentId,
+    },
     Posted {
         id: String,
         agent: AgentId,
@@ -895,7 +927,11 @@ impl Module {
     /// The bot a command means, put on the deck when it is not there yet.
     async fn bot(&mut self, bot: &str) -> Result<(String, AgentId), ApiError> {
         if !self.live {
-            let why = if self.settings().enabled { "no_deck" } else { "grokbot_off" };
+            let why = if self.settings().enabled {
+                "no_deck"
+            } else {
+                "grokbot_off"
+            };
             return Err(ApiError::degraded(why));
         }
         let settings = self.settings();
@@ -917,11 +953,21 @@ impl Module {
 
     async fn command(&mut self, cmd: Cmd) {
         match cmd {
-            Cmd::Say { bot, text, speak, reply } => {
+            Cmd::Say {
+                bot,
+                text,
+                speak,
+                reply,
+            } => {
                 let result = self.say(&bot, &text, speak).await;
                 let _ = reply.send(result);
             }
-            Cmd::State { bot, state, title, reply } => {
+            Cmd::State {
+                bot,
+                state,
+                title,
+                reply,
+            } => {
                 let result = self.state(&bot, state, title).await;
                 let _ = reply.send(result);
             }
@@ -933,25 +979,23 @@ impl Module {
                 free_text,
                 timeout,
                 reply,
-            } => {
-                match self.ask(&bot, &question, choices, free_text).await {
-                    Ok((id, agent, card)) => {
-                        self.asks.insert(
-                            ask,
-                            Ask {
-                                bot: id,
-                                agent,
-                                card,
-                                deadline: Instant::now() + timeout,
-                                reply,
-                            },
-                        );
-                    }
-                    Err(e) => {
-                        let _ = reply.send(Err(e));
-                    }
+            } => match self.ask(&bot, &question, choices, free_text).await {
+                Ok((id, agent, card)) => {
+                    self.asks.insert(
+                        ask,
+                        Ask {
+                            bot: id,
+                            agent,
+                            card,
+                            deadline: Instant::now() + timeout,
+                            reply,
+                        },
+                    );
                 }
-            }
+                Err(e) => {
+                    let _ = reply.send(Err(e));
+                }
+            },
             Cmd::AskGone { ask } => {
                 if let Some(ask) = self.asks.remove(&ask) {
                     self.clear(ask.agent, ask.card, "gone").await;
@@ -1010,7 +1054,8 @@ impl Module {
         .await
         .ok_or_else(|| ApiError::internal("the state was not taken"))?;
         if let Some(bot) = self.bots.get_mut(&id) {
-            bot.working_until = (state == AgentState::Working).then(|| Instant::now() + WORKING_FOR);
+            bot.working_until =
+                (state == AgentState::Working).then(|| Instant::now() + WORKING_FOR);
         }
         Ok(json!({"bot": id, "agent": agent.0}))
     }
@@ -1036,7 +1081,10 @@ impl Module {
             text: sanitize::cut(question.trim(), QUESTION_MAX),
             choices: choices
                 .into_iter()
-                .map(|label| Choice { label, detail: None })
+                .map(|label| Choice {
+                    label,
+                    detail: None,
+                })
                 .collect(),
             rec: None,
             free_text,
@@ -1103,7 +1151,12 @@ impl Module {
 
     async fn mail(&mut self, item: Mail) {
         match item {
-            Mail::Order { id, agent, text, order } => self.order(id, agent, text, order).await,
+            Mail::Order {
+                id,
+                agent,
+                text,
+                order,
+            } => self.order(id, agent, text, order).await,
             Mail::Posted {
                 id,
                 agent,
@@ -1205,7 +1258,11 @@ impl Module {
     /// An order for a bot: posted to its webhook off the loop.
     async fn order(&mut self, id: String, agent: AgentId, text: String, order: Option<String>) {
         let settings = self.settings();
-        let Some(entry) = settings.bots.get(&id).filter(|entry| !entry.webhook.is_empty()) else {
+        let Some(entry) = settings
+            .bots
+            .get(&id)
+            .filter(|entry| !entry.webhook.is_empty())
+        else {
             if let Some(order) = order {
                 self.undelivered(agent, order, "no_webhook").await;
             }
@@ -1285,7 +1342,9 @@ impl Module {
                 let key = keys
                     .get(&id)
                     .map_err(|e| ApiError::internal(&e.to_string()))?
-                    .ok_or_else(|| ApiError::invalid("key", "this bot has no key: add it again with its key"))?;
+                    .ok_or_else(|| {
+                        ApiError::invalid("key", "this bot has no key: add it again with its key")
+                    })?;
                 let outcome = webhook::send(
                     &curl,
                     &webhook::Post {
@@ -1440,14 +1499,20 @@ pub fn grok_bot_places(home: Option<&Path>, path: Option<&std::ffi::OsStr>) -> V
         places.push(PathBuf::from("/Applications/Grok Bot.app"));
         places.extend(home.map(|home| home.join("Applications/Grok Bot.app")));
     } else if cfg!(target_os = "linux") {
-        places.extend(path.into_iter().flat_map(std::env::split_paths).map(|dir| dir.join("grok-bot")));
+        places.extend(
+            path.into_iter()
+                .flat_map(std::env::split_paths)
+                .map(|dir| dir.join("grok-bot")),
+        );
         places.push(PathBuf::from("/opt/Grok Bot"));
         places.push(PathBuf::from("/usr/share/applications/grok-bot.desktop"));
         places.extend(home.map(|home| home.join(".local/share/applications/grok-bot.desktop")));
     } else if cfg!(windows) {
-        places.extend(path.into_iter().flat_map(std::env::split_paths).flat_map(|dir| {
-            [dir.join("Grok Bot.exe"), dir.join("grok-bot.exe")]
-        }));
+        places.extend(
+            path.into_iter()
+                .flat_map(std::env::split_paths)
+                .flat_map(|dir| [dir.join("Grok Bot.exe"), dir.join("grok-bot.exe")]),
+        );
         places.extend(home.map(|home| home.join("AppData/Local/Programs/Grok Bot/Grok Bot.exe")));
     }
     places
@@ -1544,7 +1609,10 @@ mod tests {
         assert_eq!(slug("A".repeat(40).as_str()).len(), ID_MAX);
         // No ASCII at all: a stable hash, still a valid id.
         let chinese = slug("研究助手");
-        assert!(chinese.starts_with("bot-") && chinese.len() == 12, "{chinese}");
+        assert!(
+            chinese.starts_with("bot-") && chinese.len() == 12,
+            "{chinese}"
+        );
         assert_eq!(chinese, slug("研究助手"));
         assert_ne!(chinese, slug("日程助手"));
         for id in ["research", "inbox-zero", chinese.as_str()] {
@@ -1562,12 +1630,24 @@ mod tests {
     #[test]
     fn a_command_names_a_bot_by_id_or_by_name() {
         let set_up = bots(&[("research", "Research"), ("inbox", "Inbox Zero")]);
-        assert_eq!(resolve(&set_up, "research").unwrap(), Resolved::Configured("research".into()));
-        assert_eq!(resolve(&set_up, "inbox zero").unwrap(), Resolved::Configured("inbox".into()));
-        assert_eq!(resolve(&set_up, "INBOX").unwrap(), Resolved::Configured("inbox".into()));
+        assert_eq!(
+            resolve(&set_up, "research").unwrap(),
+            Resolved::Configured("research".into())
+        );
+        assert_eq!(
+            resolve(&set_up, "inbox zero").unwrap(),
+            Resolved::Configured("inbox".into())
+        );
+        assert_eq!(
+            resolve(&set_up, "INBOX").unwrap(),
+            Resolved::Configured("inbox".into())
+        );
         assert_eq!(
             resolve(&set_up, "Travel Desk").unwrap(),
-            Resolved::Unlisted { id: "travel-desk".into(), name: "Travel Desk".into() }
+            Resolved::Unlisted {
+                id: "travel-desk".into(),
+                name: "Travel Desk".into()
+            }
         );
         assert!(resolve(&set_up, "").is_err());
     }
@@ -1576,11 +1656,9 @@ mod tests {
     fn a_service_on_its_own_directory_names_it_in_the_bot_s_commands() {
         let deckd = Path::new("/usr/local/bin/deckd");
         let dir = std::env::temp_dir().join("owt-grokbot-invocation");
-        let own = crate::config::Paths::from_data_dir(dir.clone(), dir.join("logs"), dir.join("caches"));
-        assert_eq!(
-            bot_invocation(deckd, &own),
-            invocation(deckd, Some(&dir))
-        );
+        let own =
+            crate::config::Paths::from_data_dir(dir.clone(), dir.join("logs"), dir.join("caches"));
+        assert_eq!(bot_invocation(deckd, &own), invocation(deckd, Some(&dir)));
         // Where a bare `deckd` looks anyway: no flag.
         let bare = crate::config::Paths::platform_default().unwrap();
         assert_eq!(bot_invocation(deckd, &bare), invocation(deckd, None));
@@ -1593,7 +1671,9 @@ mod tests {
         let places = grok_bot_places(Some(Path::new(r"C:\Users\Owner")), Some(&path));
         assert!(places.contains(&PathBuf::from(r"C:\Tools\Grok Bot.exe")));
         assert!(places.contains(&PathBuf::from(r"D:\Bots\grok-bot.exe")));
-        assert!(places.contains(&PathBuf::from(r"C:\Users\Owner\AppData\Local\Programs\Grok Bot\Grok Bot.exe")));
+        assert!(places.contains(&PathBuf::from(
+            r"C:\Users\Owner\AppData\Local\Programs\Grok Bot\Grok Bot.exe"
+        )));
     }
 
     #[test]
@@ -1617,17 +1697,28 @@ mod tests {
                 "/usr/share/applications/grok-bot.desktop",
                 "/home/owner/.local/share/applications/grok-bot.desktop",
             ] {
-                assert!(places.contains(&PathBuf::from(place)), "{place}: {places:?}");
+                assert!(
+                    places.contains(&PathBuf::from(place)),
+                    "{place}: {places:?}"
+                );
             }
         }
     }
 
     #[test]
     fn an_order_body_tells_the_bot_how_to_answer() {
-        let deckd = &invocation(Path::new("/Applications/OpenWalkieTalkie.app/Contents/MacOS/deckd"), None);
-        let body: Value =
-            serde_json::from_str(&order_body("research", "Research", "Find it's flights", Some("or_1"), deckd))
-                .unwrap();
+        let deckd = &invocation(
+            Path::new("/Applications/OpenWalkieTalkie.app/Contents/MacOS/deckd"),
+            None,
+        );
+        let body: Value = serde_json::from_str(&order_body(
+            "research",
+            "Research",
+            "Find it's flights",
+            Some("or_1"),
+            deckd,
+        ))
+        .unwrap();
         assert_eq!(body["source"], "openwalkietalkie");
         assert_eq!(body["text"], "Find it's flights");
         assert_eq!(body["order"], "or_1");
@@ -1636,13 +1727,17 @@ mod tests {
             body["reply_with"],
             format!("{deckd} grokbot say --bot 'research' '<your reply>'")
         );
-        assert!(body["ask_with"].as_str().unwrap().contains("grokbot ask --bot 'research' --choice 'Yes'"));
+        assert!(body["ask_with"]
+            .as_str()
+            .unwrap()
+            .contains("grokbot ask --bot 'research' --choice 'Yes'"));
         assert!(body["sent_at"].as_str().unwrap().ends_with('Z'));
         // An older routine's instruction still has the answer kept in the chat.
         assert_eq!(body["how_to_answer"], HOW_TO_ANSWER);
         assert!(HOW_TO_ANSWER.contains("answer me in this chat"));
         let test: Value =
-            serde_json::from_str(&order_body("research", "Research", TEST_TEXT, None, deckd)).unwrap();
+            serde_json::from_str(&order_body("research", "Research", TEST_TEXT, None, deckd))
+                .unwrap();
         assert_eq!(test["test"], true);
         assert!(test["order"].is_null());
         // A quote in a path or an id cannot end the shell word early.

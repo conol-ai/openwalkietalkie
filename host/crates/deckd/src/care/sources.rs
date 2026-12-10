@@ -684,7 +684,10 @@ mod tests {
         let reply = list(&mut c, Instant::now());
         assert_eq!(reply["paused"], false);
         assert_eq!(reply["other"], 0);
-        assert_eq!(ids(&reply), ["claude", "claude_channels", "codex", "grokbot"]);
+        assert_eq!(
+            ids(&reply),
+            ["claude", "claude_channels", "codex", "grokbot"]
+        );
         let claude = row(&reply, "claude");
         assert_eq!(
             *claude,
@@ -767,9 +770,8 @@ mod tests {
         let (mut c, _ops, _lines, _debug, dir) = detached_core("sources-bookkeeping");
         let t0 = Instant::now();
         let at = |s: u64| t0 + std::time::Duration::from_secs(s);
-        let last = |c: &mut Core, now: Instant| {
-            row(&list(c, now), "app:Conol")["last_event_at"].clone()
-        };
+        let last =
+            |c: &mut Core, now: Instant| row(&list(c, now), "app:Conol")["last_event_at"].clone();
         let conol = app(&mut c, "Conol", &[Scope::Agent], t0);
         let chat = agent(&mut c, conol, "chat", Kind::Conol, t0);
         let registered = json!(c.store.ts(t0));
@@ -942,7 +944,13 @@ mod tests {
         let reply = list(&mut c, t0);
         assert_eq!(
             ids(&reply),
-            ["claude", "claude_channels", "codex", "grokbot", "app:uid:501"]
+            [
+                "claude",
+                "claude_channels",
+                "codex",
+                "grokbot",
+                "app:uid:501"
+            ]
         );
         let unnamed = row(&reply, "app:uid:501");
         assert_eq!(
@@ -1435,9 +1443,7 @@ mod tests {
             } else {
                 let _ = std::fs::remove_file(&helper);
             }
-            reconfigure(&mut c, t0, |config| {
-                config.sources.claude_channels = switch
-            });
+            reconfigure(&mut c, t0, |config| config.sources.claude_channels = switch);
             let published = get(&mut c);
             for table in ["sources", "codex"] {
                 same_shape(

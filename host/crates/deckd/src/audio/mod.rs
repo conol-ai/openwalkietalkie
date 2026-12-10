@@ -32,52 +32,52 @@
 //! and speaker over its BLE audio service — `[voice] transport = "ble"`, the
 //! default since the Rev A firmware stopped being a Classic audio device —
 //! behind the same two seams the CoreAudio devices sit behind.
-#[cfg(any(target_os = "linux", windows))]
-pub mod linux;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod ble;
 pub mod fakes;
+#[cfg(any(target_os = "linux", windows))]
+pub mod linux;
 // The engine's own modules are macOS-gated exactly like the crates they are
 // built on (B11, and `tests/voice_deps.rs` pins that gating): `rtrb` and
 // `rubato` are declared under `[target.'cfg(target_os = "macos")'
 // .dependencies]` beside CoreAudio and Speech.framework, so a `cargo check`
 // for §13's Linux port must find the **seam** here and no engine — which is
 // exactly the state §15 leaves that port in until v2.
+#[cfg(any(target_os = "macos", target_os = "linux", windows, test))]
+mod adpcm;
 #[cfg(target_os = "macos")]
 pub mod apple;
 #[cfg(target_os = "macos")]
 mod apple_transcript;
+pub mod cloud;
+#[cfg(any(target_os = "linux", windows, test))]
+pub mod command;
+pub mod companion;
 #[cfg(target_os = "macos")]
 pub mod coreaudio;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod engine;
 pub mod failure;
-pub mod locale_cache;
+#[cfg(any(target_os = "macos", windows))]
+pub mod kokoro;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod lanes;
+pub mod locale_cache;
 #[cfg(target_os = "macos")]
 pub mod mainloop;
-pub mod companion;
 pub mod route;
-pub mod cloud;
-#[cfg(any(target_os = "linux", windows, test))]
-pub mod command;
 pub mod sidecar;
 #[cfg(any(target_os = "macos", target_os = "linux", windows, test))]
 mod speaker_eq;
 #[cfg(any(target_os = "macos", target_os = "linux", windows, test))]
-mod adpcm;
-#[cfg(any(target_os = "macos", target_os = "linux", windows, test))]
 mod speech_level;
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
-pub mod whisper;
-#[cfg(any(target_os = "macos", windows))]
-pub mod kokoro;
 #[cfg(windows)]
 mod system_mic;
 pub mod traits;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod tts;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+pub mod whisper;
 
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use deck_model::{AudioCmd, VoiceIn};
@@ -374,7 +374,11 @@ impl Default for AudioConfig {
 /// `kokoro` (on device) once its package is downloaded, `mlx` (on device)
 /// for the sidecar, else Apple's as it reported itself.
 #[must_use]
-pub fn tts_info(tts: &crate::config::Tts, kokoro_present: bool, apple: &traits::EngineInfo) -> traits::EngineInfo {
+pub fn tts_info(
+    tts: &crate::config::Tts,
+    kokoro_present: bool,
+    apple: &traits::EngineInfo,
+) -> traits::EngineInfo {
     match tts.effective_engine() {
         sidecar::NAME => traits::EngineInfo {
             name: sidecar::NAME.into(),
@@ -400,14 +404,20 @@ pub const KOKORO_LOCALES: [&str; 3] = ["en-US", "en-GB", "zh-CN"];
 /// the Python of the environment `deckd tts install` makes under the
 /// caches directory (or `[voice.tts] python`), and the script beside it.
 #[must_use]
-pub fn sidecar_config(config: &crate::config::Config, paths: &crate::config::Paths) -> sidecar::SidecarConfig {
+pub fn sidecar_config(
+    config: &crate::config::Config,
+    paths: &crate::config::Paths,
+) -> sidecar::SidecarConfig {
     let tts = &config.voice.tts;
     sidecar::SidecarConfig {
         python: tts
             .python
             .as_deref()
             .filter(|p| !p.trim().is_empty())
-            .map_or_else(|| paths.tts.join("venv").join("bin").join("python"), std::path::PathBuf::from),
+            .map_or_else(
+                || paths.tts.join("venv").join("bin").join("python"),
+                std::path::PathBuf::from,
+            ),
         script: paths.tts.join("sidecar.py"),
         // A Hugging Face id has a slash; anything else in `model` belongs
         // to another engine (a Kokoro package, a provider's model name).
@@ -466,8 +476,13 @@ pub fn spawn(cfg: &AudioConfig) -> AudioHandle {
     // The local voice (Kokoro over Apple's), when the core built one, is
     // the base everything else falls through to.
     let apple_tts: Arc<dyn traits::TtsEngine> = Arc::new(apple::AppleTts::new());
-    let base: Arc<dyn traits::TtsEngine> = cfg.local_tts.clone().unwrap_or_else(|| apple_tts.clone());
-    let tts_engine: Arc<dyn traits::TtsEngine> = match (cfg.tts_engine.as_str(), cfg.sidecar.clone(), cfg.cloud.clone()) {
+    let base: Arc<dyn traits::TtsEngine> =
+        cfg.local_tts.clone().unwrap_or_else(|| apple_tts.clone());
+    let tts_engine: Arc<dyn traits::TtsEngine> = match (
+        cfg.tts_engine.as_str(),
+        cfg.sidecar.clone(),
+        cfg.cloud.clone(),
+    ) {
         (sidecar::NAME, Some(sidecar_cfg), _) => {
             // This build's script, where the sidecar runs it from.
             if let Err(why) = sidecar::write_script(&sidecar_cfg.script) {
@@ -478,7 +493,10 @@ pub fn spawn(cfg: &AudioConfig) -> AudioHandle {
         (_, _, Some(settings)) => Arc::new(cloud::CloudTts::new(settings, base)),
         (other, _, None) => {
             if other != "apple" && other != crate::kokoro::ENGINE {
-                tracing::warn!(engine = other, "[voice.tts] engine: no cloud settings; Apple's speaks");
+                tracing::warn!(
+                    engine = other,
+                    "[voice.tts] engine: no cloud settings; Apple's speaks"
+                );
             }
             base
         }
@@ -488,7 +506,11 @@ pub fn spawn(cfg: &AudioConfig) -> AudioHandle {
         VoiceTransport::Ble => ble_engine(cfg, lanes, &events_tx, &routes_tx),
         VoiceTransport::Coreaudio => coreaudio_engine(cfg, lanes, &events_tx, &routes_tx),
     };
-    engine.set_stt(cfg.stt.clone().unwrap_or_else(|| Arc::new(apple::AppleStt::new())));
+    engine.set_stt(
+        cfg.stt
+            .clone()
+            .unwrap_or_else(|| Arc::new(apple::AppleStt::new())),
+    );
     if let Some(hub) = cfg.companion.clone() {
         engine.set_companion(hub);
     }
@@ -544,10 +566,7 @@ fn ble_engine(
     events_tx: &Sender<FromAudio>,
     routes_tx: &Sender<traits::RouteEvent>,
 ) -> engine::Engine {
-    let link = cfg
-        .link
-        .clone()
-        .unwrap_or_else(crate::ble::BleAudio::spawn);
+    let link = cfg.link.clone().unwrap_or_else(crate::ble::BleAudio::spawn);
     let mut engine = engine::Engine::new(
         lanes,
         Box::new(ble::BleCapture::new(

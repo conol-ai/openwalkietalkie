@@ -196,7 +196,12 @@ async fn a_press_reaches_the_bot_and_the_bot_answers_on_the_deck() {
     assert_eq!(order["via"], "poll", "{order}");
     let seen = hook.next().await;
     assert_eq!(seen.line, "POST /hooks/research HTTP/1.1");
-    assert!(seen.headers.iter().any(|h| h == "Authorization: Bearer k-123"), "{seen:?}");
+    assert!(
+        seen.headers
+            .iter()
+            .any(|h| h == "Authorization: Bearer k-123"),
+        "{seen:?}"
+    );
     assert_eq!(seen.body["text"], "Find flights to Tokyo");
     assert_eq!(seen.body["bot"], "Research");
     assert_eq!(seen.body["bot_id"], "research");
@@ -213,11 +218,17 @@ async fn a_press_reaches_the_bot_and_the_bot_answers_on_the_deck() {
     // The test service runs on a directory of its own, as Omarchy's does:
     // the bot's commands name it, since a bot's shell has no DECKD_DATA_DIR.
     assert!(
-        seen.body["reply_with"].as_str().unwrap().contains(" --data-dir '"),
+        seen.body["reply_with"]
+            .as_str()
+            .unwrap()
+            .contains(" --data-dir '"),
         "{}",
         seen.body
     );
-    assert!(seen.body["how_to_answer"].as_str().unwrap().contains("in this chat"));
+    assert!(seen.body["how_to_answer"]
+        .as_str()
+        .unwrap()
+        .contains("in this chat"));
     d.until("the bot working on the order", |s| {
         let a = &s.agents[&agent.id];
         a.state == AgentState::Working && a.title.as_deref() == Some("Find flights to Tokyo")
@@ -226,8 +237,11 @@ async fn a_press_reaches_the_bot_and_the_bot_answers_on_the_deck() {
 
     // 3. The bot's reply, from a process it ran: `agent` scope is enough.
     let mut bot = d.connect().await;
-    bot.call("session.hello", json!({"client": {"name": "deckd-ctl"}, "scopes": ["agent"]}))
-        .await;
+    bot.call(
+        "session.hello",
+        json!({"client": {"name": "deckd-ctl"}, "scopes": ["agent"]}),
+    )
+    .await;
     let said = bot
         .call(
             "grokbot.say",
@@ -254,13 +268,12 @@ async fn a_press_reaches_the_bot_and_the_bot_answers_on_the_deck() {
         (bot, answer)
     });
     d.until("the question on the deck", |s| {
-        s.agents[&agent.id]
-            .card
-            .as_ref()
-            .is_some_and(|c| {
-                c.status == CardStatus::Pending
-                    && c.text.as_deref().is_some_and(|t| t.contains("Book the 9am?"))
-            })
+        s.agents[&agent.id].card.as_ref().is_some_and(|c| {
+            c.status == CardStatus::Pending
+                && c.text
+                    .as_deref()
+                    .is_some_and(|t| t.contains("Book the 9am?"))
+        })
     })
     .await;
     let card = d.api.bus.snapshot().agents[&agent.id].card.clone().unwrap();
@@ -272,11 +285,16 @@ async fn a_press_reaches_the_bot_and_the_bot_answers_on_the_deck() {
         )
         .await;
     assert_eq!(answered["delivered"], true, "{answered}");
-    let (mut bot, answer) = tokio::time::timeout(PATIENCE, asking).await.unwrap().unwrap();
+    let (mut bot, answer) = tokio::time::timeout(PATIENCE, asking)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(answer["answer"]["label"], "Yes", "{answer}");
     assert_eq!(answer["answer"]["choice"], 0);
-    d.until("the bot back at work", |s| s.agents[&agent.id].state == AgentState::Working)
-        .await;
+    d.until("the bot back at work", |s| {
+        s.agents[&agent.id].state == AgentState::Working
+    })
+    .await;
 
     // 4a. Grok Bot refuses the call: the order is reported, by its owner.
     hook.status.store(401, Ordering::SeqCst);
@@ -285,17 +303,26 @@ async fn a_press_reaches_the_bot_and_the_bot_answers_on_the_deck() {
     let failed = op
         .line_where("order.failed", |l| l["params"]["type"] == "order.failed")
         .await;
-    assert_eq!(failed["params"]["data"]["reason"], "webhook_401", "{failed}");
+    assert_eq!(
+        failed["params"]["data"]["reason"], "webhook_401",
+        "{failed}"
+    );
     assert_eq!(failed["params"]["data"]["order"], order["order"]);
 
     // 4b. A bot that is not set up talks to the deck all the same; an order
     // to it fails as `no_webhook`.
     let unlisted = bot
-        .call("grokbot.say", json!({"bot": "Travel Desk", "text": "Your visa is ready.", "speak": false}))
+        .call(
+            "grokbot.say",
+            json!({"bot": "Travel Desk", "text": "Your visa is ready.", "speak": false}),
+        )
         .await;
     assert_eq!(unlisted["bot"], "travel-desk");
     let travel = agent_with_key(&d, "grokbot:travel-desk").await;
-    assert_eq!((travel.kind, travel.name.as_str()), (Kind::Grok, "Travel Desk"));
+    assert_eq!(
+        (travel.kind, travel.name.as_str()),
+        (Kind::Grok, "Travel Desk")
+    );
     press(&mut op, &travel.id, "thanks").await;
     let failed = op
         .line_where("order.failed", |l| {
@@ -321,9 +348,12 @@ async fn a_press_reaches_the_bot_and_the_bot_answers_on_the_deck() {
     off.grokbot.enabled = false;
     d.api.config.store(Arc::new(off));
     d.until("the bots off the deck", |s| {
-        !s.agents
-            .values()
-            .any(|a| a.session.key.as_deref().is_some_and(|k| k.starts_with("grokbot:")))
+        !s.agents.values().any(|a| {
+            a.session
+                .key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("grokbot:"))
+        })
     })
     .await;
     let refused = bot
@@ -345,7 +375,10 @@ async fn a_bot_is_set_up_tested_and_removed_through_the_api() {
     let module = tokio::spawn(deckd::grokbot::run(d.api.clone(), keys.clone(), stop_rx));
     let mut owner = d.connect().await;
     owner
-        .call("session.hello", json!({"client": {"name": "gui"}, "scopes": ["admin", "observe"]}))
+        .call(
+            "session.hello",
+            json!({"client": {"name": "gui"}, "scopes": ["admin", "observe"]}),
+        )
         .await;
 
     let status = owner.call("grokbot.status", json!({})).await;
@@ -355,11 +388,17 @@ async fn a_bot_is_set_up_tested_and_removed_through_the_api() {
 
     // A URL that is not one, and a name that is not one, are refused.
     let refused = owner
-        .call_err("grokbot.add", json!({"name": "Inbox", "webhook": "http://example.com/x", "key": "k"}))
+        .call_err(
+            "grokbot.add",
+            json!({"name": "Inbox", "webhook": "http://example.com/x", "key": "k"}),
+        )
         .await;
     assert_eq!(refused["data"]["field"], "webhook", "{refused}");
     let refused = owner
-        .call_err("grokbot.add", json!({"name": " ", "webhook": hook.url("/x"), "key": "k"}))
+        .call_err(
+            "grokbot.add",
+            json!({"name": " ", "webhook": hook.url("/x"), "key": "k"}),
+        )
         .await;
     assert_eq!(refused["code"], -32602, "{refused}");
 
@@ -369,7 +408,10 @@ async fn a_bot_is_set_up_tested_and_removed_through_the_api() {
             json!({"name": "Inbox Zero", "webhook": hook.url("/hooks/inbox"), "key": "k-inbox"}),
         )
         .await;
-    assert_eq!(added, json!({"id": "inbox-zero", "name": "Inbox Zero", "has_key": true}));
+    assert_eq!(
+        added,
+        json!({"id": "inbox-zero", "name": "Inbox Zero", "has_key": true})
+    );
     assert_eq!(keys.get("inbox-zero").unwrap().as_deref(), Some("k-inbox"));
     // The file says so, and the bot is on the deck before the reply.
     let file = std::fs::read_to_string(d.dir.join("config.toml")).unwrap();
@@ -385,19 +427,35 @@ async fn a_bot_is_set_up_tested_and_removed_through_the_api() {
     assert_eq!(row["webhook_host"], format!("127.0.0.1:{}", hook.port));
     assert_eq!(row["has_key"], true);
     assert_eq!(row["on_deck"], true);
-    assert!(row["routine"].as_str().unwrap().contains("grokbot say --bot 'inbox-zero'"));
-    assert!(!status.to_string().contains("k-inbox"), "no key in a status");
+    assert!(row["routine"]
+        .as_str()
+        .unwrap()
+        .contains("grokbot say --bot 'inbox-zero'"));
+    assert!(
+        !status.to_string().contains("k-inbox"),
+        "no key in a status"
+    );
 
     // The test call is a POST with `test: true`, and its status comes back.
-    let tested = owner.call("grokbot.test", json!({"bot": "Inbox Zero"})).await;
+    let tested = owner
+        .call("grokbot.test", json!({"bot": "Inbox Zero"}))
+        .await;
     assert_eq!(tested["ok"], true, "{tested}");
     assert_eq!(tested["status"], 200);
     let seen = hook.next().await;
     assert_eq!(seen.body["test"], true);
-    assert!(seen.headers.iter().any(|h| h == "Authorization: Bearer k-inbox"));
+    assert!(seen
+        .headers
+        .iter()
+        .any(|h| h == "Authorization: Bearer k-inbox"));
     hook.status.store(404, Ordering::SeqCst);
-    let tested = owner.call("grokbot.test", json!({"bot": "inbox-zero"})).await;
-    assert_eq!((tested["ok"].clone(), tested["reason"].clone()), (json!(false), json!("webhook_404")));
+    let tested = owner
+        .call("grokbot.test", json!({"bot": "inbox-zero"}))
+        .await;
+    assert_eq!(
+        (tested["ok"].clone(), tested["reason"].clone()),
+        (json!(false), json!("webhook_404"))
+    );
 
     // Renamed in place: same id, same agent, the new name on the deck.
     owner
@@ -406,17 +464,27 @@ async fn a_bot_is_set_up_tested_and_removed_through_the_api() {
             json!({"id": "inbox-zero", "name": "Inbox", "webhook": hook.url("/hooks/inbox")}),
         )
         .await;
-    d.until("the new name", |s| s.agents[&agent.id].name == "Inbox").await;
-    assert_eq!(keys.get("inbox-zero").unwrap().as_deref(), Some("k-inbox"), "the key was kept");
+    d.until("the new name", |s| s.agents[&agent.id].name == "Inbox")
+        .await;
+    assert_eq!(
+        keys.get("inbox-zero").unwrap().as_deref(),
+        Some("k-inbox"),
+        "the key was kept"
+    );
 
     let removed = owner.call("grokbot.remove", json!({"bot": "Inbox"})).await;
     assert_eq!(removed["id"], "inbox-zero");
     assert_eq!(removed["key_removed"], true);
     assert_eq!(keys.get("inbox-zero").unwrap(), None);
-    d.until("the bot off the deck", |s| !s.agents.contains_key(&agent.id)).await;
+    d.until("the bot off the deck", |s| {
+        !s.agents.contains_key(&agent.id)
+    })
+    .await;
     let file = std::fs::read_to_string(d.dir.join("config.toml")).unwrap();
     assert!(!file.contains("inbox-zero"), "{file}");
-    let refused = owner.call_err("grokbot.remove", json!({"bot": "Inbox"})).await;
+    let refused = owner
+        .call_err("grokbot.remove", json!({"bot": "Inbox"}))
+        .await;
     assert_eq!(refused["code"], -32003, "{refused}");
 
     let _ = stop.send(true);

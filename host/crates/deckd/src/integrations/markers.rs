@@ -252,7 +252,10 @@ mod tests {
             // Double quotes, which cmd.exe, PowerShell and bash all strip.
             assert_eq!(shell_word("a b"), "\"a b\"");
             assert_eq!(shell_word("Tony's"), "\"Tony's\"");
-            assert_eq!(shell_word(r"C:\Program Files\deckd.exe"), "\"C:/Program Files/deckd.exe\"");
+            assert_eq!(
+                shell_word(r"C:\Program Files\deckd.exe"),
+                "\"C:/Program Files/deckd.exe\""
+            );
         } else {
             assert_eq!(shell_word("a b"), "'a b'");
             assert_eq!(shell_word("Tony's"), "'Tony'\"'\"'s'");
@@ -298,7 +301,11 @@ mod tests {
         );
         assert!(is_managed_binary(BUNDLE_BINARY, exe));
         // An absolute path as this platform writes one.
-        let drifted = if cfg!(windows) { "C:/opt/other/deckd.exe" } else { "/opt/other/deckd" };
+        let drifted = if cfg!(windows) {
+            "C:/opt/other/deckd.exe"
+        } else {
+            "/opt/other/deckd"
+        };
         assert!(is_managed_binary(drifted, exe), "path_drift");
         // The openmicrokbd heuristics that would claim a sibling product's
         // live hooks on this very machine.

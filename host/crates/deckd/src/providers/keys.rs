@@ -202,13 +202,22 @@ mod tests {
         keys.set("openrouter", KEY).unwrap();
         keys.set("openai", "sk-other-key-1234").unwrap();
         use crate::context::keys::SecretStore as _;
-        assert_eq!(store.get("providers.openrouter.key").unwrap().as_deref(), Some(KEY));
+        assert_eq!(
+            store.get("providers.openrouter.key").unwrap().as_deref(),
+            Some(KEY)
+        );
         let text = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
-        assert!(!text.contains(KEY) && text.contains("…WXYZ (30 chars)"), "{text}");
+        assert!(
+            !text.contains(KEY) && text.contains("…WXYZ (30 chars)"),
+            "{text}"
+        );
         assert_eq!(recorded(dir.path(), "openrouter").unwrap().store, "memory");
         assert!(keys.clear("openrouter").unwrap());
         assert_eq!(keys.get("openrouter").unwrap(), None);
-        assert_eq!(keys.get("openai").unwrap().as_deref(), Some("sk-other-key-1234"));
+        assert_eq!(
+            keys.get("openai").unwrap().as_deref(),
+            Some("sk-other-key-1234")
+        );
     }
 
     #[test]
@@ -223,7 +232,10 @@ mod tests {
         assert!(!voice.exists().unwrap());
         voice.set("sk-tts-0123456789-ABCD").unwrap();
         use crate::context::keys::SecretStore as _;
-        assert_eq!(store.get("providers.openai.key").unwrap().as_deref(), Some("sk-tts-0123456789-ABCD"));
+        assert_eq!(
+            store.get("providers.openai.key").unwrap().as_deref(),
+            Some("sk-tts-0123456789-ABCD")
+        );
         assert!(voice.exists().unwrap());
         voice.set("  ").unwrap();
         assert_eq!(voice.get().unwrap(), None, "a blank key clears");
@@ -253,11 +265,20 @@ mod tests {
         let file = crate::config::Config::parse(&text).unwrap();
         let now = voice.adopt(&paths, file);
         let on_disk = std::fs::read_to_string(&paths.config).unwrap();
-        assert!(!on_disk.contains(TTS_KEY) && !on_disk.contains("api_key"), "{on_disk}");
-        assert!(on_disk.starts_with("# mine\n[voice.tts]\nengine = \"cloud\"\nprovider = \"openai\"\n"), "{on_disk}");
+        assert!(
+            !on_disk.contains(TTS_KEY) && !on_disk.contains("api_key"),
+            "{on_disk}"
+        );
+        assert!(
+            on_disk.starts_with("# mine\n[voice.tts]\nengine = \"cloud\"\nprovider = \"openai\"\n"),
+            "{on_disk}"
+        );
         assert!(!now.voice.tts.has_key());
         use crate::context::keys::SecretStore as _;
-        assert_eq!(store.get("providers.openai.key").unwrap().as_deref(), Some(TTS_KEY));
+        assert_eq!(
+            store.get("providers.openai.key").unwrap().as_deref(),
+            Some(TTS_KEY)
+        );
         // The config in force still speaks with it.
         let in_force = voice.overlay(Arc::new(now));
         assert_eq!(in_force.voice.tts.api_key, TTS_KEY);
@@ -281,7 +302,11 @@ mod tests {
             "openai",
         ))));
         let kept = voice.adopt(&lpaths, crate::config::Config::parse(&text).unwrap());
-        assert_eq!(std::fs::read_to_string(&lpaths.config).unwrap(), text, "untouched");
+        assert_eq!(
+            std::fs::read_to_string(&lpaths.config).unwrap(),
+            text,
+            "untouched"
+        );
         assert_eq!(kept.voice.tts.api_key, TTS_KEY);
     }
 }

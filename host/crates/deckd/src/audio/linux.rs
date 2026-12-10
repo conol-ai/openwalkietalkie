@@ -10,10 +10,12 @@
 //! `espeak-ng` unless `[voice.tts] command` says otherwise), and [`NoTts`] is
 //! what stands there when none is wired.
 use super::traits::{
-    AudioError, CaptureOpen, CaptureOpened, CaptureSink, CaptureSource, EngineInfo, OnDevice, SttEngine,
-    SttSession, SttStart, TtsEngine, TtsJob, TtsRequest, VoiceInfo,
+    AudioError, CaptureOpen, CaptureOpened, CaptureSink, CaptureSource, EngineInfo, OnDevice,
+    SttEngine, SttSession, SttStart, TtsEngine, TtsJob, TtsRequest, VoiceInfo,
 };
-use super::{ble, engine, lanes, tts, AudioCmd, AudioConfig, AudioHandle, FromAudio, CMDS_CAPACITY};
+use super::{
+    ble, engine, lanes, tts, AudioCmd, AudioConfig, AudioHandle, FromAudio, CMDS_CAPACITY,
+};
 use crossbeam_channel::{bounded, unbounded};
 use std::sync::Arc;
 
@@ -23,7 +25,9 @@ pub struct NoCapture;
 
 impl CaptureSource for NoCapture {
     fn open(&mut self, _: &CaptureOpen, _: CaptureSink) -> Result<CaptureOpened, AudioError> {
-        Err(AudioError::NoDevice("the deck's microphone is the only input here".into()))
+        Err(AudioError::NoDevice(
+            "the deck's microphone is the only input here".into(),
+        ))
     }
 
     fn close(&mut self) {}
@@ -38,7 +42,11 @@ pub struct NoStt;
 
 impl SttEngine for NoStt {
     fn info(&self) -> EngineInfo {
-        EngineInfo { name: "none".into(), on_device: false, locales: Vec::new() }
+        EngineInfo {
+            name: "none".into(),
+            on_device: false,
+            locales: Vec::new(),
+        }
     }
 
     fn on_device(&self, _: &str) -> OnDevice {
@@ -46,7 +54,9 @@ impl SttEngine for NoStt {
     }
 
     fn start(&self, _: &SttStart) -> Result<Box<dyn SttSession>, AudioError> {
-        Err(AudioError::NoEngine("recogniser (install the Whisper model: `deckd stt ...`)"))
+        Err(AudioError::NoEngine(
+            "recogniser (install the Whisper model: `deckd stt ...`)",
+        ))
     }
 }
 
@@ -55,7 +65,11 @@ pub struct NoTts;
 
 impl TtsEngine for NoTts {
     fn info(&self) -> EngineInfo {
-        EngineInfo { name: "none".into(), on_device: false, locales: Vec::new() }
+        EngineInfo {
+            name: "none".into(),
+            on_device: false,
+            locales: Vec::new(),
+        }
     }
 
     fn voices(&self) -> Vec<VoiceInfo> {
@@ -125,7 +139,10 @@ pub fn spawn(cfg: &AudioConfig) -> AudioHandle {
         engine.set_companion(hub);
     }
     engine.set_tts(speaker);
-    let _ = events_tx.send(FromAudio::Engines { stt: stt_info, tts: tts_info });
+    let _ = events_tx.send(FromAudio::Engines {
+        stt: stt_info,
+        tts: tts_info,
+    });
 
     let join = std::thread::Builder::new()
         .name("deckd-audio".into())

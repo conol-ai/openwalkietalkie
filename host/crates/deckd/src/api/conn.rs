@@ -896,7 +896,10 @@ pub(crate) mod tests {
         let rev = replied["rev"].as_u64().expect("the reply's rev");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         while daemon.api.bus.rev() < rev {
-            assert!(std::time::Instant::now() < deadline, "the reply never reached the bus");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the reply never reached the bus"
+            );
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
         for (kind, data) in [
@@ -935,7 +938,12 @@ pub(crate) mod tests {
     /// The same hello without the flag is shown all of it, as before.
     #[tokio::test]
     async fn a_hello_without_content_is_shown_no_session_text_whatever_its_scopes() {
-        const SECRETS: [&str; 4] = ["TITLE-SECRET", "CARD-SECRET", "REPLY-SECRET", "HEARD-SECRET"];
+        const SECRETS: [&str; 4] = [
+            "TITLE-SECRET",
+            "CARD-SECRET",
+            "REPLY-SECRET",
+            "HEARD-SECRET",
+        ];
         let daemon = test_api("conn-no-content", FakeVerifier::default());
         // Another client's agent: a title from its prompt, a question on
         // the deck and a reply.
@@ -995,11 +1003,17 @@ pub(crate) mod tests {
         }
         assert!(blind.contains("\"content\":false"), "honoured, and said so");
         assert!(blind.contains("\"redacted\":true"), "{blind}");
-        assert!(blind.contains("\"name\":\"api\""), "state still shows: {blind}");
+        assert!(
+            blind.contains("\"name\":\"api\""),
+            "state still shows: {blind}"
+        );
 
         let seeing = shown(&daemon, &agent, other, None).await;
         for secret in SECRETS {
-            assert!(seeing.contains(secret), "{secret}: the default changed: {seeing}");
+            assert!(
+                seeing.contains(secret),
+                "{secret}: the default changed: {seeing}"
+            );
         }
         assert!(!seeing.contains("\"content\":false"), "{seeing}");
         let explicit = shown(&daemon, &agent, other, Some(true)).await;

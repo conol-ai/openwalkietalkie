@@ -24,10 +24,10 @@
 pub mod care;
 pub mod config;
 pub mod context;
-pub mod providers;
 pub mod device;
 pub mod firmware;
 pub mod grokbot;
+pub mod providers;
 pub mod service;
 
 use crate::cli::CtlFailure;
@@ -273,7 +273,10 @@ pub(crate) mod testkit {
         }
 
         fn read_key(&self, _prompt: &str) -> Result<String, String> {
-            self.key.borrow().clone().ok_or_else(|| "no key given".to_string())
+            self.key
+                .borrow()
+                .clone()
+                .ok_or_else(|| "no key given".to_string())
         }
     }
 

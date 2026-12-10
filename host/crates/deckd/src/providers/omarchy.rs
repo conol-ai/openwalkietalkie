@@ -176,7 +176,10 @@ pub fn status_output(program: &Path, timeout: Duration) -> Option<String> {
 pub fn discover_with(program: Option<&Path>, now_ms: u64) -> Option<Discovery> {
     let output = status_output(program?, TIMEOUT)?;
     let models = parse(&output)?;
-    Some(Discovery { at_ms: now_ms, models })
+    Some(Discovery {
+        at_ms: now_ms,
+        models,
+    })
 }
 
 /// Discover on this machine: `omarchy-models` on `PATH`.
@@ -285,7 +288,10 @@ mod tests {
     fn the_status_gives_the_text_models_and_their_endpoints_and_tolerates_the_rest() {
         let models = parse(STATUS).unwrap();
         assert_eq!(
-            models.iter().map(|m| (m.id.as_str(), m.endpoint.as_str())).collect::<Vec<_>>(),
+            models
+                .iter()
+                .map(|m| (m.id.as_str(), m.endpoint.as_str()))
+                .collect::<Vec<_>>(),
             [
                 ("qwen3.6-35b-a3b-llamacpp", "http://127.0.0.1:11436/v1"),
                 ("qwen3.8-27b-gufo", "http://127.0.0.1:11435/v1"),
@@ -294,7 +300,16 @@ mod tests {
         );
         assert!(models[1].running() && !models[0].running());
         assert_eq!(models[1].name.as_deref(), Some("Qwen 3.8 27B"));
-        for nothing in ["", "   ", "{}", "[]", "{\"models\": {}}", "{\"models\": []}", "not json", "{\"models\": {\"a\": {\"endpoint\": \"ftp://x\"}}}"] {
+        for nothing in [
+            "",
+            "   ",
+            "{}",
+            "[]",
+            "{\"models\": {}}",
+            "{\"models\": []}",
+            "not json",
+            "{\"models\": {\"a\": {\"endpoint\": \"ftp://x\"}}}",
+        ] {
             assert_eq!(parse(nothing), None, "{nothing:?}");
         }
     }
@@ -315,14 +330,29 @@ mod tests {
         let found = |bin: &Path| discover_with(find(bin.as_os_str()).as_deref(), 7);
         let dir = TestDir::new("omarchy-status");
         std::fs::write(dir.path().join("status.json"), STATUS).unwrap();
-        let bin = script(&dir, &format!("[ \"$1 $2\" = \"status --json\" ] || exit 2\ncat '{}'", dir.path().join("status.json").display()));
+        let bin = script(
+            &dir,
+            &format!(
+                "[ \"$1 $2\" = \"status --json\" ] || exit 2\ncat '{}'",
+                dir.path().join("status.json").display()
+            ),
+        );
         let discovery = found(&bin).expect("discovered");
         assert_eq!((discovery.at_ms, discovery.models.len()), (7, 2));
-        assert_eq!(discovery.endpoint("qwen3.8-27b-gufo"), Some("http://127.0.0.1:11435/v1"));
+        assert_eq!(
+            discovery.endpoint("qwen3.8-27b-gufo"),
+            Some("http://127.0.0.1:11435/v1")
+        );
         for (name, body) in [
             ("omarchy-silent", "exit 0"),
-            ("omarchy-fails", "echo '{\"models\":{\"a\":{\"endpoint\":\"http://127.0.0.1:1/v1\"}}}'; exit 1"),
-            ("omarchy-garbage", "echo 'Models: qwen3 (running) at 127.0.0.1:11435'"),
+            (
+                "omarchy-fails",
+                "echo '{\"models\":{\"a\":{\"endpoint\":\"http://127.0.0.1:1/v1\"}}}'; exit 1",
+            ),
+            (
+                "omarchy-garbage",
+                "echo 'Models: qwen3 (running) at 127.0.0.1:11435'",
+            ),
             ("omarchy-slow", "sleep 10"),
         ] {
             let dir = TestDir::new(name);
@@ -339,13 +369,19 @@ mod tests {
         let dir = TestDir::new("omarchy-cache");
         let data = dir.path().to_path_buf();
         let paths = Paths::from_data_dir(data.clone(), data.join("logs"), data.join("caches"));
-        let discovery = Discovery { at_ms: 9, models: parse(STATUS).unwrap() };
+        let discovery = Discovery {
+            at_ms: 9,
+            models: parse(STATUS).unwrap(),
+        };
         refresh(&paths, Some(discovery.clone()));
         assert_eq!(cached(&paths), Some(discovery));
         refresh(&paths, None);
         assert_eq!(cached(&paths), None, "nothing found: the provider is gone");
         std::fs::write(dir.path().join("key"), "  local-key-1234 \n").unwrap();
-        assert_eq!(key_at(&dir.path().join("key")).as_deref(), Some("local-key-1234"));
+        assert_eq!(
+            key_at(&dir.path().join("key")).as_deref(),
+            Some("local-key-1234")
+        );
         assert_eq!(key_at(&dir.path().join("absent")), None);
     }
 }

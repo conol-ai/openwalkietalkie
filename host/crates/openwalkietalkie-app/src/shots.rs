@@ -892,7 +892,10 @@ fn keys_named(value: Option<&str>) -> Vec<Vec<String>> {
 /// [`SIZE_ENV`]'s `WxH`.
 fn size_named(size: &str) -> Option<(f32, f32)> {
     let (width, height) = size.split_once('x')?;
-    let (width, height) = (width.trim().parse::<f32>().ok()?, height.trim().parse::<f32>().ok()?);
+    let (width, height) = (
+        width.trim().parse::<f32>().ok()?,
+        height.trim().parse::<f32>().ok()?,
+    );
     (width > 0. && height > 0.).then_some((width, height))
 }
 
@@ -1279,7 +1282,16 @@ mod tests {
         let labels: Vec<&str> = keys.iter().map(|key| key.label.as_str()).collect();
         assert_eq!(
             labels,
-            ["build", "test", "deploy", "git push", "screenshot", "lock", "mute", "term"]
+            [
+                "build",
+                "test",
+                "deploy",
+                "git push",
+                "screenshot",
+                "lock",
+                "mute",
+                "term"
+            ]
         );
         assert_eq!(keys[4].binding, None);
         assert_eq!(keys[4].keys.as_deref(), Some("shift+cmd+4"));
@@ -1325,7 +1337,12 @@ mod tests {
             (Link::Offline, SessionState::Absent)
         );
         assert_eq!(
-            (device.fw.as_deref(), device.face, device.transport, device.battery),
+            (
+                device.fw.as_deref(),
+                device.face,
+                device.transport,
+                device.battery
+            ),
             (None, None, None, None)
         );
         let last = device.last.as_ref().unwrap();
@@ -1400,7 +1417,10 @@ mod tests {
         // By cable, the charge and the face unsaid.
         let unknown = fixture(Scene::DeckUnknown).mirror.device;
         assert_eq!(unknown.transport, Some(Transport::Usb));
-        assert_eq!((unknown.battery, unknown.charging, unknown.face), (None, None, None));
+        assert_eq!(
+            (unknown.battery, unknown.charging, unknown.face),
+            (None, None, None)
+        );
         // The strip full: eight faces, Omarchy second.
         let full = fixture(Scene::FacesFull).mirror;
         assert_eq!(full.faces.len(), 8);
@@ -1426,6 +1446,9 @@ mod tests {
         let offline = offline_snapshot();
         let list = attention(&offline, true, board_now(), &none);
         let menu = MenuModel::of(&offline, true, absent, None, &list, Language::English);
-        assert_eq!((menu.icon, menu.status.as_str()), (IconState::NotLinked, "Not linked"));
+        assert_eq!(
+            (menu.icon, menu.status.as_str()),
+            (IconState::NotLinked, "Not linked")
+        );
     }
 }

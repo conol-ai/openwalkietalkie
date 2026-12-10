@@ -110,7 +110,11 @@ fn windows_of(app: &str) -> Vec<Hwnd> {
         .collect();
     app_windows()
         .into_iter()
-        .filter(|(_, pid)| names.get(pid).is_some_and(|name| name.eq_ignore_ascii_case(app)))
+        .filter(|(_, pid)| {
+            names
+                .get(pid)
+                .is_some_and(|name| name.eq_ignore_ascii_case(app))
+        })
         .map(|(window, _)| window)
         .collect()
 }
@@ -133,7 +137,10 @@ fn foreground_app() -> Option<String> {
         GetWindowThreadProcessId(window, &mut pid);
         pid
     };
-    crate::winproc::snapshot().into_iter().find(|e| e.pid == pid).map(|e| e.name)
+    crate::winproc::snapshot()
+        .into_iter()
+        .find(|e| e.pid == pid)
+        .map(|e| e.name)
 }
 
 /// Bring the front-most window of `app` forward, restoring it if it was
@@ -175,14 +182,26 @@ fn key(vk: u16, up: bool, extended: bool) -> Input {
     }
     Input {
         kind: INPUT_KEYBOARD,
-        ki: KeybdInput { vk, scan: 0, flags, time: 0, extra: 0 },
+        ki: KeybdInput {
+            vk,
+            scan: 0,
+            flags,
+            time: 0,
+            extra: 0,
+        },
         _mouse_tail: 0,
     }
 }
 
 fn send(inputs: &[Input]) -> Result<(), String> {
     // SAFETY: `inputs` is a slice of well-formed keyboard INPUTs.
-    let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<Input>() as i32) };
+    let sent = unsafe {
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            std::mem::size_of::<Input>() as i32,
+        )
+    };
     if sent as usize == inputs.len() {
         Ok(())
     } else {
@@ -277,21 +296,21 @@ pub fn virtual_key(mac: u16) -> Option<(u16, bool)> {
         44 => plain(0xBF), // slash: VK_OEM_2
         45 => plain(b'N'.into()),
         46 => plain(b'M'.into()),
-        47 => plain(0xBE), // period
-        48 => plain(0x09), // tab
-        49 => plain(0x20), // space
-        50 => plain(0xC0), // grave: VK_OEM_3
-        51 => plain(0x08), // backspace
-        53 => plain(0x1B), // esc
-        96 => plain(0x74),  // f5
-        97 => plain(0x75),  // f6
-        98 => plain(0x76),  // f7
-        99 => plain(0x72),  // f3
-        100 => plain(0x77), // f8
-        101 => plain(0x78), // f9
-        103 => plain(0x7A), // f11
-        109 => plain(0x79), // f10
-        111 => plain(0x7B), // f12
+        47 => plain(0xBE),     // period
+        48 => plain(0x09),     // tab
+        49 => plain(0x20),     // space
+        50 => plain(0xC0),     // grave: VK_OEM_3
+        51 => plain(0x08),     // backspace
+        53 => plain(0x1B),     // esc
+        96 => plain(0x74),     // f5
+        97 => plain(0x75),     // f6
+        98 => plain(0x76),     // f7
+        99 => plain(0x72),     // f3
+        100 => plain(0x77),    // f8
+        101 => plain(0x78),    // f9
+        103 => plain(0x7A),    // f11
+        109 => plain(0x79),    // f10
+        111 => plain(0x7B),    // f12
         115 => extended(0x24), // home
         116 => extended(0x21), // pageup
         117 => extended(0x2E), // delete (forward)
@@ -331,7 +350,10 @@ mod tests {
 
     #[test]
     fn command_and_control_are_one_ctrl() {
-        assert_eq!(modifiers(true, true, false, true), vec![VK_CONTROL, VK_SHIFT]);
+        assert_eq!(
+            modifiers(true, true, false, true),
+            vec![VK_CONTROL, VK_SHIFT]
+        );
         assert_eq!(modifiers(false, false, true, false), vec![VK_MENU]);
     }
 
@@ -339,8 +361,10 @@ mod tests {
     fn this_desktop_has_app_windows_named_by_their_programs() {
         // Whatever is open on the machine running the test: each listed
         // window's program is found again by its name.
-        let names: HashMap<u32, String> =
-            crate::winproc::snapshot().into_iter().map(|e| (e.pid, e.name)).collect();
+        let names: HashMap<u32, String> = crate::winproc::snapshot()
+            .into_iter()
+            .map(|e| (e.pid, e.name))
+            .collect();
         for pid in windowed_pids() {
             if let Some(name) = names.get(&pid) {
                 assert!(running(name), "{name}");

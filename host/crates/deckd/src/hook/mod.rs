@@ -155,8 +155,10 @@ pub fn run(
     };
     if which == Which::ClaudeStatusline && payload.get("rate_limits").is_some() {
         if let Some(object) = payload.as_object_mut() {
-            object.insert("_openwalkietalkie_account".into(),
-                serde_json::json!(crate::usage::claude::statusline_account()));
+            object.insert(
+                "_openwalkietalkie_account".into(),
+                serde_json::json!(crate::usage::claude::statusline_account()),
+            );
         }
     }
     let walk = walk::from_process();
@@ -340,7 +342,10 @@ fn split_command(rest: &[String]) -> Option<(&str, Vec<&str>)> {
 /// `cmd.exe /c` runs it as Windows would. An argv (several words) runs as
 /// it is.
 #[cfg(windows)]
-fn windows_shell<'a>(program: &'a str, args: Vec<&'a str>) -> (std::borrow::Cow<'a, str>, Vec<&'a str>) {
+fn windows_shell<'a>(
+    program: &'a str,
+    args: Vec<&'a str>,
+) -> (std::borrow::Cow<'a, str>, Vec<&'a str>) {
     if program != "/bin/sh" {
         return (program.into(), args);
     }
@@ -357,11 +362,16 @@ fn windows_shell<'a>(program: &'a str, args: Vec<&'a str>) -> (std::borrow::Cow<
 fn git_bash() -> Option<std::path::PathBuf> {
     use std::path::PathBuf;
     let file = |p: PathBuf| p.is_file().then_some(p);
-    if let Some(named) = std::env::var_os("CLAUDE_CODE_GIT_BASH_PATH").map(PathBuf::from).and_then(file) {
+    if let Some(named) = std::env::var_os("CLAUDE_CODE_GIT_BASH_PATH")
+        .map(PathBuf::from)
+        .and_then(file)
+    {
         return Some(named);
     }
     for root in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
-        if let Some(found) = std::env::var_os(root).and_then(|r| file(PathBuf::from(r).join(r"Git\bin\bash.exe"))) {
+        if let Some(found) =
+            std::env::var_os(root).and_then(|r| file(PathBuf::from(r).join(r"Git\bin\bash.exe")))
+        {
             return Some(found);
         }
     }
@@ -370,9 +380,14 @@ fn git_bash() -> Option<std::path::PathBuf> {
     {
         return Some(found);
     }
-    let system = std::env::var_os("SystemRoot").map(|s| PathBuf::from(s).to_string_lossy().to_lowercase());
+    let system =
+        std::env::var_os("SystemRoot").map(|s| PathBuf::from(s).to_string_lossy().to_lowercase());
     std::env::split_paths(&std::env::var_os("PATH")?)
-        .filter(|dir| system.as_deref().is_none_or(|s| !dir.to_string_lossy().to_lowercase().starts_with(s)))
+        .filter(|dir| {
+            system
+                .as_deref()
+                .is_none_or(|s| !dir.to_string_lossy().to_lowercase().starts_with(s))
+        })
         .find_map(|dir| file(dir.join("bash.exe")))
 }
 

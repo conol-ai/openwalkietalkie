@@ -301,7 +301,9 @@ impl Default for ReaderCell {
 
 impl std::fmt::Debug for ReaderCell {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("ReaderCell").field(&*self.0.borrow()).finish()
+        f.debug_tuple("ReaderCell")
+            .field(&*self.0.borrow())
+            .finish()
     }
 }
 
@@ -577,15 +579,35 @@ pub async fn handle(
         }
     }
     if kind == AdapterKind::Claude {
-        if let (Some(agent), Some(model)) = (ctx.agent.clone(), call.payload.get("model").and_then(|m|
-            m.get("display_name").or_else(|| m.get("id")).and_then(serde_json::Value::as_str))) {
+        if let (Some(agent), Some(model)) = (
+            ctx.agent.clone(),
+            call.payload.get("model").and_then(|m| {
+                m.get("display_name")
+                    .or_else(|| m.get("id"))
+                    .and_then(serde_json::Value::as_str)
+            }),
+        ) {
             let controls = deck_model::session_controls::SessionControls {
                 model: model.into(),
-                effort: call.payload.get("effort").and_then(serde_json::Value::as_str).unwrap_or_default().into(),
-                note: "Use /model or /effort in Claude Code. Channels does not enable these controls.".into(),
+                effort: call
+                    .payload
+                    .get("effort")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .into(),
+                note:
+                    "Use /model or /effort in Claude Code. Channels does not enable these controls."
+                        .into(),
                 ..Default::default()
             };
-            let _ = core.send(crate::core::CoreMsg::SessionControls { agent, session, settled: false, controls }).await;
+            let _ = core
+                .send(crate::core::CoreMsg::SessionControls {
+                    agent,
+                    session,
+                    settled: false,
+                    controls,
+                })
+                .await;
         }
     }
     match adapter.ingest(&call.payload, &ctx) {
@@ -868,7 +890,10 @@ mod tests {
         assert!(adapters.reads(&one) && !adapters.reader().lazy());
         let mut follower = adapters.watch_reader();
         adapters.set_gate(Gate::shut());
-        assert!(!follower.has_changed().unwrap(), "the gate is not the reader");
+        assert!(
+            !follower.has_changed().unwrap(),
+            "the gate is not the reader"
+        );
         let only_one = Reader::only([one.clone()].into());
         assert!(adapters.set_reader(only_one.clone()));
         assert!(!adapters.set_reader(only_one.clone()), "the same sessions");

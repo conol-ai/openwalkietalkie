@@ -165,7 +165,81 @@ pub struct MacroKey {
 
 /// The keys a keystroke may name, as the deck's `KEYS` table names them
 /// (the firmware's `msg::KEYS`, checked equal by a contract test).
-pub const KEYSTROKE_KEYS: &[&str] = &["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "up", "down", "left", "right", "enter", "esc", "tab", "space", "backspace", "delete", "home", "end", "pageup", "pagedown", "minus", "equal", "lbracket", "rbracket", "backslash", "semicolon", "quote", "comma", "period", "slash", "grave"];
+pub const KEYSTROKE_KEYS: &[&str] = &[
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g",
+    "h",
+    "i",
+    "j",
+    "k",
+    "l",
+    "m",
+    "n",
+    "o",
+    "p",
+    "q",
+    "r",
+    "s",
+    "t",
+    "u",
+    "v",
+    "w",
+    "x",
+    "y",
+    "z",
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "f1",
+    "f2",
+    "f3",
+    "f4",
+    "f5",
+    "f6",
+    "f7",
+    "f8",
+    "f9",
+    "f10",
+    "f11",
+    "f12",
+    "up",
+    "down",
+    "left",
+    "right",
+    "enter",
+    "esc",
+    "tab",
+    "space",
+    "backspace",
+    "delete",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
+    "minus",
+    "equal",
+    "lbracket",
+    "rbracket",
+    "backslash",
+    "semicolon",
+    "quote",
+    "comma",
+    "period",
+    "slash",
+    "grave",
+];
 
 /// `ctrl+opt+shift+cmd+<key>`: modifiers in any order (`alt` = `opt`),
 /// exactly one key of `KEYSTROKE_KEYS`.
@@ -229,11 +303,20 @@ pub struct SystemStatus {
     pub sample: u32,
 }
 impl SystemStatus {
-    pub const EMPTY: Self = Self { cpu: None, gpu: None, memory_used_mib: 0,
-        memory_total_mib: 0, disk_free_mib: 0, disk_total_mib: 0, sample: 0 };
+    pub const EMPTY: Self = Self {
+        cpu: None,
+        gpu: None,
+        memory_used_mib: 0,
+        memory_total_mib: 0,
+        disk_free_mib: 0,
+        disk_total_mib: 0,
+        sample: 0,
+    };
     pub fn valid(&self) -> bool {
-        self.cpu.is_none_or(|v| v <= 100) && self.gpu.is_none_or(|v| v <= 100)
-            && self.memory_used_mib <= self.memory_total_mib && self.disk_free_mib <= self.disk_total_mib
+        self.cpu.is_none_or(|v| v <= 100)
+            && self.gpu.is_none_or(|v| v <= 100)
+            && self.memory_used_mib <= self.memory_total_mib
+            && self.disk_free_mib <= self.disk_total_mib
     }
 }
 
@@ -445,8 +528,20 @@ pub struct SessionMenu {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "m", rename_all = "snake_case")]
 pub enum HostLine {
-    Language { value: u8, revision: u32 },
-    Image { slot: u8, rev: u16, index: u8, offset: u16, total: u16, width: u16, height: u16, data: String },
+    Language {
+        value: u8,
+        revision: u32,
+    },
+    Image {
+        slot: u8,
+        rev: u16,
+        index: u8,
+        offset: u16,
+        total: u16,
+        width: u16,
+        height: u16,
+        data: String,
+    },
     SessionMenu(SessionMenu),
     Hello {
         sid: u32,
@@ -594,10 +689,24 @@ impl HostLine {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "m", rename_all = "snake_case")]
 pub enum DeviceLine {
-    Language { value: u8, revision: u32 },
-    Image { slot: u8, rev: u16, index: u8, offset: u16 },
+    Language {
+        value: u8,
+        revision: u32,
+    },
+    Image {
+        slot: u8,
+        rev: u16,
+        index: u8,
+        offset: u16,
+    },
     /// choice 255 requests a page; other choices require the displayed revision.
-    Session { slot: u8, field: u8, page: u8, rev: u16, choice: u8 },
+    Session {
+        slot: u8,
+        field: u8,
+        page: u8,
+        rev: u16,
+        choice: u8,
+    },
     Hello {
         v: u8,
         fw: String,
@@ -680,7 +789,11 @@ pub enum DeviceLine {
         first: u16,
     },
     /// Toggle a tool row; stale document revisions are ignored.
-    Tool { slot: u8, id: u16, index: u8 },
+    Tool {
+        slot: u8,
+        id: u16,
+        index: u8,
+    },
     Refresh {
         what: String,
     },
@@ -858,7 +971,11 @@ mod tests {
     fn strip(faces: &[(u8, Template)]) -> Vec<FaceEntry> {
         faces
             .iter()
-            .map(|&(f, t)| FaceEntry { f, t, n: format!("{t:?}") })
+            .map(|&(f, t)| FaceEntry {
+                f,
+                t,
+                n: format!("{t:?}"),
+            })
             .collect()
     }
 
@@ -886,7 +1003,14 @@ mod tests {
             (5, Settings),
         ]);
         let mut full = board.clone();
-        full.insert(1, FaceEntry { f: 2, t: Omarchy, n: "Omarchy".into() });
+        full.insert(
+            1,
+            FaceEntry {
+                f: 2,
+                t: Omarchy,
+                n: "Omarchy".into(),
+            },
+        );
         assert_eq!(full.len(), STRIP_MAX);
         // The barest strip, and the most Macropads and Timers, any ids.
         let bare = strip(&[(8, Agents), (1, Settings)]);
@@ -910,8 +1034,16 @@ mod tests {
         use Template::{Agents, Arcade, Macropad, Settings, Timer, Usage};
         let blank = |n: &str| {
             vec![
-                FaceEntry { f: 1, t: Agents, n: n.into() },
-                FaceEntry { f: 5, t: Settings, n: "Settings".into() },
+                FaceEntry {
+                    f: 1,
+                    t: Agents,
+                    n: n.into(),
+                },
+                FaceEntry {
+                    f: 5,
+                    t: Settings,
+                    n: "Settings".into(),
+                },
             ]
         };
         let nine: Vec<(u8, Template)> = (1..=9).map(|f| (f, Usage)).collect();
@@ -939,21 +1071,33 @@ mod tests {
             // The ends.
             (Vec::new(), "agents first"),
             (strip(&[(5, Settings)]), "agents first"),
-            (strip(&[(4, Usage), (1, Agents), (5, Settings)]), "agents first"),
+            (
+                strip(&[(4, Usage), (1, Agents), (5, Settings)]),
+                "agents first",
+            ),
             (strip(&[(1, Agents)]), "settings last"),
             (strip(&[(1, Agents), (4, Usage)]), "settings last"),
-            (strip(&[(1, Agents), (5, Settings), (4, Usage)]), "settings last"),
+            (
+                strip(&[(1, Agents), (5, Settings), (4, Usage)]),
+                "settings last",
+            ),
             // Neither end in between.
             (strip(&[(1, Agents), (2, Agents), (5, Settings)]), inside),
             (strip(&[(1, Agents), (6, Settings), (5, Settings)]), inside),
             // The Macropads and the Timer.
             (strip(&pads), "max 3 macropads"),
-            (strip(&[(1, Agents), (7, Timer), (8, Timer), (5, Settings)]), "max 1 timer"),
+            (
+                strip(&[(1, Agents), (7, Timer), (8, Timer), (5, Settings)]),
+                "max 1 timer",
+            ),
             // Several at once.
             (strip(&[(0, Settings), (0, Settings)]), "f 1..=8"),
             (strip(&[(4, Usage), (4, Usage)]), "duplicate f"),
             (strip(&[(5, Settings), (1, Agents)]), "agents first"),
-            (strip(&[(1, Agents), (5, Settings), (2, Agents), (6, Arcade)]), "settings last"),
+            (
+                strip(&[(1, Agents), (5, Settings), (2, Agents), (6, Arcade)]),
+                "settings last",
+            ),
             (strip(&pads_and_timers), "max 3 macropads"),
         ] {
             assert_eq!(strip_problem(&list), Some(why), "{list:?}");

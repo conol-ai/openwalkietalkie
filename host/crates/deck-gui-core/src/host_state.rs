@@ -22,8 +22,8 @@ use crate::events::{ApiEvent, AppEvent};
 use crate::ApiClient;
 use deck_model::{
     EventKind, FaceEntry, Focus, LastLinked, Link, LinkDrop, MacroKey, MacroLayout, Permission,
-    Principal, Route, SessionState, SetKey, Settings, Snapshot, Speaking,
-    Transport, Ts, Usage, VoiceTransport,
+    Principal, Route, SessionState, SetKey, Settings, Snapshot, Speaking, Transport, Ts, Usage,
+    VoiceTransport,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -254,7 +254,9 @@ pub enum UiAction {
     /// loaded, and the download in flight (§7.6).
     SttStatus,
     FirmwareStatus,
-    FirmwareCheck { force: bool },
+    FirmwareCheck {
+        force: bool,
+    },
     FirmwareInstall {
         board: String,
         serial: String,
@@ -354,14 +356,19 @@ pub enum UiAction {
         base_url: Option<String>,
     },
     /// `providers.remove{id, force}`.
-    ProvidersRemove { id: String, force: bool },
+    ProvidersRemove {
+        id: String,
+        force: bool,
+    },
     /// `providers.key.set{provider, key}` — the reply is the key's hint.
     ProvidersKeySet {
         provider: String,
         key: crate::care::BotKey,
     },
     /// `providers.key.clear{provider}`.
-    ProvidersKeyClear { provider: String },
+    ProvidersKeyClear {
+        provider: String,
+    },
     /// `providers.test{provider, model?}` — `ok`, `no_key`, `bad_key`,
     /// `unreachable`, `wrong_model` or `failed`.
     ProvidersTest {
@@ -369,7 +376,9 @@ pub enum UiAction {
         model: Option<String>,
     },
     /// `providers.refresh{provider}` — its own model list, fetched.
-    ProvidersRefresh { provider: String },
+    ProvidersRefresh {
+        provider: String,
+    },
     /// `care.test.question` — a test question on the deck. Answers at once
     /// with `sent` or `no_deck`; the outcome is read later with
     /// [`UiAction::TestStatus`].
@@ -438,7 +447,9 @@ impl UiAction {
                 serde_json::json!({"patch": {key: value.json()}}),
             ),
             UiAction::ServiceStop => ("service.stop", serde_json::json!({})),
-            UiAction::ServiceRestartWhenIdle => ("service.restart", serde_json::json!({"when_idle":true})),
+            UiAction::ServiceRestartWhenIdle => {
+                ("service.restart", serde_json::json!({"when_idle":true}))
+            }
             UiAction::ServiceRestart => ("service.restart", serde_json::json!({})),
             UiAction::LogTail { lines, level } => (
                 "log.tail",
@@ -447,7 +458,9 @@ impl UiAction {
             UiAction::VoiceEngines => ("voice.engines", serde_json::json!({})),
             UiAction::VoiceTest { what } => ("voice.test", serde_json::json!({"what": what})),
             UiAction::FirmwareStatus => ("firmware.status", serde_json::json!({})),
-            UiAction::FirmwareCheck { force } => ("firmware.check", serde_json::json!({"force": force})),
+            UiAction::FirmwareCheck { force } => {
+                ("firmware.check", serde_json::json!({"force": force}))
+            }
             UiAction::FirmwareInstall {
                 board,
                 serial,
@@ -526,22 +539,26 @@ impl UiAction {
                 }
                 ("providers.add", params)
             }
-            UiAction::ProvidersRemove { id, force } => {
-                ("providers.remove", serde_json::json!({"id": id, "force": force}))
-            }
+            UiAction::ProvidersRemove { id, force } => (
+                "providers.remove",
+                serde_json::json!({"id": id, "force": force}),
+            ),
             UiAction::ProvidersKeySet { provider, key } => (
                 "providers.key.set",
                 serde_json::json!({"provider": provider, "key": key.reveal()}),
             ),
-            UiAction::ProvidersKeyClear { provider } => {
-                ("providers.key.clear", serde_json::json!({"provider": provider}))
-            }
-            UiAction::ProvidersTest { provider, model } => {
-                ("providers.test", serde_json::json!({"provider": provider, "model": model}))
-            }
-            UiAction::ProvidersRefresh { provider } => {
-                ("providers.refresh", serde_json::json!({"provider": provider}))
-            }
+            UiAction::ProvidersKeyClear { provider } => (
+                "providers.key.clear",
+                serde_json::json!({"provider": provider}),
+            ),
+            UiAction::ProvidersTest { provider, model } => (
+                "providers.test",
+                serde_json::json!({"provider": provider, "model": model}),
+            ),
+            UiAction::ProvidersRefresh { provider } => (
+                "providers.refresh",
+                serde_json::json!({"provider": provider}),
+            ),
             UiAction::TestQuestion => ("care.test.question", serde_json::json!({})),
             UiAction::TestVoice => ("care.test.voice", serde_json::json!({})),
             UiAction::TestSay => ("care.test.say", serde_json::json!({})),
@@ -736,7 +753,9 @@ impl HostState {
         self.backoff.reset();
         self.seen = true;
         if reconnected {
-            vec![HostEffect::Toast(self.ui_language().text("Service reconnected").into())]
+            vec![HostEffect::Toast(
+                self.ui_language().text("Service reconnected").into(),
+            )]
         } else {
             Vec::new()
         }
@@ -751,7 +770,11 @@ impl HostState {
         // A state.get reply can cross a newer live event on the UI bus.
         // Preserve that event's language (and the rest of the newer mirror).
         if snapshot.rev < self.mirror.rev {
-            return if self.resyncing { vec![HostEffect::StateGet] } else { Vec::new() };
+            return if self.resyncing {
+                vec![HostEffect::StateGet]
+            } else {
+                Vec::new()
+            };
         }
         self.mirror = without_sessions(snapshot);
         self.resyncing = false;
@@ -895,9 +918,10 @@ impl HostState {
             EventKind::PermChanged => return self.fold_permissions(data),
             EventKind::DeviceLink => {
                 let device = &mut self.mirror.device;
-                let link =
-                    serde_json::from_value::<Link>(data.get("link").cloned().unwrap_or(Value::Null))
-                        .ok();
+                let link = serde_json::from_value::<Link>(
+                    data.get("link").cloned().unwrap_or(Value::Null),
+                )
+                .ok();
                 if let Some(link) = link {
                     device.link = link;
                 }
@@ -1006,7 +1030,11 @@ impl HostState {
                     self.mirror.device.settings.set(key, value);
                     self.mirror.settings.set(key, value);
                     if key == SetKey::Language && key.accepts(value) {
-                        if let Some(revision) = data.get("rev").and_then(Value::as_u64).and_then(|rev| u32::try_from(rev).ok()) {
+                        if let Some(revision) = data
+                            .get("rev")
+                            .and_then(Value::as_u64)
+                            .and_then(|rev| u32::try_from(rev).ok())
+                        {
                             self.mirror.device.settings.language_revision = revision;
                             self.mirror.settings.language_revision = revision;
                         }
@@ -1029,7 +1057,11 @@ impl HostState {
             }
             EventKind::ServiceShutdown => {
                 self.mirror.service.degraded = Some(SHUTTING_DOWN.into());
-                return vec![HostEffect::Toast(self.ui_language().text("The service is shutting down").into())];
+                return vec![HostEffect::Toast(
+                    self.ui_language()
+                        .text("The service is shutting down")
+                        .into(),
+                )];
             }
             // Never a session: an agent and its slot, card, reply and chat,
             // an order and its failure, a confirmation, the focus on an
@@ -1071,8 +1103,12 @@ impl HostState {
                     session: None,
                     utterance: string_of(data, "utterance").unwrap_or_default(),
                     live: state == "listening",
-                    since: event.ts, device_press: None,
-                    companion: data.get("companion").and_then(Value::as_bool).unwrap_or(false),
+                    since: event.ts,
+                    device_press: None,
+                    companion: data
+                        .get("companion")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
                 });
             }
             "finalizing" | "aborted" | "ended" => {
@@ -1141,7 +1177,9 @@ impl HostState {
             return Vec::new();
         }
         let Some(reason) = reason else {
-            return vec![HostEffect::Toast(self.ui_language().text("The service recovered").into())];
+            return vec![HostEffect::Toast(
+                self.ui_language().text("The service recovered").into(),
+            )];
         };
         // §4.1's two port words: another program holds the TCP door's port,
         // or holds it and answers on it. Either way the local API is closed
@@ -1162,7 +1200,10 @@ impl HostState {
                 &[&port.to_string(), &who],
             ))];
         }
-        vec![HostEffect::Toast(self.ui_language().format("Service degraded: {0}", &[&reason]))]
+        vec![HostEffect::Toast(
+            self.ui_language()
+                .format("Service degraded: {0}", &[&reason]),
+        )]
     }
 }
 
@@ -1536,7 +1577,11 @@ mod tests {
     fn the_care_actions_are_the_methods_the_contract_names_and_carry_only_their_own_params() {
         for (action, method, params) in [
             (UiAction::SourcesList, "sources.list", serde_json::json!({})),
-            (UiAction::GrokbotStatus, "grokbot.status", serde_json::json!({})),
+            (
+                UiAction::GrokbotStatus,
+                "grokbot.status",
+                serde_json::json!({}),
+            ),
             (
                 UiAction::GrokbotAdd {
                     name: "Research".into(),
@@ -1555,36 +1600,118 @@ mod tests {
                 "grokbot.add",
                 serde_json::json!({"name": "Research", "webhook": "https://example.com/hook"}),
             ),
-            (UiAction::GrokbotRemove { bot: "research".into() }, "grokbot.remove", serde_json::json!({"bot": "research"})),
             (
-                UiAction::ContextKeySet { role: "edit".into(), key: crate::care::BotKey::new(" k-2 ") },
+                UiAction::GrokbotRemove {
+                    bot: "research".into(),
+                },
+                "grokbot.remove",
+                serde_json::json!({"bot": "research"}),
+            ),
+            (
+                UiAction::ContextKeySet {
+                    role: "edit".into(),
+                    key: crate::care::BotKey::new(" k-2 "),
+                },
                 "context.key.set",
                 serde_json::json!({"role": "edit", "key": "k-2"}),
             ),
-            (UiAction::ContextKeyClear { role: "scene".into() }, "context.key.clear", serde_json::json!({"role": "scene"})),
-            (UiAction::ProvidersList, "providers.list", serde_json::json!({})),
             (
-                UiAction::ProvidersAdd { id: "box".into(), kind: "custom".into(), base_url: Some("http://192.168.1.10:11434/v1".into()) },
+                UiAction::ContextKeyClear {
+                    role: "scene".into(),
+                },
+                "context.key.clear",
+                serde_json::json!({"role": "scene"}),
+            ),
+            (
+                UiAction::ProvidersList,
+                "providers.list",
+                serde_json::json!({}),
+            ),
+            (
+                UiAction::ProvidersAdd {
+                    id: "box".into(),
+                    kind: "custom".into(),
+                    base_url: Some("http://192.168.1.10:11434/v1".into()),
+                },
                 "providers.add",
                 serde_json::json!({"id": "box", "kind": "custom", "base_url": "http://192.168.1.10:11434/v1"}),
             ),
-            (UiAction::ProvidersAdd { id: "or".into(), kind: "openrouter".into(), base_url: None }, "providers.add", serde_json::json!({"id": "or", "kind": "openrouter"})),
-            (UiAction::ProvidersRemove { id: "or".into(), force: false }, "providers.remove", serde_json::json!({"id": "or", "force": false})),
             (
-                UiAction::ProvidersKeySet { provider: "or".into(), key: crate::care::BotKey::new("k-3") },
+                UiAction::ProvidersAdd {
+                    id: "or".into(),
+                    kind: "openrouter".into(),
+                    base_url: None,
+                },
+                "providers.add",
+                serde_json::json!({"id": "or", "kind": "openrouter"}),
+            ),
+            (
+                UiAction::ProvidersRemove {
+                    id: "or".into(),
+                    force: false,
+                },
+                "providers.remove",
+                serde_json::json!({"id": "or", "force": false}),
+            ),
+            (
+                UiAction::ProvidersKeySet {
+                    provider: "or".into(),
+                    key: crate::care::BotKey::new("k-3"),
+                },
                 "providers.key.set",
                 serde_json::json!({"provider": "or", "key": "k-3"}),
             ),
-            (UiAction::ProvidersKeyClear { provider: "or".into() }, "providers.key.clear", serde_json::json!({"provider": "or"})),
-            (UiAction::ProvidersTest { provider: "or".into(), model: None }, "providers.test", serde_json::json!({"provider": "or", "model": null})),
-            (UiAction::ProvidersRefresh { provider: "or".into() }, "providers.refresh", serde_json::json!({"provider": "or"})),
-            (UiAction::GrokbotTest { bot: "research".into() }, "grokbot.test", serde_json::json!({"bot": "research"})),
-            (UiAction::TestQuestion, "care.test.question", serde_json::json!({})),
-            (UiAction::TestVoice, "care.test.voice", serde_json::json!({})),
+            (
+                UiAction::ProvidersKeyClear {
+                    provider: "or".into(),
+                },
+                "providers.key.clear",
+                serde_json::json!({"provider": "or"}),
+            ),
+            (
+                UiAction::ProvidersTest {
+                    provider: "or".into(),
+                    model: None,
+                },
+                "providers.test",
+                serde_json::json!({"provider": "or", "model": null}),
+            ),
+            (
+                UiAction::ProvidersRefresh {
+                    provider: "or".into(),
+                },
+                "providers.refresh",
+                serde_json::json!({"provider": "or"}),
+            ),
+            (
+                UiAction::GrokbotTest {
+                    bot: "research".into(),
+                },
+                "grokbot.test",
+                serde_json::json!({"bot": "research"}),
+            ),
+            (
+                UiAction::TestQuestion,
+                "care.test.question",
+                serde_json::json!({}),
+            ),
+            (
+                UiAction::TestVoice,
+                "care.test.voice",
+                serde_json::json!({}),
+            ),
             (UiAction::TestSay, "care.test.say", serde_json::json!({})),
-            (UiAction::TestStatus, "care.test.status", serde_json::json!({})),
+            (
+                UiAction::TestStatus,
+                "care.test.status",
+                serde_json::json!({}),
+            ),
             (UiAction::CareChecks, "care.checks", serde_json::json!({})),
-            (UiAction::CareFootprint, "care.footprint", serde_json::json!({})),
+            (
+                UiAction::CareFootprint,
+                "care.footprint",
+                serde_json::json!({}),
+            ),
             // The two that write or delete are refused `{}` by the service,
             // so they always name what they act on.
             (

@@ -1649,9 +1649,19 @@ pub(crate) mod tests {
         let state = answer(&blind, 2);
         let card = &state["result"]["snapshot"]["agents"][&agent.0]["card"];
         assert_eq!(card["redacted"], true, "{blind}");
-        let (_, seeing) = http(port, "POST", "/v1/rpc", &[("Authorization", &bearer)], &body("")).await;
+        let (_, seeing) = http(
+            port,
+            "POST",
+            "/v1/rpc",
+            &[("Authorization", &bearer)],
+            &body(""),
+        )
+        .await;
         assert!(seeing.to_string().contains("CARD-SECRET"), "{seeing}");
-        assert!(answer(&seeing, 1)["result"].get("content").is_none(), "{seeing}");
+        assert!(
+            answer(&seeing, 1)["result"].get("content").is_none(),
+            "{seeing}"
+        );
         served.shutdown().await;
     }
 
@@ -2014,7 +2024,9 @@ pub(crate) mod tests {
                     title_source: None,
                     since: None,
                     name: None,
-                    meta: None, task: None, subagents: None,
+                    meta: None,
+                    task: None,
+                    subagents: None,
                 }),
             )
             .await

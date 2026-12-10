@@ -48,10 +48,12 @@ pub trait BotKeys: Send + Sync + std::fmt::Debug {
 #[must_use]
 pub fn home(paths: &Paths, no_device: bool) -> Arc<dyn BotKeys> {
     #[cfg(windows)]
-    if !no_device && crate::secrets::credential_store_applies(
-        paths,
-        std::env::var_os("LOCALAPPDATA").as_deref().map(Path::new),
-    ) {
+    if !no_device
+        && crate::secrets::credential_store_applies(
+            paths,
+            std::env::var_os("LOCALAPPDATA").as_deref().map(Path::new),
+        )
+    {
         return Arc::new(CredentialKeys);
     }
     #[cfg(target_os = "macos")]
@@ -92,7 +94,9 @@ impl BotKeys for CredentialKeys {
         use crate::secrets::KeyStore as _;
         credential(id).exists()
     }
-    fn word(&self) -> &'static str { "credential_manager" }
+    fn word(&self) -> &'static str {
+        "credential_manager"
+    }
 }
 
 /// The login Keychain: one generic password per bot.
@@ -204,7 +208,11 @@ impl FileKeys {
     fn read(&self) -> Result<KeyFile, StoreError> {
         match std::fs::read_to_string(&self.path) {
             Ok(text) => toml::from_str(&text).map_err(|e| {
-                StoreError::Refused(format!("{} is not valid: {}", self.path.display(), e.message()))
+                StoreError::Refused(format!(
+                    "{} is not valid: {}",
+                    self.path.display(),
+                    e.message()
+                ))
             }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(KeyFile::default()),
             Err(e) => Err(StoreError::Refused(format!("{}: {e}", self.path.display()))),
@@ -256,14 +264,20 @@ impl BotKeys for FileKeys {
         if key.is_empty() {
             return self.delete(id).map(drop);
         }
-        let _guard = self.lock.lock().map_err(|_| StoreError::Refused("poisoned".into()))?;
+        let _guard = self
+            .lock
+            .lock()
+            .map_err(|_| StoreError::Refused("poisoned".into()))?;
         let mut file = self.read()?;
         file.keys.insert(id.to_string(), key.to_string());
         self.write(&file)
     }
 
     fn delete(&self, id: &str) -> Result<bool, StoreError> {
-        let _guard = self.lock.lock().map_err(|_| StoreError::Refused("poisoned".into()))?;
+        let _guard = self
+            .lock
+            .lock()
+            .map_err(|_| StoreError::Refused("poisoned".into()))?;
         let mut file = self.read()?;
         let had = file.keys.remove(id).is_some();
         if had {
@@ -303,7 +317,10 @@ impl BotKeys for MemoryKeys {
     }
 
     fn delete(&self, id: &str) -> Result<bool, StoreError> {
-        Ok(self.0.lock().is_ok_and(|mut keys| keys.remove(id).is_some()))
+        Ok(self
+            .0
+            .lock()
+            .is_ok_and(|mut keys| keys.remove(id).is_some()))
     }
 
     fn exists(&self, id: &str) -> Result<bool, StoreError> {
@@ -351,7 +368,10 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
-            let mode = std::fs::metadata(dir.path().join(FILE)).unwrap().permissions().mode();
+            let mode = std::fs::metadata(dir.path().join(FILE))
+                .unwrap()
+                .permissions()
+                .mode();
             assert_eq!(mode & 0o777, 0o600);
         }
         // A blank key deletes; deleting twice says there was nothing.

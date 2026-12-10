@@ -143,7 +143,10 @@ fn the_voice_pins_are_exact_macos_gated_and_resolve_to_one_objc2() {
         .chain(["security-framework"])
     {
         let (gated, cfg) = if SHARED_WITH_LINUX.contains(&name) {
-            (&shared, "cfg(any(target_os = \"macos\", target_os = \"linux\"))")
+            (
+                &shared,
+                "cfg(any(target_os = \"macos\", target_os = \"linux\"))",
+            )
         } else {
             (&macos, "cfg(target_os = \"macos\")")
         };

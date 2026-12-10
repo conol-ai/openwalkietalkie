@@ -156,7 +156,14 @@ impl std::fmt::Debug for Settings {
         f.debug_struct("Settings")
             .field("enabled", &self.enabled)
             .field("provider", &self.provider_name)
-            .field("api_key", &if self.api_key.is_empty() { "(none)" } else { "(set)" })
+            .field(
+                "api_key",
+                &if self.api_key.is_empty() {
+                    "(none)"
+                } else {
+                    "(set)"
+                },
+            )
             .field("model", &self.model)
             .field("voices", &self.voices)
             .field("lang", &self.lang)
@@ -317,7 +324,13 @@ pub fn curl_config(req: &Request) -> String {
 /// The synthesis request for `text` in `voice` (a name or id the provider
 /// knows). `rate` is AVSpeech's, 0.5 being normal.
 #[must_use]
-pub fn speech_request(settings: &Settings, provider: Provider, text: &str, voice: &str, rate: f32) -> Request {
+pub fn speech_request(
+    settings: &Settings,
+    provider: Provider,
+    text: &str,
+    voice: &str,
+    rate: f32,
+) -> Request {
     let model = settings.model(provider);
     let speed = (rate / 0.5).clamp(0.25, 4.0);
     let speed_asked = (rate - 0.5).abs() > 0.05;
@@ -331,7 +344,11 @@ pub fn speech_request(settings: &Settings, provider: Provider, text: &str, voice
             });
             // Only the instructable models take `instructions`; `tts-1` and
             // `tts-1-hd` refuse the field.
-            if let Some(instruct) = settings.instruct.as_deref().filter(|_| !model.starts_with("tts-1")) {
+            if let Some(instruct) = settings
+                .instruct
+                .as_deref()
+                .filter(|_| !model.starts_with("tts-1"))
+            {
                 body["instructions"] = serde_json::Value::String(instruct.into());
             }
             if speed_asked {
@@ -352,8 +369,16 @@ pub fn speech_request(settings: &Settings, provider: Provider, text: &str, voice
             // `v3`); `eleven_multilingual_v2` refuses it. An `en-US` locale
             // is sent as ISO 639-1 `en`.
             let takes_lang = !model.contains("multilingual_v2") && !model.contains("monolingual");
-            if takes_lang && !settings.lang.is_empty() && !settings.lang.eq_ignore_ascii_case("auto") {
-                let code = settings.lang.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+            if takes_lang
+                && !settings.lang.is_empty()
+                && !settings.lang.eq_ignore_ascii_case("auto")
+            {
+                let code = settings
+                    .lang
+                    .split(['-', '_'])
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
                 if !code.is_empty() {
                     body["language_code"] = serde_json::Value::String(code);
                 }
@@ -392,10 +417,16 @@ pub fn voices_request(settings: &Settings) -> Request {
 /// for something that is not an HTTP answer.
 fn take_status(buf: &mut Vec<u8>) -> Result<Option<u16>, String> {
     loop {
-        let Some(end) = find(buf, b"\r\n\r\n").map(|i| (i, 4)).or_else(|| find(buf, b"\n\n").map(|i| (i, 2))) else {
+        let Some(end) = find(buf, b"\r\n\r\n")
+            .map(|i| (i, 4))
+            .or_else(|| find(buf, b"\n\n").map(|i| (i, 2)))
+        else {
             // Not an HTTP answer at all, and we can already tell.
             if buf.len() >= 5 && !buf.starts_with(b"HTTP/") {
-                return Err(format!("not an HTTP answer: {}", String::from_utf8_lossy(&buf[..buf.len().min(80)])));
+                return Err(format!(
+                    "not an HTTP answer: {}",
+                    String::from_utf8_lossy(&buf[..buf.len().min(80)])
+                ));
             }
             return Ok(None);
         };
@@ -489,7 +520,12 @@ impl TtsStop for Transfer {
 /// header block is in (or the failure, when it never is); after a 2xx the
 /// body streams to `chunks` as PCM, ending with [`TtsChunk::End`]. A
 /// refusal's body is in the `Err`.
-fn start(curl: &Path, req: &Request, status: Sender<Result<u16, String>>, chunks: Sender<TtsChunk>) -> Result<Arc<Transfer>, String> {
+fn start(
+    curl: &Path,
+    req: &Request,
+    status: Sender<Result<u16, String>>,
+    chunks: Sender<TtsChunk>,
+) -> Result<Arc<Transfer>, String> {
     let mut child = Command::new(curl)
         .arg("-K")
         .arg("-")
@@ -534,7 +570,12 @@ fn start(curl: &Path, req: &Request, status: Sender<Result<u16, String>>, chunks
 }
 
 /// The reader thread: the header block, then the body as PCM.
-fn read_answer(mut stdout: std::process::ChildStdout, status: &Sender<Result<u16, String>>, chunks: &Sender<TtsChunk>, transfer: &Arc<Transfer>) {
+fn read_answer(
+    mut stdout: std::process::ChildStdout,
+    status: &Sender<Result<u16, String>>,
+    chunks: &Sender<TtsChunk>,
+    transfer: &Arc<Transfer>,
+) {
     let mut buf = vec![0u8; 16 * 1024];
     let mut head: Vec<u8> = Vec::new();
     let mut code: Option<u16> = None;
@@ -672,7 +713,9 @@ fn eleven_id(list: &[ElevenVoice], wanted: &str) -> Option<String> {
 
 /// Something that is shaped like a voice id rather than a name.
 fn looks_like_id(s: &str) -> bool {
-    s.len() >= 16 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    s.len() >= 16
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 struct State {
@@ -757,7 +800,11 @@ impl CloudTts {
             cooldown_s = COOLDOWN.as_secs(),
             "cloud tts: the fallback engine speaks until the provider answers again"
         );
-        self.state.lock().unwrap().refused = Some((Instant::now() + COOLDOWN, settings.key_id(), why.to_string()));
+        self.state.lock().unwrap().refused = Some((
+            Instant::now() + COOLDOWN,
+            settings.key_id(),
+            why.to_string(),
+        ));
     }
 
     /// ElevenLabs' list for this key, fetched once.
@@ -773,7 +820,10 @@ impl CloudTts {
             return Err(error_text(status, &body));
         }
         let list = parse_voices(&body)?;
-        tracing::info!(voices = list.len(), "cloud tts: ElevenLabs voice list fetched");
+        tracing::info!(
+            voices = list.len(),
+            "cloud tts: ElevenLabs voice list fetched"
+        );
         self.state.lock().unwrap().eleven = Some((key_id, list.clone()));
         Ok(list)
     }
@@ -781,12 +831,18 @@ impl CloudTts {
     /// The voice to send for the request's: the agent's own when the
     /// provider has it, else one of the pool chosen for that name, stably
     /// (`SidecarTts::map_voice`'s rule).
-    fn resolve_voice(&self, settings: &Settings, provider: Provider, requested: Option<&str>) -> Result<String, String> {
+    fn resolve_voice(
+        &self,
+        settings: &Settings,
+        provider: Provider,
+        requested: Option<&str>,
+    ) -> Result<String, String> {
         let pool = settings.pool(provider);
         match provider {
             Provider::OpenAi => {
                 if let Some(name) = requested.map(str::trim).filter(|n| !n.is_empty()) {
-                    if let Some(known) = OPENAI_VOICES.iter().find(|v| v.eq_ignore_ascii_case(name)) {
+                    if let Some(known) = OPENAI_VOICES.iter().find(|v| v.eq_ignore_ascii_case(name))
+                    {
                         return Ok((*known).to_string());
                     }
                 }
@@ -802,10 +858,17 @@ impl CloudTts {
                 // The pool, as ids: what resolves, else the library's own.
                 let mut ids: Vec<String> = pool
                     .iter()
-                    .filter_map(|v| eleven_id(&list, v).or_else(|| looks_like_id(v).then(|| v.clone())))
+                    .filter_map(|v| {
+                        eleven_id(&list, v).or_else(|| looks_like_id(v).then(|| v.clone()))
+                    })
                     .collect();
                 if ids.is_empty() {
-                    ids = list.iter().filter(|v| v.premade).take(4).map(|v| v.id.clone()).collect();
+                    ids = list
+                        .iter()
+                        .filter(|v| v.premade)
+                        .take(4)
+                        .map(|v| v.id.clone())
+                        .collect();
                 }
                 if ids.is_empty() {
                     ids = list.iter().take(4).map(|v| v.id.clone()).collect();
@@ -815,7 +878,14 @@ impl CloudTts {
                 }
                 // Map by the requested *name* so the choice is stable per
                 // agent, then take the id at that position.
-                let names: Vec<String> = ids.iter().map(|id| list.iter().find(|v| v.id == *id).map_or_else(|| id.clone(), |v| v.name.clone())).collect();
+                let names: Vec<String> = ids
+                    .iter()
+                    .map(|id| {
+                        list.iter()
+                            .find(|v| v.id == *id)
+                            .map_or_else(|| id.clone(), |v| v.name.clone())
+                    })
+                    .collect();
                 let chosen = SidecarTts::map_voice(&names, requested).unwrap_or_default();
                 let index = names.iter().position(|n| *n == chosen).unwrap_or(0);
                 Ok(ids[index].clone())
@@ -823,7 +893,12 @@ impl CloudTts {
         }
     }
 
-    fn speak_cloud(&self, settings: &Settings, provider: Provider, req: &TtsRequest) -> Result<Box<dyn TtsJob>, String> {
+    fn speak_cloud(
+        &self,
+        settings: &Settings,
+        provider: Provider,
+        req: &TtsRequest,
+    ) -> Result<Box<dyn TtsJob>, String> {
         let voice = self.resolve_voice(settings, provider, req.voice.as_deref())?;
         let request = speech_request(settings, provider, &req.text, &voice, req.rate);
         let (status_tx, status_rx) = crossbeam_channel::bounded(1);
@@ -986,7 +1061,8 @@ for i in range(3):
     impl Rig {
         fn new() -> Rig {
             let n = RIGS.fetch_add(1, Ordering::SeqCst);
-            let dir = std::env::temp_dir().join(format!("deckd-cloud-tts-{}-{n}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("deckd-cloud-tts-{}-{n}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let script = dir.join("fake_curl.py");
             std::fs::write(&script, FAKE).unwrap();
@@ -1007,10 +1083,18 @@ for i in range(3):
             Rig { dir, log }
         }
 
-        fn engine(&self, settings: Settings) -> (CloudTts, crate::audio::fakes::FakeTtsHandle, Arc<ArcSwap<Settings>>) {
+        fn engine(
+            &self,
+            settings: Settings,
+        ) -> (
+            CloudTts,
+            crate::audio::fakes::FakeTtsHandle,
+            Arc<ArcSwap<Settings>>,
+        ) {
             let cell = Arc::new(ArcSwap::from_pointee(settings));
             let (fallback, handle) = FakeTts::new();
-            let engine = CloudTts::new(cell.clone(), Arc::new(fallback)).with_curl(self.dir.join("curl"));
+            let engine =
+                CloudTts::new(cell.clone(), Arc::new(fallback)).with_curl(self.dir.join("curl"));
             (engine, handle, cell)
         }
 
@@ -1078,11 +1162,20 @@ for i in range(3):
         assert!(body.get("speed").is_none(), "normal rate sends no speed");
         let cfg = curl_config(&req);
         // The key is there, with its own quotes and backslash escaped.
-        assert!(cfg.contains("header = \"Authorization: Bearer sk-live-\\\"quoted\\\"\\\\slash\""), "{cfg}");
+        assert!(
+            cfg.contains("header = \"Authorization: Bearer sk-live-\\\"quoted\\\"\\\\slash\""),
+            "{cfg}"
+        );
         // The JSON body's quotes are escaped once for curl.
         assert!(cfg.contains("data-binary = \"{\\\""), "{cfg}");
-        assert!(cfg.contains("\\\"model\\\":\\\"gpt-4o-mini-tts\\\""), "{cfg}");
-        assert!(cfg.contains("Say \\\\\\\"hi\\\\\\\" \\\\\\\\ now"), "the text's own quotes are JSON-escaped, then curl-escaped: {cfg}");
+        assert!(
+            cfg.contains("\\\"model\\\":\\\"gpt-4o-mini-tts\\\""),
+            "{cfg}"
+        );
+        assert!(
+            cfg.contains("Say \\\\\\\"hi\\\\\\\" \\\\\\\\ now"),
+            "the text's own quotes are JSON-escaped, then curl-escaped: {cfg}"
+        );
         assert!(cfg.contains("include\n"));
         assert!(cfg.contains("no-buffer\n"));
         assert!(cfg.contains("header = \"Expect:\""));
@@ -1096,7 +1189,13 @@ for i in range(3):
         // the key in its own header, the locale as ISO 639-1.
         let mut e = settings("elevenlabs", "xi-key");
         e.lang = "en-US".into();
-        let req = speech_request(&e, Provider::ElevenLabs, "hello", "EXAVITQu4vr4xnSDxMaL", 0.5);
+        let req = speech_request(
+            &e,
+            Provider::ElevenLabs,
+            "hello",
+            "EXAVITQu4vr4xnSDxMaL",
+            0.5,
+        );
         assert_eq!(
             req.url,
             "https://api.elevenlabs.io/v1/text-to-speech/EXAVITQu4vr4xnSDxMaL/stream?output_format=pcm_24000"
@@ -1108,21 +1207,35 @@ for i in range(3):
         e.model = "eleven_multilingual_v2".into();
         let req = speech_request(&e, Provider::ElevenLabs, "hello", "v", 0.5);
         let body: serde_json::Value = serde_json::from_str(req.body.as_deref().unwrap()).unwrap();
-        assert!(body.get("language_code").is_none(), "multilingual_v2 refuses it");
+        assert!(
+            body.get("language_code").is_none(),
+            "multilingual_v2 refuses it"
+        );
     }
 
     #[test]
     fn a_status_block_is_taken_from_the_front_and_interim_ones_skipped() {
-        let mut buf = b"HTTP/1.1 100 Continue\r\n\r\nHTTP/2 200 \r\ncontent-type: audio/pcm\r\n\r\n\x01\x02".to_vec();
+        let mut buf =
+            b"HTTP/1.1 100 Continue\r\n\r\nHTTP/2 200 \r\ncontent-type: audio/pcm\r\n\r\n\x01\x02"
+                .to_vec();
         assert_eq!(take_status(&mut buf), Ok(Some(200)));
         assert_eq!(buf, vec![1, 2]);
         let mut partial = b"HTTP/2 401 \r\ncontent-".to_vec();
         assert_eq!(take_status(&mut partial), Ok(None));
         let mut not_http = b"curl: (6) Could not resolve".to_vec();
         assert!(take_status(&mut not_http).is_err());
-        assert_eq!(error_text(401, br#"{"error":{"message":"Incorrect API key"}}"#), "HTTP 401: Incorrect API key");
-        assert_eq!(error_text(422, br#"{"detail":{"status":"x","message":"bad voice"}}"#), "HTTP 422: bad voice");
-        assert_eq!(error_text(500, b"<html>boom</html>"), "HTTP 500: <html>boom</html>");
+        assert_eq!(
+            error_text(401, br#"{"error":{"message":"Incorrect API key"}}"#),
+            "HTTP 401: Incorrect API key"
+        );
+        assert_eq!(
+            error_text(422, br#"{"detail":{"status":"x","message":"bad voice"}}"#),
+            "HTTP 422: bad voice"
+        );
+        assert_eq!(
+            error_text(500, b"<html>boom</html>"),
+            "HTTP 500: <html>boom</html>"
+        );
         // PCM decoding carries an odd byte across calls.
         let mut carry = Vec::new();
         let a = pcm_f32(&[0x00, 0x40, 0x00], &mut carry);
@@ -1141,7 +1254,11 @@ for i in range(3):
         drain(job.as_ref());
         assert_eq!(fallback.said().len(), 1);
         assert!(rig.calls().is_empty(), "no key: nothing was sent");
-        assert_eq!(engine.info().name, "fake", "voice.engines would name the fallback");
+        assert_eq!(
+            engine.info().name,
+            "fake",
+            "voice.engines would name the fallback"
+        );
         // A key with the engine set to apple: still the fallback.
         let mut s = settings("openai", "sk-1");
         s.enabled = false;
@@ -1156,21 +1273,38 @@ for i in range(3):
     fn openai_streams_pcm_through_curl_in_the_jobs_format() {
         let rig = Rig::new();
         let (engine, fallback, _cell) = rig.engine(settings("openai", "sk-good"));
-        let job = engine.synthesize(&say("hello there", Some("Samantha"))).unwrap();
+        let job = engine
+            .synthesize(&say("hello there", Some("Samantha")))
+            .unwrap();
         assert_eq!(job.format(), AudioFormat::new(24_000, 1));
         let (pcm, ended) = drain(job.as_ref());
         assert!(ended);
         assert_eq!(pcm.len(), 3000);
         assert!((pcm[0]).abs() < 1e-6);
-        assert!((pcm[1500] - 1000.0 / 32768.0).abs() < 1e-6, "the odd split did not shift the samples");
+        assert!(
+            (pcm[1500] - 1000.0 / 32768.0).abs() < 1e-6,
+            "the odd split did not shift the samples"
+        );
         assert!((pcm[2999] - 2000.0 / 32768.0).abs() < 1e-6);
-        assert!(fallback.said().is_empty(), "the cloud spoke, not the fallback");
+        assert!(
+            fallback.said().is_empty(),
+            "the cloud spoke, not the fallback"
+        );
         let calls = rig.calls();
         assert_eq!(calls.len(), 1);
         assert!(calls[0].contains("Bearer sk-good"));
         // `Samantha` is not an OpenAI voice: mapped onto the pool, stably.
-        let body = calls[0].lines().find(|l| l.starts_with("data-binary")).unwrap();
-        assert!(Provider::OpenAi.default_voices().iter().any(|v| body.contains(&format!("voice\\\":\\\"{v}"))), "{body}");
+        let body = calls[0]
+            .lines()
+            .find(|l| l.starts_with("data-binary"))
+            .unwrap();
+        assert!(
+            Provider::OpenAi
+                .default_voices()
+                .iter()
+                .any(|v| body.contains(&format!("voice\\\":\\\"{v}"))),
+            "{body}"
+        );
         // An OpenAI voice name is used as is, pool or not.
         drain(engine.synthesize(&say("x", Some("nova"))).unwrap().as_ref());
         assert!(rig.calls()[1].contains("voice\\\":\\\"nova\\\""));
@@ -1184,7 +1318,14 @@ for i in range(3):
         drain(engine.synthesize(&say("one", None)).unwrap().as_ref());
         assert_eq!(fallback.said().len(), 1, "the 401 went to the fallback");
         assert_eq!(rig.calls().len(), 1);
-        let why = engine.state.lock().unwrap().refused.clone().map(|r| r.2).unwrap();
+        let why = engine
+            .state
+            .lock()
+            .unwrap()
+            .refused
+            .clone()
+            .map(|r| r.2)
+            .unwrap();
         assert_eq!(why, "HTTP 401: Incorrect API key provided");
         // Cooling down: the next utterance does not even try.
         drain(engine.synthesize(&say("two", None)).unwrap().as_ref());
@@ -1211,17 +1352,45 @@ for i in range(3):
         assert_eq!(calls.len(), 2, "the list, then the speech");
         assert!(calls[0].contains("/v2/voices"));
         assert!(calls[0].contains("xi-api-key: xi-good"));
-        assert!(calls[1].contains("/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb/stream?output_format=pcm_24000"), "{}", calls[1]);
+        assert!(
+            calls[1]
+                .contains("/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb/stream?output_format=pcm_24000"),
+            "{}",
+            calls[1]
+        );
         // A name the list does not have lands on the pool, stably, and
         // the list is not fetched again; an id is used as is.
-        drain(engine.synthesize(&say("x", Some("Daniel"))).unwrap().as_ref());
-        drain(engine.synthesize(&say("x", Some("Daniel"))).unwrap().as_ref());
-        drain(engine.synthesize(&say("x", Some("abcdefabcdefabcdefab"))).unwrap().as_ref());
+        drain(
+            engine
+                .synthesize(&say("x", Some("Daniel")))
+                .unwrap()
+                .as_ref(),
+        );
+        drain(
+            engine
+                .synthesize(&say("x", Some("Daniel")))
+                .unwrap()
+                .as_ref(),
+        );
+        drain(
+            engine
+                .synthesize(&say("x", Some("abcdefabcdefabcdefab")))
+                .unwrap()
+                .as_ref(),
+        );
         let calls = rig.calls();
         assert_eq!(calls.len(), 5);
-        let path = |c: &str| c.lines().find(|l| l.starts_with("url")).unwrap().to_string();
+        let path = |c: &str| {
+            c.lines()
+                .find(|l| l.starts_with("url"))
+                .unwrap()
+                .to_string()
+        };
         assert_eq!(path(&calls[2]), path(&calls[3]));
-        assert!(path(&calls[2]).contains("EXAVITQu4vr4xnSDxMaL") || path(&calls[2]).contains("JBFqnCBsd6RMkjVDRZzb"));
+        assert!(
+            path(&calls[2]).contains("EXAVITQu4vr4xnSDxMaL")
+                || path(&calls[2]).contains("JBFqnCBsd6RMkjVDRZzb")
+        );
         assert!(path(&calls[4]).contains("/abcdefabcdefabcdefab/"));
     }
 
@@ -1230,7 +1399,9 @@ for i in range(3):
     fn stop_ends_the_transfer() {
         let rig = Rig::new();
         let (engine, _fallback, _cell) = rig.engine(settings("openai", "sk-good"));
-        let job = engine.synthesize(&say("speak slowly please", None)).unwrap();
+        let job = engine
+            .synthesize(&say("speak slowly please", None))
+            .unwrap();
         let chunks = job.chunks();
         let first = chunks.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(matches!(first, TtsChunk::Pcm(_)));
@@ -1239,6 +1410,10 @@ for i in range(3):
         // The receiver drains and disconnects well before the fake's
         // remaining 1 s of sleeps.
         while chunks.recv_timeout(Duration::from_millis(300)).is_ok() {}
-        assert!(started.elapsed() < Duration::from_millis(900), "stop took {:?}", started.elapsed());
+        assert!(
+            started.elapsed() < Duration::from_millis(900),
+            "stop took {:?}",
+            started.elapsed()
+        );
     }
 }

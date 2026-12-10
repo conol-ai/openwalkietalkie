@@ -382,13 +382,19 @@ fn a_step_two_that_cannot_look_goes_back_to_step_one_to_go_on_by_hand() {
     // A deck found on step 2 stays found, and the step with it.
     let mut flow = found();
     flow.probed(Err("late".into()), at(2));
-    assert_eq!((flow.step(), flow.search()), (Step::Adds, Search::Found(Found::Cable)));
+    assert_eq!(
+        (flow.step(), flow.search()),
+        (Step::Adds, Search::Found(Found::Cable))
+    );
 }
 
 #[test]
 fn the_two_lines_that_send_the_owner_elsewhere_each_have_their_button() {
     assert_eq!(adding_remedy(&Adding::Approval), Some(Remedy::LoginItems));
-    assert_eq!(adding_remedy(&Adding::ServiceFailed), Some(Remedy::OpenService));
+    assert_eq!(
+        adding_remedy(&Adding::ServiceFailed),
+        Some(Remedy::OpenService)
+    );
     for other in [
         Adding::Idle,
         Adding::Registering,

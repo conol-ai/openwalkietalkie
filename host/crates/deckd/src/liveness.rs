@@ -416,7 +416,9 @@ fn correction(agent: &Agent, row: &Row) -> Option<AgentUpdate> {
         title_source: None,
         since: None,
         name,
-        meta: None, task: None, subagents: None,
+        meta: None,
+        task: None,
+        subagents: None,
     })
 }
 
@@ -802,7 +804,11 @@ pub async fn roster_tick(api: &Api, probe: &Probe, misses: &mut Misses, seed: bo
         }
         api.adapters
             .forget_transcripts(|id| current.agents.contains_key(id));
-        for agent in current.agents.values().filter(|a| a.owner.principal == principal && a.owner.session == session) {
+        for agent in current
+            .agents
+            .values()
+            .filter(|a| a.owner.principal == principal && a.owner.session == session)
+        {
             crate::chat::seed(&api.adapters, &api.core, session, agent);
         }
     }
@@ -975,7 +981,11 @@ mod tests {
             card: None,
             reply: None,
             messages: Vec::new(),
-            workflow_runs: Vec::new(), task: None, task_source: None, subagents: 0, workflow: None,
+            workflow_runs: Vec::new(),
+            task: None,
+            task_source: None,
+            subagents: 0,
+            workflow: None,
             chat_rev: 0,
             reply_rev: 0,
             voice: None,

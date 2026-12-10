@@ -105,7 +105,9 @@ impl CompanionHub {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// File a recording for `agent`'s owner; the core announces it.
@@ -113,13 +115,26 @@ impl CompanionHub {
         let mut inner = self.lock();
         inner.next += 1;
         let id = inner.next;
-        inner.offers.insert(id, Offer { agent, wav: Arc::new(wav), ms, owner: None, result: None });
+        inner.offers.insert(
+            id,
+            Offer {
+                agent,
+                wav: Arc::new(wav),
+                ms,
+                owner: None,
+                result: None,
+            },
+        );
         id
     }
 
     #[must_use]
     pub fn info(&self, id: u64) -> Option<OfferInfo> {
-        self.lock().offers.get(&id).map(|o| OfferInfo { agent: o.agent.clone(), ms: o.ms, bytes: o.wav.len() })
+        self.lock().offers.get(&id).map(|o| OfferInfo {
+            agent: o.agent.clone(),
+            ms: o.ms,
+            bytes: o.wav.len(),
+        })
     }
 
     /// The core announced the offer to `session`: only it may read or
@@ -135,8 +150,16 @@ impl CompanionHub {
     }
 
     fn owned(inner: &mut Inner, id: u64, session: SessionId) -> Result<&mut Offer, HubError> {
-        let offer = inner.offers.get_mut(&id).filter(|o| o.result.is_none()).ok_or(HubError::NotFound)?;
-        if offer.owner == Some(session) { Ok(offer) } else { Err(HubError::NotOwner) }
+        let offer = inner
+            .offers
+            .get_mut(&id)
+            .filter(|o| o.result.is_none())
+            .ok_or(HubError::NotFound)?;
+        if offer.owner == Some(session) {
+            Ok(offer)
+        } else {
+            Err(HubError::NotOwner)
+        }
     }
 
     /// The recording, for `agent.transcribe.audio`.
@@ -145,7 +168,12 @@ impl CompanionHub {
     }
 
     /// `agent.transcribe.result`: the first answer stands.
-    pub fn resolve(&self, id: u64, session: SessionId, result: Result<String, String>) -> Result<(), HubError> {
+    pub fn resolve(
+        &self,
+        id: u64,
+        session: SessionId,
+        result: Result<String, String>,
+    ) -> Result<(), HubError> {
         Self::owned(&mut self.lock(), id, session)?.result = Some(result);
         Ok(())
     }
@@ -162,7 +190,9 @@ impl CompanionHub {
     pub fn fail_session(&self, session: SessionId) {
         for offer in self.lock().offers.values_mut() {
             if offer.owner == Some(session) {
-                offer.result.get_or_insert_with(|| Err("the companion disconnected".into()));
+                offer
+                    .result
+                    .get_or_insert_with(|| Err("the companion disconnected".into()));
             }
         }
     }
@@ -212,12 +242,27 @@ impl CompanionSession {
         hub: Arc<CompanionHub>,
         announce: Announce,
     ) -> Self {
-        let events = local.as_ref().map_or_else(crossbeam_channel::never, |l| l.events());
-        CompanionSession { local, events, agent, hub, announce, pcm: Vec::new(), rate: 0, broken: false }
+        let events = local
+            .as_ref()
+            .map_or_else(crossbeam_channel::never, |l| l.events());
+        CompanionSession {
+            local,
+            events,
+            agent,
+            hub,
+            announce,
+            pcm: Vec::new(),
+            rate: 0,
+            broken: false,
+        }
     }
 
     fn recorded(&self) -> Duration {
-        if self.rate == 0 { Duration::ZERO } else { Duration::from_secs_f64(self.pcm.len() as f64 / f64::from(self.rate)) }
+        if self.rate == 0 {
+            Duration::ZERO
+        } else {
+            Duration::from_secs_f64(self.pcm.len() as f64 / f64::from(self.rate))
+        }
     }
 }
 
@@ -232,13 +277,18 @@ impl SttSession for CompanionSession {
         if self.rate == 0 {
             self.rate = rate;
         } else if self.rate != rate {
-            tracing::warn!(from = self.rate, to = rate, "companion transcription: the capture rate changed; local only");
+            tracing::warn!(
+                from = self.rate,
+                to = rate,
+                "companion transcription: the capture rate changed; local only"
+            );
             self.broken = true;
             self.pcm = Vec::new();
             return;
         }
         let room = (MAX_AUDIO.as_secs() as usize * rate as usize).saturating_sub(self.pcm.len());
-        self.pcm.extend_from_slice(&mono_f32[..mono_f32.len().min(room)]);
+        self.pcm
+            .extend_from_slice(&mono_f32[..mono_f32.len().min(room)]);
     }
 
     fn events(&self) -> crossbeam_channel::Receiver<SttEvent> {
@@ -269,7 +319,10 @@ impl SttSession for CompanionSession {
     }
 
     fn finish_budget(&self) -> Duration {
-        let local = self.local.as_ref().map_or(Duration::ZERO, |l| l.finish_budget());
+        let local = self
+            .local
+            .as_ref()
+            .map_or(Duration::ZERO, |l| l.finish_budget());
         local.max(COMPANION_BUDGET + Duration::from_secs(5))
     }
 
@@ -425,11 +478,28 @@ mod tests {
     }
 
     impl Local {
-        fn boxed(text: Result<&str, ()>, ready: bool) -> (Box<dyn SttSession>, Arc<std::sync::atomic::AtomicBool>, Arc<AtomicU64>) {
+        fn boxed(
+            text: Result<&str, ()>,
+            ready: bool,
+        ) -> (
+            Box<dyn SttSession>,
+            Arc<std::sync::atomic::AtomicBool>,
+            Arc<AtomicU64>,
+        ) {
             let (tx, rx) = crossbeam_channel::unbounded();
             let flag = Arc::new(std::sync::atomic::AtomicBool::new(ready));
             let fed = Arc::new(AtomicU64::new(0));
-            (Box::new(Local { text: text.map(String::from), ready: flag.clone(), fed: fed.clone(), tx, rx }), flag, fed)
+            (
+                Box::new(Local {
+                    text: text.map(String::from),
+                    ready: flag.clone(),
+                    fed: fed.clone(),
+                    tx,
+                    rx,
+                }),
+                flag,
+                fed,
+            )
         }
     }
 
@@ -446,7 +516,10 @@ mod tests {
             let text = self.text.clone();
             Box::pin(std::future::poll_fn(move |_| {
                 if ready.load(Ordering::SeqCst) {
-                    Poll::Ready(text.clone().map_err(|()| AudioError::Engine("local failed".into())))
+                    Poll::Ready(
+                        text.clone()
+                            .map_err(|()| AudioError::Engine("local failed".into())),
+                    )
                 } else {
                     Poll::Pending
                 }
@@ -455,14 +528,24 @@ mod tests {
         fn cancel(self: Box<Self>) {}
     }
 
-    fn poll(f: &mut BoxFuture<'static, Result<String, AudioError>>) -> Poll<Result<String, AudioError>> {
+    fn poll(
+        f: &mut BoxFuture<'static, Result<String, AudioError>>,
+    ) -> Poll<Result<String, AudioError>> {
         f.as_mut().poll(&mut Context::from_waker(Waker::noop()))
     }
 
-    fn session(local: Option<Box<dyn SttSession>>, hub: &Arc<CompanionHub>) -> (Box<CompanionSession>, Arc<Mutex<Vec<u64>>>) {
+    fn session(
+        local: Option<Box<dyn SttSession>>,
+        hub: &Arc<CompanionHub>,
+    ) -> (Box<CompanionSession>, Arc<Mutex<Vec<u64>>>) {
         let announced = Arc::new(Mutex::new(Vec::new()));
         let log = announced.clone();
-        let s = CompanionSession::new(local, AgentId("ag_conol".into()), hub.clone(), Box::new(move |id| log.lock().unwrap().push(id)));
+        let s = CompanionSession::new(
+            local,
+            AgentId("ag_conol".into()),
+            hub.clone(),
+            Box::new(move |id| log.lock().unwrap().push(id)),
+        );
         (Box::new(s), announced)
     }
 
@@ -474,13 +557,26 @@ mod tests {
         let (local, _, fed) = Local::boxed(Ok("apple text"), true);
         let (mut s, announced) = session(Some(local), &hub);
         s.feed(&vec![0.25; 16_000], 16_000);
-        assert_eq!(fed.load(Ordering::SeqCst), 16_000, "the local recogniser hears every sample");
-        assert!(s.events().try_recv().is_ok(), "local partials still reach the deck");
+        assert_eq!(
+            fed.load(Ordering::SeqCst),
+            16_000,
+            "the local recogniser hears every sample"
+        );
+        assert!(
+            s.events().try_recv().is_ok(),
+            "local partials still reach the deck"
+        );
         let mut f = s.finish();
         let id = announced.lock().unwrap()[0];
         let info = hub.info(id).unwrap();
-        assert_eq!((info.agent.0.as_str(), info.ms, info.bytes), ("ag_conol", 1000, 44 + 32_000));
-        assert!(poll(&mut f).is_pending(), "the local final waits for the companion");
+        assert_eq!(
+            (info.agent.0.as_str(), info.ms, info.bytes),
+            ("ag_conol", 1000, 44 + 32_000)
+        );
+        assert!(
+            poll(&mut f).is_pending(),
+            "the local final waits for the companion"
+        );
         assert!(hub.bind(id, SESSION));
         assert_eq!(hub.audio(id, SessionId(8)).unwrap_err(), HubError::NotOwner);
         let wav = hub.audio(id, SESSION).unwrap();
@@ -500,8 +596,15 @@ mod tests {
             let mut f = s.finish();
             let id = announced.lock().unwrap()[0];
             hub.bind(id, SESSION);
-            if disconnect { hub.fail_session(SESSION) } else { hub.resolve(id, SESSION, Err("503".into())).unwrap() }
-            assert!(poll(&mut f).is_pending(), "the local final is still decoding");
+            if disconnect {
+                hub.fail_session(SESSION)
+            } else {
+                hub.resolve(id, SESSION, Err("503".into())).unwrap()
+            }
+            assert!(
+                poll(&mut f).is_pending(),
+                "the local final is still decoding"
+            );
             ready.store(true, Ordering::SeqCst);
             assert!(matches!(poll(&mut f), Poll::Ready(Ok(t)) if t == "apple text"));
             assert!(hub.is_empty());
@@ -555,7 +658,10 @@ mod tests {
         let _f = s.finish();
         let info = hub.info(announced.lock().unwrap()[0]).unwrap();
         assert_eq!((info.ms, info.bytes), (1000, 44 + 32_000));
-        assert_eq!(resample(&[0.0, 1.0, 0.0, 1.0], 32_000, 16_000), vec![0.0, 0.0]);
+        assert_eq!(
+            resample(&[0.0, 1.0, 0.0, 1.0], 32_000, 16_000),
+            vec![0.0, 0.0]
+        );
     }
 
     #[test]
@@ -564,7 +670,10 @@ mod tests {
         let id = hub.offer(AgentId("a".into()), vec![1, 2, 3], 10);
         assert!(hub.bind(id, SESSION));
         hub.resolve(id, SESSION, Ok("first".into())).unwrap();
-        assert_eq!(hub.resolve(id, SESSION, Ok("second".into())).unwrap_err(), HubError::NotFound);
+        assert_eq!(
+            hub.resolve(id, SESSION, Ok("second".into())).unwrap_err(),
+            HubError::NotFound
+        );
         assert_eq!(parse_offer_id(&offer_id(id)), Some(id));
         assert_eq!(parse_offer_id("ut_1"), None);
     }

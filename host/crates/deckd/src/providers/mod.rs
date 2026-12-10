@@ -49,14 +49,19 @@ pub fn private_address(base_url: &str) -> bool {
     let host = crate::grokbot::webhook::host(base_url).to_ascii_lowercase();
     let host = match host.strip_prefix('[') {
         Some(v6) => v6.split(']').next().unwrap_or("").to_string(),
-        None => host.rsplit_once(':').map_or(host.clone(), |(name, _)| name.to_string()),
+        None => host
+            .rsplit_once(':')
+            .map_or(host.clone(), |(name, _)| name.to_string()),
     };
     if host == "localhost" || host.ends_with(".local") || host.ends_with(".localhost") {
         return true;
     }
     if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
         let [a, b, ..] = ip.octets();
-        return ip.is_loopback() || ip.is_private() || ip.is_link_local() || (a == 100 && (64..128).contains(&b));
+        return ip.is_loopback()
+            || ip.is_private()
+            || ip.is_link_local()
+            || (a == 100 && (64..128).contains(&b));
     }
     if let Ok(ip) = host.parse::<std::net::Ipv6Addr>() {
         let first = ip.segments()[0];
@@ -222,7 +227,8 @@ impl std::fmt::Display for Problem {
 impl Provider {
     /// `entry` as provider `id`.
     pub fn from_entry(id: &str, entry: &ProviderEntry) -> Result<Provider, Problem> {
-        let kind = Kind::parse(&entry.kind).ok_or_else(|| Problem::UnknownKind(entry.kind.clone()))?;
+        let kind =
+            Kind::parse(&entry.kind).ok_or_else(|| Problem::UnknownKind(entry.kind.clone()))?;
         let base_url = match (entry.base_url.trim(), kind.base_url()) {
             ("", Some(builtin)) => builtin.to_string(),
             ("", None) => return Err(Problem::NoBaseUrl),
@@ -388,13 +394,25 @@ model = "deepseek/deepseek-v4.1-flash"
         assert_eq!(config.providers.len(), 2);
         let written = toml::to_string(&config).unwrap();
         assert_eq!(Config::parse(&written).unwrap(), config);
-        assert!(!written.contains("endpoint"), "no legacy field is written back: {written}");
+        assert!(
+            !written.contains("endpoint"),
+            "no legacy field is written back: {written}"
+        );
         // No [providers] at all.
-        assert!(Config::parse("[api]\nport = 47201\n").unwrap().providers.is_empty());
+        assert!(Config::parse("[api]\nport = 47201\n")
+            .unwrap()
+            .providers
+            .is_empty());
         let local = config.provider("local").unwrap();
-        assert_eq!((local.kind, local.base_url.as_str(), local.label.as_str()), (Kind::Custom, "http://192.168.1.10:11434/v1", "Custom"));
+        assert_eq!(
+            (local.kind, local.base_url.as_str(), local.label.as_str()),
+            (Kind::Custom, "http://192.168.1.10:11434/v1", "Custom")
+        );
         let or = config.provider("openrouter").unwrap();
-        assert_eq!(or.base_url, "https://openrouter.ai/api/v1", "a built-in kind needs no URL typed");
+        assert_eq!(
+            or.base_url, "https://openrouter.ai/api/v1",
+            "a built-in kind needs no URL typed"
+        );
     }
 
     #[test]
@@ -405,24 +423,54 @@ model = "deepseek/deepseek-v4.1-flash"
         .unwrap();
         assert_eq!(config.context_target(Role::Edit), Err(Unresolved::NotSetUp));
         config.context.edit.provider = "or".into();
-        assert_eq!(config.context_target(Role::Edit), Err(Unresolved::NotSetUp), "no model: not set up");
+        assert_eq!(
+            config.context_target(Role::Edit),
+            Err(Unresolved::NotSetUp),
+            "no model: not set up"
+        );
         config.context.edit.model = "m".into();
         let target = config.context_target(Role::Edit).unwrap();
-        assert_eq!((target.key_of.as_str(), target.kind, target.model.as_str()), ("or", Kind::OpenRouter, "m"));
+        assert_eq!(
+            (target.key_of.as_str(), target.kind, target.model.as_str()),
+            ("or", Kind::OpenRouter, "m")
+        );
         config.context.edit.provider = "voice".into();
-        assert_eq!(config.context_target(Role::Edit), Err(Unresolved::WrongKind(Kind::ElevenLabs)));
+        assert_eq!(
+            config.context_target(Role::Edit),
+            Err(Unresolved::WrongKind(Kind::ElevenLabs))
+        );
         config.context.edit.provider = "bad".into();
-        assert_eq!(config.context_target(Role::Edit), Err(Unresolved::Broken(Problem::NoBaseUrl)));
+        assert_eq!(
+            config.context_target(Role::Edit),
+            Err(Unresolved::Broken(Problem::NoBaseUrl))
+        );
         config.context.edit.provider = "nope".into();
-        assert_eq!(config.context_target(Role::Edit), Err(Unresolved::NoSuchProvider("nope".into())));
+        assert_eq!(
+            config.context_target(Role::Edit),
+            Err(Unresolved::NoSuchProvider("nope".into()))
+        );
         // A kind's own word works with no entry.
         config.context.edit.provider = "anthropic".into();
-        assert_eq!(config.context_target(Role::Edit).unwrap().kind, Kind::Anthropic);
+        assert_eq!(
+            config.context_target(Role::Edit).unwrap().kind,
+            Kind::Anthropic
+        );
         // Milestone 1's own endpoint still resolves, with the role's key.
         config.context.scene.endpoint = "https://openrouter.ai/api/v1/chat/completions".into();
         config.context.scene.model = "small".into();
         let legacy = config.context_target(Role::Scene).unwrap();
-        assert_eq!((legacy.key_of.as_str(), legacy.kind, legacy.base_url.as_str()), ("legacy:scene", Kind::OpenRouter, "https://openrouter.ai/api/v1"));
+        assert_eq!(
+            (
+                legacy.key_of.as_str(),
+                legacy.kind,
+                legacy.base_url.as_str()
+            ),
+            (
+                "legacy:scene",
+                Kind::OpenRouter,
+                "https://openrouter.ai/api/v1"
+            )
+        );
     }
 
     #[test]
@@ -437,18 +485,37 @@ model = "deepseek/deepseek-v4.1-flash"
 
     #[test]
     fn a_local_provider_is_marked_and_gets_longer_and_a_cloud_one_does_not() {
-        for local in ["http://127.0.0.1:11434/v1", "http://localhost:8080/v1", "http://192.168.1.10:11434/v1", "http://10.0.0.2/v1",
-                      "http://172.20.1.1/v1", "http://100.101.102.103/v1", "http://box.local:1234/v1", "http://[::1]:8080/v1", "http://[fd00::1]/v1"] {
+        for local in [
+            "http://127.0.0.1:11434/v1",
+            "http://localhost:8080/v1",
+            "http://192.168.1.10:11434/v1",
+            "http://10.0.0.2/v1",
+            "http://172.20.1.1/v1",
+            "http://100.101.102.103/v1",
+            "http://box.local:1234/v1",
+            "http://[::1]:8080/v1",
+            "http://[fd00::1]/v1",
+        ] {
             assert!(private_address(local), "{local}");
         }
-        for cloud in ["https://openrouter.ai/api/v1", "https://api.openai.com/v1", "http://172.32.0.1/v1", "https://8.8.8.8/v1"] {
+        for cloud in [
+            "https://openrouter.ai/api/v1",
+            "https://api.openai.com/v1",
+            "http://172.32.0.1/v1",
+            "https://8.8.8.8/v1",
+        ] {
             assert!(!private_address(cloud), "{cloud}");
         }
         let config = Config::parse("[providers.box]\nkind = \"custom\"\nbase_url = \"http://192.168.1.10:11434/v1\"\n[providers.slowbox]\nkind = \"custom\"\nbase_url = \"http://10.0.0.9/v1\"\ntimeout_ms = 40000\n[providers.or]\nkind = \"openrouter\"\n").unwrap();
         let p = |id: &str| config.provider(id).unwrap();
-        assert_eq!((p("box").local, p("box").timeout), (true, Some(LOCAL_TIMEOUT)));
+        assert_eq!(
+            (p("box").local, p("box").timeout),
+            (true, Some(LOCAL_TIMEOUT))
+        );
         assert_eq!(p("slowbox").timeout, Some(Duration::from_secs(40)));
         assert_eq!((p("or").local, p("or").timeout), (false, None));
-        assert!(config.provider("ollama").unwrap().local && config.provider("omarchy").unwrap().local);
+        assert!(
+            config.provider("ollama").unwrap().local && config.provider("omarchy").unwrap().local
+        );
     }
 }

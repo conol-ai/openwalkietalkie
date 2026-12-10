@@ -140,7 +140,9 @@ impl Settings {
     }
 
     pub fn normalize_language(&mut self) {
-        if self.language > 3 { self.language = 0; }
+        if self.language > 3 {
+            self.language = 0;
+        }
         self.language_revision = self.language_revision.max(u32::from(self.language != 0));
     }
 }
@@ -579,7 +581,8 @@ mod tests {
         assert_eq!(settings.arcadesound, 0);
         assert!(settings.set(SetKey::Arcadesound, 2));
         assert!(!settings.set(SetKey::Arcadesound, 3));
-        let restored: Settings = serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        let restored: Settings =
+            serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
         assert_eq!(restored.arcadesound, 2);
     }
 
@@ -630,7 +633,12 @@ mod tests {
         let device: DeviceState = serde_json::from_str(old).unwrap();
         assert_eq!(device.link, Link::Connected);
         assert_eq!(
-            (device.transport, device.battery, device.charging, device.board.as_deref()),
+            (
+                device.transport,
+                device.battery,
+                device.charging,
+                device.board.as_deref()
+            ),
             (None, None, None, None)
         );
         assert_eq!((device.last.as_ref(), device.drops.len()), (None, 0));
@@ -645,7 +653,10 @@ mod tests {
                 board: Some("Rev B".into()),
                 transport: Some(Transport::Bluetooth),
             }),
-            drops: vec![LinkDrop { at: Ts(1_789_760_523_000), why: "read".into() }],
+            drops: vec![LinkDrop {
+                at: Ts(1_789_760_523_000),
+                why: "read".into(),
+            }],
             ..DeviceState::default()
         };
         let json = serde_json::to_value(&known).unwrap();

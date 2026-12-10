@@ -25,9 +25,9 @@ pub use assemble::{parse_device_line, parse_host_line, Assembler, DecodeError, L
 pub use chunk::Chunker;
 pub use encode::{caps, encode, fit_doc_window, Caps, EncodeError};
 pub use types::{
-    keystroke_valid, strip_problem, KEYSTROKE_KEYS, MACROPADS_MAX, STRIP_MAX, TIMERS_MAX,
-    AgentState, Binding, CardKind, DeviceLine, DocFont, DocKind, ErrWhy, FaceEntry, HostLine,
-    KeyId, Kind, MacroKey, SessionMenu, PttCtx, SetKey, SystemStatus, Template, Tone, UsageItem, Window,
+    keystroke_valid, strip_problem, AgentState, Binding, CardKind, DeviceLine, DocFont, DocKind,
+    ErrWhy, FaceEntry, HostLine, KeyId, Kind, MacroKey, PttCtx, SessionMenu, SetKey, SystemStatus,
+    Template, Tone, UsageItem, Window, KEYSTROKE_KEYS, MACROPADS_MAX, STRIP_MAX, TIMERS_MAX,
 };
 
 /// The deck's channel byte.

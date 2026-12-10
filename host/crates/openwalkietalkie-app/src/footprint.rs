@@ -203,7 +203,10 @@ pub fn items(footprint: &Footprint, language: Language) -> Vec<Item> {
                 // A Keychain item has no path to print and nothing to
                 // weigh: its place says whose it is.
                 "keychain" => (
-                    language.text(crate::voice::here("Keychain item", "Credential Manager entry")),
+                    language.text(crate::voice::here(
+                        "Keychain item",
+                        "Credential Manager entry",
+                    )),
                     Place::Words(language.text("Your cloud voice key")),
                     None,
                     Action::WithUninstall,
@@ -582,7 +585,7 @@ impl Shell {
                     "OpenWalkieTalkie is uninstalled. Move the app to the Trash.",
                     "OpenWalkieTalkie is uninstalled. Delete the app's folder.",
                 ))
-                    .to_string(),
+                .to_string(),
                 Btn::new("uninstall-quit", self.tr("Quit OpenWalkieTalkie"))
                     .primary()
                     .on_click(|_, _, cx| cx.quit()),
@@ -641,7 +644,11 @@ mod tests {
         assert_eq!(launcher.action, Action::Remove("codex-desktop"));
         // Codex Desktop's own name, in every language.
         for language in Language::ALL {
-            assert_eq!(items(&here, language)[1].name, "Codex Desktop", "{language:?}");
+            assert_eq!(
+                items(&here, language)[1].name,
+                "Codex Desktop",
+                "{language:?}"
+            );
         }
         // Counted and weighed with the rest, on the Service page too.
         assert_eq!(total(&here), (3, 1_624_558_859));

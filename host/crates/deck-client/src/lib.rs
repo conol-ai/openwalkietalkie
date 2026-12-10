@@ -721,7 +721,8 @@ mod tests {
         let path = default_socket();
         if cfg!(windows) {
             assert!(
-                path.to_string_lossy().starts_with(r"\\.\pipe\openwalkietalkie-deckd-"),
+                path.to_string_lossy()
+                    .starts_with(r"\\.\pipe\openwalkietalkie-deckd-"),
                 "{path:?}"
             );
             return;
@@ -752,7 +753,14 @@ mod tests {
         let home = ("HOME", "/home/u");
         for macos in [true, false] {
             assert_eq!(
-                rule(macos, &[home, ("DECKD_DATA_DIR", "/data"), ("XDG_RUNTIME_DIR", "/run/user/1")]),
+                rule(
+                    macos,
+                    &[
+                        home,
+                        ("DECKD_DATA_DIR", "/data"),
+                        ("XDG_RUNTIME_DIR", "/run/user/1")
+                    ]
+                ),
                 PathBuf::from("/data/deckd.sock"),
                 "macos {macos}: the data dir wins"
             );
@@ -763,7 +771,11 @@ mod tests {
         );
         let linux = [
             (
-                vec![home, ("XDG_RUNTIME_DIR", "/run/user/1"), ("XDG_DATA_HOME", "/d")],
+                vec![
+                    home,
+                    ("XDG_RUNTIME_DIR", "/run/user/1"),
+                    ("XDG_DATA_HOME", "/d"),
+                ],
                 "/d/openwalkietalkie/deckd.sock",
             ),
             (
@@ -774,7 +786,10 @@ mod tests {
                 vec![home, ("XDG_RUNTIME_DIR", "/run/user/1")],
                 "/home/u/.local/share/openwalkietalkie/deckd.sock",
             ),
-            (vec![home], "/home/u/.local/share/openwalkietalkie/deckd.sock"),
+            (
+                vec![home],
+                "/home/u/.local/share/openwalkietalkie/deckd.sock",
+            ),
         ];
         for (env, want) in linux {
             assert_eq!(rule(false, &env), PathBuf::from(want), "{env:?}");

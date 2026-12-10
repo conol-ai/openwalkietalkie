@@ -155,15 +155,14 @@ impl CpalCapture {
                 // deck's own input never does). A run that never asked asks
                 // here, once, without waiting: CoreAudio delivers silence
                 // until the owner answers, and the answer is `perm.changed`.
-                if super::apple::microphone_authorization()
-                    == deck_model::Permission::NotDetermined
+                if super::apple::microphone_authorization() == deck_model::Permission::NotDetermined
                 {
                     let _ = super::apple::request_microphone_access();
                 }
                 cpal::default_host()
                     .default_input_device()
                     .ok_or_else(|| AudioError::NoDevice("system default input".into()))
-            },
+            }
             Pick::NoDevice(why) => Err(AudioError::NoDevice(why)),
         }
     }

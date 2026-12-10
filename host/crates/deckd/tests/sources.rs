@@ -100,10 +100,16 @@ async fn switching_codex_off_ends_a_live_connection_to_its_daemon() {
     .await
     .expect("the client finishes its handshake");
     let row = codex_row(&daemon).await;
-    assert_eq!((&row["enabled"], &row["state"]), (&json!(true), &json!("connected")));
+    assert_eq!(
+        (&row["enabled"], &row["state"]),
+        (&json!(true), &json!("connected"))
+    );
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(
-        matches!(closed.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Empty)),
+        matches!(
+            closed.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        ),
         "the connection holds while the switch is on"
     );
 
@@ -131,7 +137,10 @@ async fn switching_codex_off_ends_a_live_connection_to_its_daemon() {
         .expect("the fake saw it");
     assert!(!adapters.codex_connected());
     let row = codex_row(&daemon).await;
-    assert_eq!((&row["enabled"], &row["state"]), (&json!(false), &json!("off")));
+    assert_eq!(
+        (&row["enabled"], &row["state"]),
+        (&json!(false), &json!("off"))
+    );
 
     stop.send(true).unwrap();
     client.await.unwrap();

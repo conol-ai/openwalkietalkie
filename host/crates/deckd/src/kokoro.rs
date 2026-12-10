@@ -125,7 +125,9 @@ pub fn job(root: &Path, name: &str) -> Job {
 #[must_use]
 pub fn present(root: &Path, name: &str) -> bool {
     let d = dir(root, model_name(name));
-    [model_file(name), "voices.bin", "tokens.txt"].iter().all(|f| d.join(f).is_file())
+    [model_file(name), "voices.bin", "tokens.txt"]
+        .iter()
+        .all(|f| d.join(f).is_file())
 }
 
 /// A speaker id from a configured voice: its name in [`SPEAKERS`], or a
@@ -205,8 +207,15 @@ mod tests {
     #[test]
     fn the_catalogue_jobs_and_speakers_are_consistent() {
         assert_eq!(model_name(""), DEFAULT_MODEL);
-        assert_eq!(model_name("gpt-4o-mini-tts"), DEFAULT_MODEL, "another engine's model");
-        assert_eq!(model_name("kokoro-int8-multi-lang-v1_1"), "kokoro-int8-multi-lang-v1_1");
+        assert_eq!(
+            model_name("gpt-4o-mini-tts"),
+            DEFAULT_MODEL,
+            "another engine's model"
+        );
+        assert_eq!(
+            model_name("kokoro-int8-multi-lang-v1_1"),
+            "kokoro-int8-multi-lang-v1_1"
+        );
         assert_eq!(
             url("kokoro-multi-lang-v1_1"),
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2"
@@ -215,7 +224,10 @@ mod tests {
         let job = job(&root, "");
         assert_eq!(job.name, DEFAULT_MODEL);
         assert_eq!(job.total, 364_855_331);
-        assert_eq!(job.part, PathBuf::from("/tmp/x/kokoro-multi-lang-v1_1.tar.bz2.part"));
+        assert_eq!(
+            job.part,
+            PathBuf::from("/tmp/x/kokoro-multi-lang-v1_1.tar.bz2.part")
+        );
         assert_eq!(job.path(), Path::new("/tmp/x/kokoro-multi-lang-v1_1"));
         // Each package's network goes by the name its archive gives it.
         assert_eq!(model_file("kokoro-multi-lang-v1_1"), "model.onnx");

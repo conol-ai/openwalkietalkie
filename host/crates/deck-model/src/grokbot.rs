@@ -98,10 +98,18 @@ pub fn sh_quote(value: &str) -> String {
 pub fn invocation(deckd: &Path, data_dir: Option<&Path>) -> String {
     // PowerShell needs the call operator before a quoted executable path.
     let quote = |value: &str| {
-        if cfg!(windows) { format!("'{}'", value.replace('\'', "''")) } else { sh_quote(value) }
+        if cfg!(windows) {
+            format!("'{}'", value.replace('\'', "''"))
+        } else {
+            sh_quote(value)
+        }
     };
     let program = quote(&deckd.to_string_lossy());
-    let deckd = if cfg!(windows) { format!("& {program}") } else { program };
+    let deckd = if cfg!(windows) {
+        format!("& {program}")
+    } else {
+        program
+    };
     match data_dir {
         Some(dir) => format!("{deckd} --data-dir {}", quote(&dir.to_string_lossy())),
         None => deckd,
@@ -111,7 +119,10 @@ pub fn invocation(deckd: &Path, data_dir: Option<&Path>) -> String {
 /// The command a bot runs to put its reply on the deck.
 #[must_use]
 pub fn reply_command(invocation: &str, id: &str) -> String {
-    format!("{invocation} grokbot say --bot {} '<your reply>'", sh_quote(id))
+    format!(
+        "{invocation} grokbot say --bot {} '<your reply>'",
+        sh_quote(id)
+    )
 }
 
 /// The command a bot runs to ask the operator on the deck.
@@ -132,7 +143,9 @@ pub fn ask_command(invocation: &str, id: &str) -> String {
 pub fn routine_text(name: &str, id: &str, invocation: &str) -> String {
     let shell = if cfg!(windows) {
         "Run the commands below in PowerShell. Inside single-quoted text, double any apostrophe.\n"
-    } else { "" };
+    } else {
+        ""
+    };
     format!(
         "Each run of this routine is a message I spoke into my OpenWalkieTalkie deck, \
          addressed to you ({name}). The JSON body's \"text\" is what I said: treat it as a \
@@ -205,7 +218,10 @@ mod tests {
         );
         assert!(ask_command(&own, "research").starts_with(&own));
         // The platform's own place needs no flag.
-        assert_eq!(invocation(Path::new("/usr/bin/deckd"), None), "'/usr/bin/deckd'");
+        assert_eq!(
+            invocation(Path::new("/usr/bin/deckd"), None),
+            "'/usr/bin/deckd'"
+        );
     }
 
     #[test]
@@ -215,7 +231,10 @@ mod tests {
             Path::new(r"C:\Program Files\Owner's Deck\deckd.exe"),
             Some(Path::new(r"C:\Users\Owner's Deck\data")),
         );
-        assert_eq!(command, r"& 'C:\Program Files\Owner''s Deck\deckd.exe' --data-dir 'C:\Users\Owner''s Deck\data'");
+        assert_eq!(
+            command,
+            r"& 'C:\Program Files\Owner''s Deck\deckd.exe' --data-dir 'C:\Users\Owner''s Deck\data'"
+        );
         assert!(reply_command(&command, "research").starts_with(&command));
         assert!(ask_command(&command, "research").starts_with(&command));
     }

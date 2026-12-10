@@ -8,21 +8,22 @@ mod agent;
 mod api;
 mod cards;
 mod command;
+pub mod companion;
 mod devapi;
-#[cfg(test)]
-mod language_tests;
-#[cfg(test)]
-mod grok_tests;
 mod device;
 mod device_status;
 mod effect;
-pub mod guard;
+#[cfg(test)]
+mod grok_tests;
 /// Grok Bot's names and words: ids, the commands a bot runs, its routine's
 /// instruction and its setup prompt.
 pub mod grokbot;
+pub mod guard;
 /// The hand-off: a press on a session's `Open app` card raises its app.
 pub mod handoff;
 mod ids;
+#[cfg(test)]
+mod language_tests;
 /// Order ids, failed orders and what the deck shows for them.
 mod orders;
 mod principal;
@@ -33,7 +34,6 @@ mod redact;
 mod roster;
 pub mod sanitize;
 pub mod schema;
-pub mod companion;
 pub mod session_controls;
 mod snapshot;
 mod store;
@@ -48,16 +48,16 @@ pub mod workflow;
 
 pub use api::{ApiError, ApiResult};
 pub use cards::{AnswerInput, MAX_CHOICES};
+pub use device_status::{LINK_DROPS_KEPT, LINK_DROP_WINDOW};
 pub use redact::{redact, redact_event, redact_for};
 pub use roster::{project_label, DISCONNECTED};
 pub use store::{DELIVERY_BUDGET, FINALIZE_BUDGET, PTT_CAP, USAGE_REFRESH_GRACE};
-pub use device_status::{LINK_DROPS_KEPT, LINK_DROP_WINDOW};
 
 pub use agent::{
-    ChatImage, ChatMessage, ChatRole, MessageMeta,
-    Agent, Answer, AnswerCap, AnswerSource, Caps, Card, CardStatus, Choice, Deliver, Group, Order,
-    OrderCap, OrderSource, Origin, OriginKind, Owner, Page, PidKind, Reply, SessionInfo, Source,
-    Terminal, TitleSource, TranscribeCap, GROK_BOT_PROJECT,
+    Agent, Answer, AnswerCap, AnswerSource, Caps, Card, CardStatus, ChatImage, ChatMessage,
+    ChatRole, Choice, Deliver, Group, MessageMeta, Order, OrderCap, OrderSource, Origin,
+    OriginKind, Owner, Page, PidKind, Reply, SessionInfo, Source, Terminal, TitleSource,
+    TranscribeCap, GROK_BOT_PROJECT,
 };
 pub use command::{
     AgentRegister, AgentUpdate, CardClear, CardSet, Command, DeviceReport, DeviceSet, FocusReport,

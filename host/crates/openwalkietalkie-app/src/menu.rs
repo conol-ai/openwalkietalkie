@@ -28,9 +28,9 @@ use crate::style::{palette, Palette};
 use crate::ui::{self, ic, Type as _};
 use deck_gui_core::attention::{attention, Extras};
 use deck_gui_core::i18n::Language;
-use deck_gui_core::{IconState, MenuCommand, MenuModel};
 #[cfg(any(target_os = "macos", windows))]
 use deck_gui_core::{events, AppEvent, NoService};
+use deck_gui_core::{IconState, MenuCommand, MenuModel};
 #[cfg(any(target_os = "macos", windows))]
 use deck_model::Snapshot;
 use gpui::{
@@ -659,7 +659,11 @@ fn glyph_ink() -> u8 {
             "SystemUsesLightTheme",
         )
         .is_some_and(|value| value != 0);
-        if light { 0 } else { 255 }
+        if light {
+            0
+        } else {
+            255
+        }
     }
     #[cfg(not(windows))]
     {
@@ -824,7 +828,12 @@ mod tests {
             let kind = &file[at + 4..at + 8];
             let data = &file[at + 8..at + 8 + len];
             let crc = u32::from_be_bytes(file[at + 8 + len..at + 12 + len].try_into().unwrap());
-            assert_eq!(crc, crc32(&[kind, data]), "{}", String::from_utf8_lossy(kind));
+            assert_eq!(
+                crc,
+                crc32(&[kind, data]),
+                "{}",
+                String::from_utf8_lossy(kind)
+            );
             found.push((String::from_utf8_lossy(kind).into_owned(), data.to_vec()));
             at += 12 + len;
         }

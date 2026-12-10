@@ -1932,8 +1932,8 @@ mod tests {
     /// written.
     #[test]
     fn an_offline_updater_answers_its_status_and_refuses_to_install_without_probing() {
-        let cache = std::env::temp_dir()
-            .join(format!("owt-offline-firmware-{}", std::process::id()));
+        let cache =
+            std::env::temp_dir().join(format!("owt-offline-firmware-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&cache);
         let updater = Updater::offline();
         for force in [false, true] {
@@ -1941,7 +1941,10 @@ mod tests {
             assert_eq!(status.phase, "idle");
             assert!(status.device.is_none() && status.release.is_none() && !status.available);
         }
-        assert!(updater.checked.lock().unwrap().is_none(), "nothing was checked");
+        assert!(
+            updater.checked.lock().unwrap().is_none(),
+            "nothing was checked"
+        );
         assert!(!cache.exists(), "no manifest, not even its directory");
         let (release, _) = fixture();
         {
@@ -1955,10 +1958,20 @@ mod tests {
                 ..Device::default()
             });
         }
-        assert!(updater.status().available, "an online updater would install this");
+        assert!(
+            updater.status().available,
+            "an online updater would install this"
+        );
         let maintenance = Maintenance::default();
         let error = updater
-            .install("hw-a", "USB-A", "0.2.0", true, cache.clone(), maintenance.clone())
+            .install(
+                "hw-a",
+                "USB-A",
+                "0.2.0",
+                true,
+                cache.clone(),
+                maintenance.clone(),
+            )
             .unwrap_err();
         assert_eq!(error, NO_DEVICE);
         assert_eq!(updater.status().phase, "idle");
@@ -2097,7 +2110,10 @@ mod tests {
         updater.await_confirmation(testkit::install());
         updater.waits_for_quiet();
         let status = updater.status();
-        assert_eq!((status.phase.as_str(), status.message.as_str()), ("confirming", WAITS));
+        assert_eq!(
+            (status.phase.as_str(), status.message.as_str()),
+            ("confirming", WAITS)
+        );
         assert!(status.busy() && status.error.is_none());
         assert!(started.lock().unwrap().is_empty(), "nothing before quiet");
         let status = updater

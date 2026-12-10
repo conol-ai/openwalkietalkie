@@ -21,7 +21,13 @@ use std::path::{Path, PathBuf};
 #[must_use]
 pub const fn builtin(kind: Kind) -> &'static [&'static str] {
     match kind {
-        Kind::OpenAi => &["gpt-4o-mini", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o-mini-tts", "tts-1"],
+        Kind::OpenAi => &[
+            "gpt-4o-mini",
+            "gpt-4.1-mini",
+            "gpt-4.1-nano",
+            "gpt-4o-mini-tts",
+            "tts-1",
+        ],
         Kind::OpenRouter => &[
             "deepseek/deepseek-v4.1-flash-1017",
             "openai/gpt-4o-mini",
@@ -83,7 +89,9 @@ impl Cache {
                 use std::os::unix::fs::OpenOptionsExt as _;
                 options.mode(0o600);
             }
-            let mut out = options.open(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+            let mut out = options
+                .open(&tmp)
+                .map_err(|e| format!("{}: {e}", tmp.display()))?;
             out.write_all(text.as_bytes())
                 .and_then(|()| out.sync_all())
                 .map_err(|e| format!("{}: {e}", tmp.display()))?;
@@ -120,7 +128,12 @@ pub fn merged(kind: Kind, base_url: &str, fetched: Option<&Fetched>) -> (Vec<Str
     more.sort();
     more.dedup();
     models.extend(more);
-    (models, Source::Updated { at_ms: fetched.at_ms })
+    (
+        models,
+        Source::Updated {
+            at_ms: fetched.at_ms,
+        },
+    )
 }
 
 /// What a refresh did.
@@ -181,12 +194,33 @@ mod tests {
             at_ms: 1_795_000_000_000,
             kind: "openrouter".into(),
             base_url: base.into(),
-            models: vec!["z/last".into(), "openai/gpt-4o-mini".into(), "a/first".into(), "a/first".into()],
+            models: vec![
+                "z/last".into(),
+                "openai/gpt-4o-mini".into(),
+                "a/first".into(),
+                "a/first".into(),
+            ],
         };
         let (models, source) = merged(Kind::OpenRouter, base, Some(&fetched));
-        assert_eq!(source, Source::Updated { at_ms: 1_795_000_000_000 });
-        assert_eq!(&models[..3], builtin(Kind::OpenRouter).iter().map(|m| m.to_string()).collect::<Vec<_>>().as_slice());
-        assert_eq!(&models[3..], ["a/first", "z/last"], "the curated first, then the rest sorted, once each");
+        assert_eq!(
+            source,
+            Source::Updated {
+                at_ms: 1_795_000_000_000
+            }
+        );
+        assert_eq!(
+            &models[..3],
+            builtin(Kind::OpenRouter)
+                .iter()
+                .map(|m| m.to_string())
+                .collect::<Vec<_>>()
+                .as_slice()
+        );
+        assert_eq!(
+            &models[3..],
+            ["a/first", "z/last"],
+            "the curated first, then the rest sorted, once each"
+        );
         // A list from another place is not this provider's.
         let (models, source) = merged(Kind::OpenRouter, "https://elsewhere/v1", Some(&fetched));
         assert_eq!((models.len(), source), (3, Source::BuiltIn));
@@ -199,16 +233,36 @@ mod tests {
         let dir = TestDir::new("provider-catalogue");
         let path = dir.path().join("caches/providers/models.json");
         let base = "http://127.0.0.1:1/v1";
-        assert_eq!(refresh(&path, "local", Kind::Custom, base, 10, || Ok(vec!["m1".into(), "m2".into()])), Refreshed::Fetched(2));
+        assert_eq!(
+            refresh(&path, "local", Kind::Custom, base, 10, || Ok(vec![
+                "m1".into(),
+                "m2".into()
+            ])),
+            Refreshed::Fetched(2)
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
-            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
         }
-        assert_eq!(refresh(&path, "local", Kind::Custom, base, 20, || Err(Failure::Timeout)), Refreshed::Failed("timeout".into()));
+        assert_eq!(
+            refresh(&path, "local", Kind::Custom, base, 20, || Err(
+                Failure::Timeout
+            )),
+            Refreshed::Failed("timeout".into())
+        );
         let cache = Cache::load(&path);
         let (models, source) = merged(Kind::Custom, base, cache.providers.get("local"));
-        assert_eq!((models, source), (vec!["m1".to_string(), "m2".to_string()], Source::Updated { at_ms: 10 }));
+        assert_eq!(
+            (models, source),
+            (
+                vec!["m1".to_string(), "m2".to_string()],
+                Source::Updated { at_ms: 10 }
+            )
+        );
         assert!(!std::fs::read_to_string(&path).unwrap().contains("key"));
     }
 }

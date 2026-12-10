@@ -41,8 +41,15 @@ pub struct DeviceView {
 /// Chat and workflow share the firmware's one reading buffer. Older windows
 /// (including the other mode) must not accumulate or reappear on reconnect.
 pub(super) fn same_document(slot: Slot, doc: deck_model::DocKind, key: Key) -> bool {
-    let Key::DocText(other, kind, _) = key else { return false; };
-    let reading = |kind| matches!(kind, deck_model::DocKind::Reply | deck_model::DocKind::Workflow);
+    let Key::DocText(other, kind, _) = key else {
+        return false;
+    };
+    let reading = |kind| {
+        matches!(
+            kind,
+            deck_model::DocKind::Reply | deck_model::DocKind::Workflow
+        )
+    };
     other == slot && (kind == doc || reading(kind) && reading(doc))
 }
 
@@ -57,7 +64,8 @@ impl DeviceView {
             DeviceOp::Put(key, line) => {
                 if key.in_barrier() {
                     if let Key::DocText(slot, doc, _) = key {
-                        self.entries.retain(|old, _| !same_document(*slot, *doc, *old) || old == key);
+                        self.entries
+                            .retain(|old, _| !same_document(*slot, *doc, *old) || old == key);
                     }
                     self.entries.insert(*key, line.clone());
                 }
@@ -129,7 +137,9 @@ impl DeviceView {
     /// New settings require a template advertised by the device, not merely
     /// one in the host's saved layout. Legacy firmware rejects unknown keys.
     pub fn set_allowed(&self, key: SetKey) -> bool {
-        if key == SetKey::Language { return self.language_supported; }
+        if key == SetKey::Language {
+            return self.language_supported;
+        }
         key != SetKey::Arcadesound || self.faces.iter().any(|f| f.t == Template::Arcade)
     }
 
@@ -149,8 +159,7 @@ impl DeviceView {
     }
 
     pub fn system_allowed(&self) -> bool {
-        self.faces.iter().any(|f| f.t == Template::System)
-            && self.strip_has(Template::System)
+        self.faces.iter().any(|f| f.t == Template::System) && self.strip_has(Template::System)
     }
 
     pub fn ws_gate(&self) -> WsGate {
@@ -456,17 +465,46 @@ mod tests {
     #[test]
     fn arcade_defaults_and_saved_values_require_device_advertisement() {
         let mut v = view();
-        let has_sound = |v: &DeviceView| v.barrier(true).iter().any(|line|
-            matches!(line, HostLine::Set { key: SetKey::Arcadesound, .. }));
+        let has_sound = |v: &DeviceView| {
+            v.barrier(true).iter().any(|line| {
+                matches!(
+                    line,
+                    HostLine::Set {
+                        key: SetKey::Arcadesound,
+                        ..
+                    }
+                )
+            })
+        };
         assert!(!has_sound(&v));
-        let arcade = vec![FaceEntry { f: 6, t: Template::Arcade, n: "Arcade".into() }];
+        let arcade = vec![FaceEntry {
+            f: 6,
+            t: Template::Arcade,
+            n: "Arcade".into(),
+        }];
         // A saved layout alone must not make an older firmware accept it.
-        v.apply(&DeviceOp::Put(Key::Faces, HostLine::Faces { list: arcade.clone() }));
+        v.apply(&DeviceOp::Put(
+            Key::Faces,
+            HostLine::Faces {
+                list: arcade.clone(),
+            },
+        ));
         assert!(!has_sound(&v));
         v.set_faces(arcade);
-        assert!(v.barrier_plan(true).contains(&BarrierItem::SetDefault(SetKey::Arcadesound, 0)));
-        v.apply(&DeviceOp::Put(Key::Set(SetKey::Arcadesound), HostLine::Set { key: SetKey::Arcadesound, value: 2 }));
-        assert!(v.barrier(true).contains(&HostLine::Set { key: SetKey::Arcadesound, value: 2 }));
+        assert!(v
+            .barrier_plan(true)
+            .contains(&BarrierItem::SetDefault(SetKey::Arcadesound, 0)));
+        v.apply(&DeviceOp::Put(
+            Key::Set(SetKey::Arcadesound),
+            HostLine::Set {
+                key: SetKey::Arcadesound,
+                value: 2,
+            },
+        ));
+        assert!(v.barrier(true).contains(&HostLine::Set {
+            key: SetKey::Arcadesound,
+            value: 2
+        }));
         // A retained setting must not leak when a legacy deck is connected.
         v.set_faces(vec![]);
         assert!(!has_sound(&v));
@@ -478,18 +516,43 @@ mod tests {
         let status = HostLine::System(deck_proto::SystemStatus::EMPTY);
         v.apply(&DeviceOp::Put(Key::System, status.clone()));
         assert!(!v.barrier(true).contains(&status));
-        let system = vec![FaceEntry { f: 7, t: Template::System, n: "System".into() }];
-        v.apply(&DeviceOp::Put(Key::Faces, HostLine::Faces { list: system.clone() }));
-        assert!(!v.barrier(true).contains(&status), "saved layout cannot enable legacy firmware");
+        let system = vec![FaceEntry {
+            f: 7,
+            t: Template::System,
+            n: "System".into(),
+        }];
+        v.apply(&DeviceOp::Put(
+            Key::Faces,
+            HostLine::Faces {
+                list: system.clone(),
+            },
+        ));
+        assert!(
+            !v.barrier(true).contains(&status),
+            "saved layout cannot enable legacy firmware"
+        );
         v.set_faces(system);
         assert!(v.barrier(true).contains(&status));
         assert!(v.barrier(false).contains(&status));
-        v.apply(&DeviceOp::Put(Key::Faces, HostLine::Faces { list: vec![FaceEntry {
-            f: 1, t: Template::Agents, n: "Agents".into(),
-        }] }));
-        assert!(!v.barrier(true).contains(&status), "removed face receives no updates");
+        v.apply(&DeviceOp::Put(
+            Key::Faces,
+            HostLine::Faces {
+                list: vec![FaceEntry {
+                    f: 1,
+                    t: Template::Agents,
+                    n: "Agents".into(),
+                }],
+            },
+        ));
+        assert!(
+            !v.barrier(true).contains(&status),
+            "removed face receives no updates"
+        );
         v.set_faces(vec![]);
-        assert!(!v.system_allowed(), "another connected deck must advertise support again");
+        assert!(
+            !v.system_allowed(),
+            "another connected deck must advertise support again"
+        );
     }
 
     #[test]

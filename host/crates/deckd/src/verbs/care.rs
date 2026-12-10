@@ -497,7 +497,11 @@ const FOOTPRINT: [(&str, &str, Goes); 11] = [
     ("prefs", "Preferences", Goes::WithUninstall),
     (
         "keychain",
-        if cfg!(windows) { "Credential Manager entry" } else { "Keychain item" },
+        if cfg!(windows) {
+            "Credential Manager entry"
+        } else {
+            "Keychain item"
+        },
         Goes::WithUninstall,
     ),
     ("logs", "Logs", Goes::Kept),
@@ -1157,7 +1161,11 @@ mod tests {
             "Firmware downloads (9 MB): /Users/you/Library/Caches/OpenWalkieTalkie/firmware\n  \
              delete: deckd care clear firmware (the bootloader backups are kept)\n"
         ));
-        let item = if cfg!(windows) { "Credential Manager entry" } else { "Keychain item" };
+        let item = if cfg!(windows) {
+            "Credential Manager entry"
+        } else {
+            "Keychain item"
+        };
         assert!(words.contains(&format!(
             "{item}: your cloud voice key, ai.cohdl.openwalkietalkie\n  goes with: deckd \
              uninstall --purge\n"

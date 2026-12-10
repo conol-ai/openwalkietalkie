@@ -520,7 +520,9 @@ impl GrokBot {
                                 .and_then(|last| last.get("status"))
                                 .and_then(Value::as_u64)
                                 .and_then(|status| u16::try_from(status).ok()),
-                            last_ok: last.and_then(|last| last.get("ok")).and_then(Value::as_bool),
+                            last_ok: last
+                                .and_then(|last| last.get("ok"))
+                                .and_then(Value::as_bool),
                             routine: text(row.get("routine")),
                             id,
                         })
@@ -529,10 +531,16 @@ impl GrokBot {
             })
             .unwrap_or_default();
         GrokBot {
-            enabled: result.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+            enabled: result
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
             live: result.get("live").and_then(Value::as_bool).unwrap_or(false),
             key_store: text(result.get("key_store")).unwrap_or_default(),
-            app_installed: result.get("app_installed").and_then(Value::as_bool).unwrap_or(false),
+            app_installed: result
+                .get("app_installed")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             deckd: text(result.get("deckd")),
             invocation: text(result.get("invocation")),
             bots,
@@ -732,7 +740,10 @@ mod tests {
         let fresh = TestStatus::parse(&json!({"question": null, "voice": {"at": null}}));
         assert_eq!(fresh, TestStatus::default());
         // The immediate replies.
-        assert_eq!(TestState::of_reply(&json!({"state": "sent"})), Some(TestState::Sent));
+        assert_eq!(
+            TestState::of_reply(&json!({"state": "sent"})),
+            Some(TestState::Sent)
+        );
         assert!(TestState::Sent.pending() && TestState::Waiting.pending());
         assert_eq!(
             TestState::of_reply(&json!({"state": "no_deck"})),
@@ -750,9 +761,14 @@ mod tests {
             {"ok": true, "detail": "a row about nothing"}
         ]}));
         assert_eq!(checks.checks.len(), 2, "a check with no name is not one");
-        let legacy = checks.get(Check::LEGACY_LAUNCH_AGENT).expect("the legacy row");
+        let legacy = checks
+            .get(Check::LEGACY_LAUNCH_AGENT)
+            .expect("the legacy row");
         assert_eq!(legacy.ok, Some(false));
-        assert!(legacy.detail.as_deref().is_some_and(|d| d.contains("LaunchAgents")));
+        assert!(legacy
+            .detail
+            .as_deref()
+            .is_some_and(|d| d.contains("LaunchAgents")));
         assert_eq!(checks.get(Check::CODEX_DAEMON).and_then(|c| c.ok), None);
         assert!(checks.get("device").is_none());
     }

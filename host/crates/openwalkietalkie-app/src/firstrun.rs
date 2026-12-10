@@ -1501,24 +1501,25 @@ impl Shell {
         let flow = &self.first_run.flow;
         let adding = flow.adding();
         let row = h_flex().gap(px(10.));
-        let row = if adding.settled() {
-            row.child(self.first_run_continue_button("first-run-continue", cx))
-        } else {
-            // Nothing is added before the deck is found (owner decision 7).
-            let unseen = !flow.may_add();
-            row.child(
-                Btn::new("first-run-add", self.tr("Add These"))
-                    .primary()
-                    .disabled(adding.busy() || unseen)
-                    .when(unseen, |add| add.tooltip(self.tr("Link the deck first.")))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.first_run_add_these(window, cx)),
-                    ),
-            )
-            .child(Btn::new("first-run-not-now", self.tr("Not Now")).on_click(
-                cx.listener(|this, _, window, cx| this.first_run_not_now(window, cx)),
-            ))
-        };
+        let row =
+            if adding.settled() {
+                row.child(self.first_run_continue_button("first-run-continue", cx))
+            } else {
+                // Nothing is added before the deck is found (owner decision 7).
+                let unseen = !flow.may_add();
+                row.child(
+                    Btn::new("first-run-add", self.tr("Add These"))
+                        .primary()
+                        .disabled(adding.busy() || unseen)
+                        .when(unseen, |add| add.tooltip(self.tr("Link the deck first.")))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.first_run_add_these(window, cx)),
+                        ),
+                )
+                .child(Btn::new("first-run-not-now", self.tr("Not Now")).on_click(
+                    cx.listener(|this, _, window, cx| this.first_run_not_now(window, cx)),
+                ))
+            };
         let end = match adding_line(adding, self.language()) {
             Some((line, LineKind::Busy)) => h_flex()
                 .gap(px(6.))

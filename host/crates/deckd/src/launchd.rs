@@ -541,7 +541,10 @@ mod tests {
         );
         assert!(agent.submitted);
         assert_eq!(agent.plist, None);
-        assert_eq!(agent.program, None, "parse names no program; `load` reads the pid's");
+        assert_eq!(
+            agent.program, None,
+            "parse names no program; `load` reads the pid's"
+        );
         assert_eq!(agent.dangling(), None);
     }
 

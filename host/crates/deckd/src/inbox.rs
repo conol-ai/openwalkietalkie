@@ -145,10 +145,12 @@ fn post_to(socket: &Path, bytes: &[u8]) -> Result<(), DesktopError> {
             tracing::debug!(socket = %socket.display(), error = %e, "inbox: connect failed");
             DesktopError::Inbox("inbox_unreachable")
         })?;
-    pipe.write_all(bytes).and_then(|()| pipe.flush()).map_err(|e| {
-        tracing::debug!(socket = %socket.display(), error = %e, "inbox: write failed");
-        DesktopError::Inbox("inbox_write_failed")
-    })?;
+    pipe.write_all(bytes)
+        .and_then(|()| pipe.flush())
+        .map_err(|e| {
+            tracing::debug!(socket = %socket.display(), error = %e, "inbox: write failed");
+            DesktopError::Inbox("inbox_write_failed")
+        })?;
     Ok(())
 }
 

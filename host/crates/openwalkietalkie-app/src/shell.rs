@@ -1196,7 +1196,10 @@ impl Render for Shell {
         } else if self.screen == Screen::MenuPreview {
             // The menu-bar board is the status item and its open menu at the
             // window's top-left, nothing else: no sidebar to reach over.
-            div().size_full().child(self.render_page(dim, cx)).into_any_element()
+            div()
+                .size_full()
+                .child(self.render_page(dim, cx))
+                .into_any_element()
         } else {
             h_flex()
                 .size_full()
@@ -1388,8 +1391,12 @@ mod tests {
                 webhook: "https://example.com/hook".into(),
                 key: None,
             },
-            UiAction::GrokbotRemove { bot: "research".into() },
-            UiAction::GrokbotTest { bot: "research".into() },
+            UiAction::GrokbotRemove {
+                bot: "research".into(),
+            },
+            UiAction::GrokbotTest {
+                bot: "research".into(),
+            },
             UiAction::TestQuestion,
             UiAction::TestVoice,
             UiAction::TestSay,
@@ -1410,10 +1417,7 @@ mod tests {
                 "{name} starts a sentence in a toast"
             );
             // The toast reads it out in the window's language.
-            assert!(
-                deck_gui_core::i18n::has_entry(name),
-                "{name} has no row"
-            );
+            assert!(deck_gui_core::i18n::has_entry(name), "{name} has no row");
             // A name that reads as the value it carries would put a token
             // name — or worse — into a toast built from the method alone.
             assert!(

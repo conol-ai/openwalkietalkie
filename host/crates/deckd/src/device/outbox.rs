@@ -46,8 +46,10 @@ pub struct Shadow {
 
 impl Shadow {
     fn forget_slot(&mut self, slot: Slot) {
-        self.written.retain(|k, line| k.slot() != Some(slot)
-            && !matches!(line, HostLine::Focus { slot: focused, .. } if *focused == slot.0));
+        self.written.retain(|k, line| {
+            k.slot() != Some(slot)
+                && !matches!(line, HostLine::Focus { slot: focused, .. } if *focused == slot.0)
+        });
     }
 }
 
@@ -375,7 +377,9 @@ impl Outbox {
     pub fn language_hello(&mut self, view: &DeviceView, now: Instant) {
         let key = Key::Set(deck_model::SetKey::Language);
         self.shadow.written.remove(&key);
-        if view.get(&key).is_some() { self.put(key, now); }
+        if view.get(&key).is_some() {
+            self.put(key, now);
+        }
     }
 
     /// Queue `op` after the view has folded it in (`view` is the desired
@@ -407,9 +411,13 @@ impl Outbox {
                 if *old != key && super::view::same_document(slot, doc, *old) {
                     since = since.min(entry.since);
                     false
-                } else { true }
+                } else {
+                    true
+                }
             });
-            self.shadow.written.retain(|old, _| *old == key || !super::view::same_document(slot, doc, *old));
+            self.shadow
+                .written
+                .retain(|old, _| *old == key || !super::view::same_document(slot, doc, *old));
         }
         // Keep-latest: the entry keeps its age, the view holds the content.
         self.entries.entry(key).or_insert(Entry { since });
@@ -483,12 +491,17 @@ impl Outbox {
             Control::Transcript { press, .. } => {
                 // A completed recording must survive a partial from the next
                 // press. Coalesce only previews of this same recording.
-                self.controls.retain(|c| !matches!(c,
-                    Control::Transcript { press: old, last: false, .. } if old == press));
+                self.controls.retain(|c| {
+                    !matches!(c,
+                    Control::Transcript { press: old, last: false, .. } if old == press)
+                });
             }
-            Control::Image(_) => { self.controls.retain(|c| !matches!(c, Control::Image(_))); }
+            Control::Image(_) => {
+                self.controls.retain(|c| !matches!(c, Control::Image(_)));
+            }
             Control::SessionMenu(_) => {
-                self.controls.retain(|c| !matches!(c, Control::SessionMenu(_)));
+                self.controls
+                    .retain(|c| !matches!(c, Control::SessionMenu(_)));
             }
             Control::Name(_) => {
                 self.controls.retain(|c| !matches!(c, Control::Name(_)));
@@ -563,7 +576,13 @@ impl Outbox {
                 // An aged document can outrank its newly queued revision
                 // envelope. Freeze the pair in the framer so a stream of newer
                 // revisions cannot leave every window rejected by the device.
-                if let HostLine::DocText { slot, doc: DocKind::Reply | DocKind::Workflow, id, .. } = &line {
+                if let HostLine::DocText {
+                    slot,
+                    doc: DocKind::Reply | DocKind::Workflow,
+                    id,
+                    ..
+                } = &line
+                {
                     let parent = Key::Reply(Slot(*slot));
                     if let Some(envelope @ HostLine::Reply { rev, .. }) = view.get(&parent) {
                         if rev == id && self.shadow.written.get(&parent) != Some(envelope) {
@@ -890,10 +909,22 @@ impl Outbox {
             },
             Control::CardClear(slot, id) => HostLine::CardClear { slot: slot.0, id },
             Control::Focus { slot, ack } => HostLine::Focus { slot: slot.0, ack },
-            Control::Transcript { slot, text, last, press, failed, channel_tip, rec } => HostLine::Transcript {
+            Control::Transcript {
+                slot,
+                text,
+                last,
+                press,
+                failed,
+                channel_tip,
+                rec,
+            } => HostLine::Transcript {
                 slot: slot.0,
                 text,
-                last, press, failed, channel_tip, rec,
+                last,
+                press,
+                failed,
+                channel_tip,
+                rec,
             },
             Control::Image(line) => line,
             Control::SessionMenu(menu) => HostLine::SessionMenu(menu),
@@ -982,20 +1013,42 @@ mod tests {
         let mut windows = 0;
         for rev in 1..=1000 {
             let at = now + PACE_FLOOR * u32::from(rev);
-            put(&mut outbox, &mut view, Key::Reply(Slot(1)), HostLine::Reply {
-                slot: 1, text: "Workflow".into(), rev,
-            }, at);
-            put(&mut outbox, &mut view, Key::DocText(Slot(1), DocKind::Workflow, rev), HostLine::DocText {
-                slot: 1, doc: DocKind::Workflow, id: rev, first: 0, total: 10,
-                font: deck_proto::DocFont::RichRow, lines: vec!["p0A live workflow step".into(); 10],
-            }, at);
+            put(
+                &mut outbox,
+                &mut view,
+                Key::Reply(Slot(1)),
+                HostLine::Reply {
+                    slot: 1,
+                    text: "Workflow".into(),
+                    rev,
+                },
+                at,
+            );
+            put(
+                &mut outbox,
+                &mut view,
+                Key::DocText(Slot(1), DocKind::Workflow, rev),
+                HostLine::DocText {
+                    slot: 1,
+                    doc: DocKind::Workflow,
+                    id: rev,
+                    first: 0,
+                    total: 10,
+                    font: deck_proto::DocFont::RichRow,
+                    lines: vec!["p0A live workflow step".into(); 10],
+                },
+                at,
+            );
             if let Some(report) = outbox.next_report(&view, at) {
                 partial.extend_from_slice(&report[3..3 + report[2] as usize]);
                 if partial.last() == Some(&b'\n') {
                     match deck_proto::parse_host_line(&partial[..partial.len() - 1]).unwrap() {
                         HostLine::Reply { rev, .. } => device_rev = rev,
                         HostLine::DocText { id, .. } => {
-                            assert_eq!(id, device_rev, "the firmware would reject an unpaired window");
+                            assert_eq!(
+                                id, device_rev,
+                                "the firmware would reject an unpaired window"
+                            );
                             windows += 1;
                         }
                         _ => panic!("unexpected stream line"),
@@ -1005,7 +1058,10 @@ mod tests {
                 outbox.report_written();
             }
         }
-        assert!(windows > 50, "continuous updates must not starve the document");
+        assert!(
+            windows > 50,
+            "continuous updates must not starve the document"
+        );
         assert!(view.len() <= 2);
         assert!(outbox.entries.len() <= 2);
 
@@ -1029,16 +1085,35 @@ mod tests {
         let mut outbox = Outbox::new(PACE_FLOOR, 1);
         let mut view = DeviceView::new();
         for rev in 1..=1000 {
-            let doc = if rev % 2 == 0 { DocKind::Workflow } else { DocKind::Reply };
+            let doc = if rev % 2 == 0 {
+                DocKind::Workflow
+            } else {
+                DocKind::Reply
+            };
             let key = Key::DocText(Slot(1), doc, rev);
-            let line = HostLine::DocText { slot: 1, doc, id: rev, first: 0, total: 1,
-                font: deck_proto::DocFont::RichRow, lines: vec!["p0Latest step".into()] };
-            put(&mut outbox, &mut view, key, line, now + Duration::from_millis(rev as u64));
+            let line = HostLine::DocText {
+                slot: 1,
+                doc,
+                id: rev,
+                first: 0,
+                total: 1,
+                font: deck_proto::DocFont::RichRow,
+                lines: vec!["p0Latest step".into()],
+            };
+            put(
+                &mut outbox,
+                &mut view,
+                key,
+                line,
+                now + Duration::from_millis(rev as u64),
+            );
             assert_eq!(view.len(), 1);
             assert_eq!(outbox.entries.len(), 1);
             assert_eq!(outbox.entries[&key].since, now + Duration::from_millis(1));
         }
-        assert!(view.get(&Key::DocText(Slot(1), DocKind::Workflow, 1000)).is_some());
+        assert!(view
+            .get(&Key::DocText(Slot(1), DocKind::Workflow, 1000))
+            .is_some());
     }
 
     use deck_model::{AgentState, FaceEntry, FaceId, Kind, SetKey, SyncReason, Template};
@@ -1132,12 +1207,23 @@ mod tests {
         let now = Instant::now();
         let mut o = Outbox::new(PACE_FLOOR, 1);
         let mut v = DeviceView::new();
-        let sample = |seq| HostLine::System(deck_proto::SystemStatus {
-            cpu: Some(25), sample: seq, ..deck_proto::SystemStatus::EMPTY
-        });
+        let sample = |seq| {
+            HostLine::System(deck_proto::SystemStatus {
+                cpu: Some(25),
+                sample: seq,
+                ..deck_proto::SystemStatus::EMPTY
+            })
+        };
         put(&mut o, &mut v, Key::System, sample(1), now);
-        assert!(drain(&mut o, &v, now).is_empty(), "legacy deck gets no unknown messages");
-        v.set_faces(vec![FaceEntry { f: 7, t: Template::System, n: "System".into() }]);
+        assert!(
+            drain(&mut o, &v, now).is_empty(),
+            "legacy deck gets no unknown messages"
+        );
+        v.set_faces(vec![FaceEntry {
+            f: 7,
+            t: Template::System,
+            n: "System".into(),
+        }]);
         for seq in 2..=100 {
             put(&mut o, &mut v, Key::System, sample(seq), now);
         }
@@ -1145,11 +1231,27 @@ mod tests {
         assert_eq!(o.entries.len(), 1);
         let lines = drain(&mut o, &v, now + Duration::from_secs(2));
         assert_eq!(lines.len(), 1);
-        assert_eq!(deck_proto::parse_host_line(lines[0].as_bytes()).unwrap(), sample(100));
-        put(&mut o, &mut v, Key::System, sample(101), now + Duration::from_secs(4));
+        assert_eq!(
+            deck_proto::parse_host_line(lines[0].as_bytes()).unwrap(),
+            sample(100)
+        );
+        put(
+            &mut o,
+            &mut v,
+            Key::System,
+            sample(101),
+            now + Duration::from_secs(4),
+        );
         let lines = drain(&mut o, &v, now + Duration::from_secs(4));
-        assert_eq!(lines.len(), 1, "identical readings still renew the deck's freshness timer");
-        assert_eq!(deck_proto::parse_host_line(lines[0].as_bytes()).unwrap(), sample(101));
+        assert_eq!(
+            lines.len(),
+            1,
+            "identical readings still renew the deck's freshness timer"
+        );
+        assert_eq!(
+            deck_proto::parse_host_line(lines[0].as_bytes()).unwrap(),
+            sample(101)
+        );
     }
 
     #[test]
@@ -1266,7 +1368,11 @@ mod tests {
         let partial = |n: usize| Control::Transcript {
             slot: Slot(1),
             text: format!("word {n}"),
-            last: false, press: None, failed: false, channel_tip: false, rec: false,
+            last: false,
+            press: None,
+            failed: false,
+            channel_tip: false,
+            rec: false,
         };
         // Keep-latest: ten partials in one apply are one line, the newest.
         for n in 0..10 {
@@ -1321,7 +1427,11 @@ mod tests {
         o.control(Control::Transcript {
             slot: Slot(1),
             text: "done".into(),
-            last: true, press: None, failed: false, channel_tip: false, rec: false,
+            last: true,
+            press: None,
+            failed: false,
+            channel_tip: false,
+            rec: false,
         });
         let r = o
             .next_report(&view, t0 + Duration::from_millis(288))
@@ -1342,8 +1452,21 @@ mod tests {
     fn a_new_preview_cannot_erase_an_earlier_completion() {
         let mut outbox = Outbox::new(Duration::from_millis(8), 1);
         let view = DeviceView::new();
-        for (press, last, text) in [(1, true, "first final"), (2, false, "preview"), (2, false, "new preview"), (2, true, "second final")] {
-            outbox.control(Control::Transcript { slot: Slot(1), text: text.into(), last, press: Some(press), failed: false, channel_tip: false , rec: false});
+        for (press, last, text) in [
+            (1, true, "first final"),
+            (2, false, "preview"),
+            (2, false, "new preview"),
+            (2, true, "second final"),
+        ] {
+            outbox.control(Control::Transcript {
+                slot: Slot(1),
+                text: text.into(),
+                last,
+                press: Some(press),
+                failed: false,
+                channel_tip: false,
+                rec: false,
+            });
         }
         let lines = drain(&mut outbox, &view, Instant::now());
         assert_eq!(lines.len(), 2);
@@ -1795,7 +1918,11 @@ mod tests {
         o.control(Control::Transcript {
             slot: Slot(1),
             text: "t".repeat(80),
-            last: true, press: None, failed: false, channel_tip: false, rec: false,
+            last: true,
+            press: None,
+            failed: false,
+            channel_tip: false,
+            rec: false,
         });
         assert!(o.next_report(&view, t0 + Duration::from_secs(1)).is_some());
         o.report_written();
@@ -1900,18 +2027,40 @@ mod tests {
             let mut o = Outbox::new(PACE_FLOOR, 1);
             let mut view = DeviceView::new();
             let old = HostLine::Agent {
-                slot: 2, kind: Some(Kind::Conol), name: Some("old chat".into()),
-                project: Some("Conol".into()), state: Some(AgentState::Working), title: None, since_s: None, task: None, subs: None };
+                slot: 2,
+                kind: Some(Kind::Conol),
+                name: Some("old chat".into()),
+                project: Some("Conol".into()),
+                state: Some(AgentState::Working),
+                title: None,
+                since_s: None,
+                task: None,
+                subs: None,
+            };
             put(&mut o, &mut view, Key::AgentState(Slot(2)), old, t0);
             drain(&mut o, &view, t0);
             if already_focused {
-                put(&mut o, &mut view, Key::Focus, HostLine::Focus { slot: 2, ack: None }, t0);
+                put(
+                    &mut o,
+                    &mut view,
+                    Key::Focus,
+                    HostLine::Focus { slot: 2, ack: None },
+                    t0,
+                );
                 drain(&mut o, &view, t0 + Duration::from_secs(1));
             }
             let t1 = t0 + Duration::from_secs(2);
             let new = HostLine::Agent {
-                slot: 2, kind: Some(Kind::Conol), name: Some("new chat".into()),
-                project: Some("Conol".into()), state: Some(AgentState::Working), title: None, since_s: None, task: None, subs: None };
+                slot: 2,
+                kind: Some(Kind::Conol),
+                name: Some("new chat".into()),
+                project: Some("Conol".into()),
+                state: Some(AgentState::Working),
+                title: None,
+                since_s: None,
+                task: None,
+                subs: None,
+            };
             for op in [
                 DeviceOp::Put(Key::AgentGone(Slot(2)), HostLine::AgentGone { slot: 2 }),
                 DeviceOp::Remove(Key::AgentState(Slot(2))),
@@ -1922,9 +2071,19 @@ mod tests {
                 o.enqueue(&view, op, t1);
             }
             let lines = drain(&mut o, &view, t1);
-            assert_eq!(lines.len(), 3, "focus must be sent for the new occupant: {lines:?}");
-            assert!(lines[0].contains("\"gone\":1"), "old occupant must leave first: {lines:?}");
-            assert!(lines[1].contains("new chat"), "the new chat must exist before focus: {lines:?}");
+            assert_eq!(
+                lines.len(),
+                3,
+                "focus must be sent for the new occupant: {lines:?}"
+            );
+            assert!(
+                lines[0].contains("\"gone\":1"),
+                "old occupant must leave first: {lines:?}"
+            );
+            assert!(
+                lines[1].contains("new chat"),
+                "the new chat must exist before focus: {lines:?}"
+            );
             assert_eq!(lines[2], "{\"m\":\"focus\",\"agent\":2}");
         }
     }
@@ -1934,11 +2093,26 @@ mod tests {
         let t0 = Instant::now();
         let mut o = Outbox::new(PACE_FLOOR, 1);
         let mut view = DeviceView::new();
-        put(&mut o, &mut view, Key::AgentState(Slot(2)), agent(2, AgentState::Working, None), t0);
-        put(&mut o, &mut view, Key::Focus, HostLine::Focus { slot: 2, ack: None }, t0);
+        put(
+            &mut o,
+            &mut view,
+            Key::AgentState(Slot(2)),
+            agent(2, AgentState::Working, None),
+            t0,
+        );
+        put(
+            &mut o,
+            &mut view,
+            Key::Focus,
+            HostLine::Focus { slot: 2, ack: None },
+            t0,
+        );
         let lines = drain(&mut o, &view, t0);
         assert_eq!(lines.len(), 2);
-        assert!(lines[0].contains("\"kind\""), "the device ignores focus for unknown slots: {lines:?}");
+        assert!(
+            lines[0].contains("\"kind\""),
+            "the device ignores focus for unknown slots: {lines:?}"
+        );
         assert_eq!(lines[1], "{\"m\":\"focus\",\"agent\":2}");
     }
 

@@ -402,10 +402,24 @@ mod tests {
     /// not parse do not.
     #[test]
     fn the_first_firmware_that_confirms_on_the_deck_is_0_14_0() {
-        for fw in ["0.14.0", "0.14.0-openwalkietalkie", "0.14.1", "0.15.0+build", "1.0.0"] {
+        for fw in [
+            "0.14.0",
+            "0.14.0-openwalkietalkie",
+            "0.14.1",
+            "0.15.0+build",
+            "1.0.0",
+        ] {
             assert!(can_confirm(fw), "{fw}");
         }
-        for fw in ["0.13.0", "0.13.99-openwalkietalkie", "0.9.0", "", "0.14", "next", "0.14.0.1"] {
+        for fw in [
+            "0.13.0",
+            "0.13.99-openwalkietalkie",
+            "0.9.0",
+            "",
+            "0.14",
+            "next",
+            "0.14.0.1",
+        ] {
             assert!(!can_confirm(fw), "{fw}");
         }
     }

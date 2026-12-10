@@ -77,7 +77,11 @@ impl KokoroTts {
     /// `settings` is the cell the core refreshes, `root` where the packages
     /// live (`Paths::kokoro`), `fallback` Apple's synthesiser.
     #[must_use]
-    pub fn new(settings: Arc<ArcSwap<Settings>>, root: PathBuf, fallback: Arc<dyn TtsEngine>) -> Self {
+    pub fn new(
+        settings: Arc<ArcSwap<Settings>>,
+        root: PathBuf,
+        fallback: Arc<dyn TtsEngine>,
+    ) -> Self {
         KokoroTts {
             settings,
             root,
@@ -227,10 +231,7 @@ impl KokoroTts {
         }
         let pool = settings.pool();
         let chosen = SidecarTts::map_voice(&pool, requested);
-        chosen
-            .as_deref()
-            .and_then(kokoro::speaker_id)
-            .unwrap_or(0)
+        chosen.as_deref().and_then(kokoro::speaker_id).unwrap_or(0)
     }
 }
 
@@ -254,7 +255,9 @@ fn load(dir: &std::path::Path, threads: i32) -> Option<OfflineTts> {
             kokoro: OfflineTtsKokoroModelConfig {
                 // The package's directory is named after it.
                 model: Some(p(crate::kokoro::model_file(
-                    &dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                    &dir.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
                 ))),
                 voices: Some(p("voices.bin")),
                 tokens: Some(p("tokens.txt")),
@@ -285,7 +288,10 @@ impl TtsEngine for KokoroTts {
             EngineInfo {
                 name: kokoro::ENGINE.into(),
                 on_device: true,
-                locales: super::KOKORO_LOCALES.iter().map(|l| (*l).to_string()).collect(),
+                locales: super::KOKORO_LOCALES
+                    .iter()
+                    .map(|l| (*l).to_string())
+                    .collect(),
             }
         } else {
             self.fallback.info()
@@ -301,7 +307,12 @@ impl TtsEngine for KokoroTts {
             .pool()
             .into_iter()
             .map(|name| VoiceInfo {
-                locale: if name.starts_with('z') { "zh-CN" } else { "en-US" }.into(),
+                locale: if name.starts_with('z') {
+                    "zh-CN"
+                } else {
+                    "en-US"
+                }
+                .into(),
                 id: name.clone(),
                 name,
                 enhanced: true,
@@ -446,8 +457,14 @@ mod tests {
         assert_eq!(KokoroTts::speaker(&settings, Some("zf_001")), 3);
         assert_eq!(KokoroTts::speaker(&settings, Some("7")), 7);
         let mapped = KokoroTts::speaker(&settings, Some("Samantha"));
-        assert!(kokoro::DEFAULT_VOICES.iter().any(|v| kokoro::speaker_id(v) == Some(mapped)));
-        assert_eq!(KokoroTts::speaker(&settings, Some("Samantha")), mapped, "stable");
+        assert!(kokoro::DEFAULT_VOICES
+            .iter()
+            .any(|v| kokoro::speaker_id(v) == Some(mapped)));
+        assert_eq!(
+            KokoroTts::speaker(&settings, Some("Samantha")),
+            mapped,
+            "stable"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -485,7 +485,12 @@ mod tests {
         let path = scratch.0.join("openwalkietalkie/app-prefs.json");
         let mut prefs = Prefs::load(Store::File(path.clone()));
         assert_eq!(
-            (prefs.case(), prefs.first_run_done(), prefs.language(), prefs.deck_seen()),
+            (
+                prefs.case(),
+                prefs.first_run_done(),
+                prefs.language(),
+                prefs.deck_seen()
+            ),
             (Case::White, false, None, false)
         );
         assert!(!path.exists(), "reading writes nothing");
@@ -495,7 +500,12 @@ mod tests {
         prefs.set_deck_seen();
         let again = Prefs::load(Store::File(path.clone()));
         assert_eq!(
-            (again.case(), again.first_run_done(), again.language(), again.deck_seen()),
+            (
+                again.case(),
+                again.first_run_done(),
+                again.language(),
+                again.deck_seen()
+            ),
             (Case::Black, true, Some(Language::Japanese), true)
         );
         assert_eq!(
@@ -571,13 +581,23 @@ mod tests {
         prefs.set_language(Some(Language::TraditionalChinese));
         prefs.set_deck_seen();
         assert_eq!(
-            (prefs.case(), prefs.first_run_done(), prefs.language(), prefs.deck_seen()),
+            (
+                prefs.case(),
+                prefs.first_run_done(),
+                prefs.language(),
+                prefs.deck_seen()
+            ),
             (Case::Black, true, Some(Language::TraditionalChinese), true)
         );
         // Another opening of memory has nothing: nothing was kept anywhere.
         let fresh = Prefs::memory();
         assert_eq!(
-            (fresh.case(), fresh.first_run_done(), fresh.language(), fresh.deck_seen()),
+            (
+                fresh.case(),
+                fresh.first_run_done(),
+                fresh.language(),
+                fresh.deck_seen()
+            ),
             (Case::White, false, None, false)
         );
     }
@@ -587,9 +607,16 @@ mod tests {
         let scratch = Scratch::new("deck-seen");
         let path = scratch.0.join("prefs.json");
         // Only a true is a deck seen: a string or a number is not.
-        for foreign in [r#"{"deck_seen":"yes"}"#, r#"{"deck_seen":1}"#, r#"{"deck_seen":false}"#] {
+        for foreign in [
+            r#"{"deck_seen":"yes"}"#,
+            r#"{"deck_seen":1}"#,
+            r#"{"deck_seen":false}"#,
+        ] {
             std::fs::write(&path, foreign).unwrap();
-            assert!(!Prefs::load(Store::File(path.clone())).deck_seen(), "{foreign}");
+            assert!(
+                !Prefs::load(Store::File(path.clone())).deck_seen(),
+                "{foreign}"
+            );
         }
         std::fs::remove_file(&path).unwrap();
         let mut prefs = Prefs::load(Store::File(path.clone()));

@@ -310,7 +310,11 @@ mod tests {
             25,
         );
         // A deckd at an absolute path as this platform writes one.
-        let deckd = if cfg!(windows) { "C:/opt/deckd.exe" } else { "/opt/deckd" };
+        let deckd = if cfg!(windows) {
+            "C:/opt/deckd.exe"
+        } else {
+            "/opt/deckd"
+        };
         dir.write(
             "home/.codex/hooks.json",
             &r#"{"hooks":{
@@ -318,7 +322,7 @@ mod tests {
                         {"hooks":[{"type":"command","command":"echo mine"}]}],
                 "SessionEnd":[{"hooks":[{"type":"command","command":"DECKD hook codex"}]}]
             }}"#
-                .replace("DECKD", deckd),
+            .replace("DECKD", deckd),
         );
         sized(dir, "caches/stt/ggml-large-v3-turbo.bin", 1000);
         sized(dir, "caches/tts/kokoro/model.onnx", 700);

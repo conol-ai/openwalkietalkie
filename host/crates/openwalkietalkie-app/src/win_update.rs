@@ -159,7 +159,9 @@ fn stage(version: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("the release lists no checksum for {name}"))?;
     let got = sha256_of(&zip)?;
     if got != listed {
-        return Err(format!("{name} is not the file the release published (its SHA-256 is {got})"));
+        return Err(format!(
+            "{name} is not the file the release published (its SHA-256 is {got})"
+        ));
     }
     let unpacked = dir.join("unpacked");
     std::fs::create_dir_all(&unpacked).map_err(|e| e.to_string())?;
@@ -171,11 +173,12 @@ fn stage(version: &str) -> Result<PathBuf, String> {
         .output()
         .map_err(|e| format!("tar: {e}"))?;
     if !out.status.success() {
-        return Err(format!("could not unpack {name}: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(format!(
+            "could not unpack {name}: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
     }
-    let bin = unpacked
-        .join(name.trim_end_matches(".zip"))
-        .join("bin");
+    let bin = unpacked.join(name.trim_end_matches(".zip")).join("bin");
     for file in ["OpenWalkieTalkie.exe", "deckd.exe"] {
         if !bin.join(file).is_file() {
             return Err(format!("{name} holds no bin\\{file}"));
@@ -186,7 +189,10 @@ fn stage(version: &str) -> Result<PathBuf, String> {
 
 /// A name beside `path` nothing else uses: `<name>.old-<n>`.
 fn aside(path: &Path) -> PathBuf {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     (0u32..)
         .map(|n| path.with_file_name(format!("{name}.old-{n}")))
         .find(|candidate| !candidate.exists())
@@ -198,7 +204,8 @@ fn aside(path: &Path) -> PathBuf {
 fn replace(new: &Path, target: &Path) -> Result<(), String> {
     let old = target.exists().then(|| aside(target));
     if let Some(old) = &old {
-        std::fs::rename(target, old).map_err(|e| format!("cannot move {} aside: {e}", target.display()))?;
+        std::fs::rename(target, old)
+            .map_err(|e| format!("cannot move {} aside: {e}", target.display()))?;
     }
     if let Err(e) = std::fs::copy(new, target) {
         if let Some(old) = &old {
@@ -212,7 +219,10 @@ fn replace(new: &Path, target: &Path) -> Result<(), String> {
 /// The staged programs in place of this copy's own.
 fn install(staged: &Path) -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let bin = exe.parent().ok_or("this app is in no folder")?.to_path_buf();
+    let bin = exe
+        .parent()
+        .ok_or("this app is in no folder")?
+        .to_path_buf();
     replace(&staged.join("deckd.exe"), &bin.join("deckd.exe"))?;
     replace(&staged.join("OpenWalkieTalkie.exe"), &exe)?;
     Ok(exe)
@@ -267,7 +277,9 @@ pub fn run(version: &str) -> Result<(), String> {
     if BUSY.swap(true, Ordering::AcqRel) {
         return Err("an update is already under way".into());
     }
-    let result = stage(version).and_then(|staged| install(&staged)).and_then(|exe| relaunch(&exe));
+    let result = stage(version)
+        .and_then(|staged| install(&staged))
+        .and_then(|exe| relaunch(&exe));
     BUSY.store(false, Ordering::Release);
     result
 }
@@ -275,7 +287,10 @@ pub fn run(version: &str) -> Result<(), String> {
 /// What an earlier update left: the renamed programs beside this one, and
 /// the unpacked zips. Whatever is still in use stays for the next start.
 pub fn clean() {
-    if let Some(bin) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+    if let Some(bin) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+    {
         if let Ok(entries) = std::fs::read_dir(&bin) {
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
@@ -286,7 +301,9 @@ pub fn clean() {
         }
     }
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        let _ = std::fs::remove_dir_all(PathBuf::from(local).join(r"OpenWalkieTalkie\caches\app-update"));
+        let _ = std::fs::remove_dir_all(
+            PathBuf::from(local).join(r"OpenWalkieTalkie\caches\app-update"),
+        );
     }
 }
 
@@ -299,8 +316,14 @@ mod tests {
         let sums = "aa11  OpenWalkieTalkie-0.15.0-macos-aarch64.dmg\n\
                     BB22  OpenWalkieTalkie-0.15.0-windows-x86_64.zip\n\
                     cc33 *OpenWalkieTalkie-0.15.0-hw-a.bin\n";
-        assert_eq!(listed_sum(sums, &zip_name("0.15.0")).as_deref(), Some("bb22"));
-        assert_eq!(listed_sum(sums, "OpenWalkieTalkie-0.15.0-hw-a.bin").as_deref(), Some("cc33"));
+        assert_eq!(
+            listed_sum(sums, &zip_name("0.15.0")).as_deref(),
+            Some("bb22")
+        );
+        assert_eq!(
+            listed_sum(sums, "OpenWalkieTalkie-0.15.0-hw-a.bin").as_deref(),
+            Some("cc33")
+        );
         assert_eq!(listed_sum(sums, "missing.zip"), None);
     }
 

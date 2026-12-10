@@ -22,7 +22,8 @@ use std::time::Duration;
 use crossbeam_channel::{bounded, Receiver};
 
 use super::traits::{
-    AudioError, AudioFormat, EngineInfo, TtsChunk, TtsEngine, TtsJob, TtsRequest, TtsStop, VoiceInfo,
+    AudioError, AudioFormat, EngineInfo, TtsChunk, TtsEngine, TtsJob, TtsRequest, TtsStop,
+    VoiceInfo,
 };
 
 /// The default program: espeak-ng, which speaks Chinese and English.
@@ -56,7 +57,10 @@ $out.Flush()
 pub fn default_command() -> String {
     if cfg!(windows) {
         use base64::Engine as _;
-        let utf16: Vec<u8> = WINDOWS_SCRIPT.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let utf16: Vec<u8> = WINDOWS_SCRIPT
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
         format!(
             "powershell.exe -NoProfile -NonInteractive -EncodedCommand {}",
             base64::engine::general_purpose::STANDARD.encode(utf16)
@@ -84,7 +88,11 @@ impl CommandTts {
     #[must_use]
     pub fn new(command: &str, voices: &[String]) -> Self {
         let default = default_command();
-        let command = if command.trim().is_empty() { default.as_str() } else { command };
+        let command = if command.trim().is_empty() {
+            default.as_str()
+        } else {
+            command
+        };
         CommandTts {
             command: command.split_whitespace().map(str::to_string).collect(),
             voices: voices.to_vec(),
@@ -131,17 +139,27 @@ fn parse_wav(bytes: &[u8]) -> Result<(u32, Vec<f32>), String> {
     let mut at = 12;
     while at + 8 <= bytes.len() {
         let id = &bytes[at..at + 4];
-        let size = u32::from_le_bytes([bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]]) as usize;
+        let size = u32::from_le_bytes([bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]])
+            as usize;
         let body = at + 8;
         if id == b"fmt " && body + 16 <= bytes.len() {
             channels = u16::from_le_bytes([bytes[body + 2], bytes[body + 3]]);
-            rate = u32::from_le_bytes([bytes[body + 4], bytes[body + 5], bytes[body + 6], bytes[body + 7]]);
+            rate = u32::from_le_bytes([
+                bytes[body + 4],
+                bytes[body + 5],
+                bytes[body + 6],
+                bytes[body + 7],
+            ]);
             bits = u16::from_le_bytes([bytes[body + 14], bytes[body + 15]]);
         } else if id == b"data" {
             if bits != 16 || channels != 1 || rate == 0 {
                 return Err(format!("expected 16-bit mono, got {bits}-bit x{channels}"));
             }
-            let end = if size == 0 || size == 0xFFFF_FFFF || body + size > bytes.len() { bytes.len() } else { body + size };
+            let end = if size == 0 || size == 0xFFFF_FFFF || body + size > bytes.len() {
+                bytes.len()
+            } else {
+                body + size
+            };
             let pcm = bytes[body..end]
                 .as_chunks::<2>()
                 .0
@@ -191,7 +209,11 @@ impl TtsJob for Job {
 impl TtsEngine for CommandTts {
     fn info(&self) -> EngineInfo {
         EngineInfo {
-            name: self.command.first().cloned().unwrap_or_else(|| "command".into()),
+            name: self
+                .command
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "command".into()),
             on_device: true,
             locales: Vec::new(),
         }
@@ -200,13 +222,21 @@ impl TtsEngine for CommandTts {
     fn voices(&self) -> Vec<VoiceInfo> {
         self.voices
             .iter()
-            .map(|v| VoiceInfo { id: v.clone(), name: v.clone(), locale: String::new(), enhanced: false })
+            .map(|v| VoiceInfo {
+                id: v.clone(),
+                name: v.clone(),
+                locale: String::new(),
+                enhanced: false,
+            })
             .collect()
     }
 
     fn synthesize(&self, req: &TtsRequest) -> Result<Box<dyn TtsJob>, AudioError> {
         let voice = self.voice(req);
-        let (program, args) = self.command.split_first().ok_or(AudioError::NoEngine("synthesiser"))?;
+        let (program, args) = self
+            .command
+            .split_first()
+            .ok_or(AudioError::NoEngine("synthesiser"))?;
         let mut command = Command::new(program);
         command
             .args(args.iter().map(|a| a.replace("{voice}", &voice)))
@@ -220,16 +250,26 @@ impl TtsEngine for CommandTts {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         }
-        let mut child = command
-            .spawn()
-            .map_err(|e| AudioError::Engine(format!("{program}: {e} (install it, or set [voice.tts] command)")))?;
-        let mut stdin = child.stdin.take().ok_or_else(|| AudioError::Engine("no stdin".into()))?;
-        let mut stdout = child.stdout.take().ok_or_else(|| AudioError::Engine("no stdout".into()))?;
+        let mut child = command.spawn().map_err(|e| {
+            AudioError::Engine(format!(
+                "{program}: {e} (install it, or set [voice.tts] command)"
+            ))
+        })?;
+        let mut stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| AudioError::Engine("no stdin".into()))?;
+        let mut stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| AudioError::Engine("no stdout".into()))?;
         let text = req.text.clone();
         std::thread::spawn(move || {
             let _ = stdin.write_all(text.as_bytes());
         });
-        let process = Arc::new(Process { child: Mutex::new(Some(child)) });
+        let process = Arc::new(Process {
+            child: Mutex::new(Some(child)),
+        });
         let (tx, rx) = bounded(2);
         let done = Arc::new(AtomicBool::new(false));
         let (reader, finished, name) = (process.clone(), done.clone(), program.clone());
@@ -240,11 +280,16 @@ impl TtsEngine for CommandTts {
                 let read = stdout.by_ref().take(MAX_WAV as u64).read_to_end(&mut wav);
                 finished.store(true, Ordering::SeqCst);
                 reader.stop();
-                match read.map_err(|e| e.to_string()).and_then(|_| parse_wav(&wav)) {
+                match read
+                    .map_err(|e| e.to_string())
+                    .and_then(|_| parse_wav(&wav))
+                {
                     Ok((rate, pcm)) => {
                         let _ = tx.send(TtsChunk::Pcm(resample(&pcm, rate)));
                     }
-                    Err(why) => tracing::warn!(program = %name, %why, "speech program gave no audio"),
+                    Err(why) => {
+                        tracing::warn!(program = %name, %why, "speech program gave no audio")
+                    }
                 }
                 let _ = tx.send(TtsChunk::End);
             })
@@ -256,7 +301,11 @@ impl TtsEngine for CommandTts {
                 watchdog.stop();
             }
         });
-        Ok(Box::new(Job { format: AudioFormat::new(RATE, 1), chunks: rx, stopper: process }))
+        Ok(Box::new(Job {
+            format: AudioFormat::new(RATE, 1),
+            chunks: rx,
+            stopper: process,
+        }))
     }
 }
 
@@ -293,14 +342,21 @@ mod tests {
 
     #[test]
     fn the_voice_follows_the_text_or_the_config_never_the_rosters_name() {
-        let req = |text: &str, voice: Option<&str>| TtsRequest { text: text.into(), voice: voice.map(Into::into), rate: 0.5 };
+        let req = |text: &str, voice: Option<&str>| TtsRequest {
+            text: text.into(),
+            voice: voice.map(Into::into),
+            rate: 0.5,
+        };
         let tts = CommandTts::new("", &[]);
         assert_eq!(tts.voice(&req("你好", None)), "cmn");
         assert_eq!(tts.voice(&req("hello", None)), "en-us");
         // The roster hands out Apple and cloud names; espeak-ng knows none of them.
         assert_eq!(tts.voice(&req("你好", Some("Samantha"))), "cmn");
         assert_eq!(tts.voice(&req("hello", Some("coral"))), "en-us");
-        assert_eq!(CommandTts::new("", &["zh".into()]).voice(&req("hello", Some("Samantha"))), "zh");
+        assert_eq!(
+            CommandTts::new("", &["zh".into()]).voice(&req("hello", Some("Samantha"))),
+            "zh"
+        );
     }
 
     #[test]
@@ -316,11 +372,20 @@ mod tests {
     fn the_job_exists_before_the_program_finishes_and_barge_in_kills_it() {
         let tts = CommandTts::new("sleep 60", &[]);
         let started = std::time::Instant::now();
-        let job = tts.synthesize(&TtsRequest { text: "x".into(), voice: None, rate: 0.5 }).unwrap();
+        let job = tts
+            .synthesize(&TtsRequest {
+                text: "x".into(),
+                voice: None,
+                rate: 0.5,
+            })
+            .unwrap();
         assert!(started.elapsed() < Duration::from_secs(2));
         job.stopper().stop();
         // Killed: no audio, but the utterance still ends.
-        assert_eq!(job.chunks().recv_timeout(Duration::from_secs(5)).unwrap(), TtsChunk::End);
+        assert_eq!(
+            job.chunks().recv_timeout(Duration::from_secs(5)).unwrap(),
+            TtsChunk::End
+        );
     }
 
     #[cfg(unix)]
@@ -331,7 +396,13 @@ mod tests {
         let file = dir.join("a.wav");
         std::fs::write(&file, wav(16000, 0, &[1000; 160])).unwrap();
         let tts = CommandTts::new(&format!("cat {}", file.display()), &[]);
-        let job = tts.synthesize(&TtsRequest { text: "x".into(), voice: None, rate: 0.5 }).unwrap();
+        let job = tts
+            .synthesize(&TtsRequest {
+                text: "x".into(),
+                voice: None,
+                rate: 0.5,
+            })
+            .unwrap();
         assert_eq!(job.format(), AudioFormat::new(RATE, 1));
         let first = job.chunks().recv().unwrap();
         assert!(matches!(first, TtsChunk::Pcm(p) if p.len() == 240));

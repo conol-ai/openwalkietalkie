@@ -314,22 +314,34 @@ impl Core {
             "image.get" => {
                 use base64::Engine;
                 let id = params["image"].as_str().unwrap_or_default();
-                let valid = agent_param(&params).and_then(|a| self.store.snapshot().agents.get(&a))
-                    .is_some_and(|a| a.messages.iter().any(|m| m.message.images.iter().any(|i| i.id == id)));
-                if !valid { return Reply::err(ApiError::not_found("image")); }
+                let valid = agent_param(&params)
+                    .and_then(|a| self.store.snapshot().agents.get(&a))
+                    .is_some_and(|a| {
+                        a.messages
+                            .iter()
+                            .any(|m| m.message.images.iter().any(|i| i.id == id))
+                    });
+                if !valid {
+                    return Reply::err(ApiError::not_found("image"));
+                }
                 match crate::chat_images::get(id) {
                     Some(p) => {
-                        let offset = params.get("offset").and_then(|n| n.as_u64()).unwrap_or(0) as usize;
-                        if offset >= p.png.len() || !offset.is_multiple_of(48 * 1024) { return Reply::err(ApiError::invalid_params("invalid image offset")); }
-                        let end = (offset + 48*1024).min(p.png.len());
-                        Reply::ok(serde_json::json!({"mime":"image/png", "offset":offset, "total":p.png.len(), "data":base64::engine::general_purpose::STANDARD.encode(&p.png[offset..end])}))
-                    },
+                        let offset =
+                            params.get("offset").and_then(|n| n.as_u64()).unwrap_or(0) as usize;
+                        if offset >= p.png.len() || !offset.is_multiple_of(48 * 1024) {
+                            return Reply::err(ApiError::invalid_params("invalid image offset"));
+                        }
+                        let end = (offset + 48 * 1024).min(p.png.len());
+                        Reply::ok(
+                            serde_json::json!({"mime":"image/png", "offset":offset, "total":p.png.len(), "data":base64::engine::general_purpose::STANDARD.encode(&p.png[offset..end])}),
+                        )
+                    }
                     None => Reply::err(ApiError::not_found("image preview expired")),
                 }
             }
             "agent.transcribe.audio" => {
-                use base64::Engine;
                 use crate::audio::companion::{parse_offer_id, PAGE};
+                use base64::Engine;
                 let Some(id) = params["transcription"].as_str().and_then(parse_offer_id) else {
                     return Reply::err(ApiError::invalid_params("transcription: a tr_ id"));
                 };
@@ -337,7 +349,10 @@ impl Core {
                 let Ok(wav) = self.transcribe.audio(id, ctx.session) else {
                     return Reply::err(ApiError::not_found("transcription"));
                 };
-                let offset = params.get("offset").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
+                let offset = params
+                    .get("offset")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize;
                 if offset >= wav.len() || !offset.is_multiple_of(PAGE) {
                     return Reply::err(ApiError::invalid_params("invalid transcription offset"));
                 }
@@ -355,7 +370,11 @@ impl Core {
                 let result = match (params["text"].as_str(), params["error"].as_str()) {
                     (Some(text), None) if text.len() <= 100_000 => Ok(text.to_string()),
                     (None, Some(error)) => Err(error.chars().take(200).collect()),
-                    _ => return Reply::err(ApiError::invalid_params("exactly one of text (≤100000 bytes) or error")),
+                    _ => {
+                        return Reply::err(ApiError::invalid_params(
+                            "exactly one of text (≤100000 bytes) or error",
+                        ))
+                    }
                 };
                 match self.transcribe.resolve(id, ctx.session, result) {
                     Ok(()) => Reply::ok(serde_json::json!({})),
@@ -522,11 +541,20 @@ impl Core {
             "providers.remove" => self.providers_remove(&params, now),
             "service.restart" | "service.stop" => {
                 let voice = &self.store.snapshot().voice;
-                let busy_voice = voice.ptt.is_some() || voice.speaking.is_some() || self.store.is_finalizing();
-                if self.firmware.status().busy() || (params.get("when_idle").and_then(serde_json::Value::as_bool) == Some(true) && busy_voice) {
-                    Reply::err(ApiError::invalid("firmware", "Wait for voice and firmware operations to finish."))
-                } else { self.service_exit(method, now) }
-            },
+                let busy_voice =
+                    voice.ptt.is_some() || voice.speaking.is_some() || self.store.is_finalizing();
+                if self.firmware.status().busy()
+                    || (params.get("when_idle").and_then(serde_json::Value::as_bool) == Some(true)
+                        && busy_voice)
+                {
+                    Reply::err(ApiError::invalid(
+                        "firmware",
+                        "Wait for voice and firmware operations to finish.",
+                    ))
+                } else {
+                    self.service_exit(method, now)
+                }
+            }
             "token.create" | "token.list" | "token.revoke" | "token.rotate" => {
                 self.token_call(method, &params, now)
             }
@@ -539,12 +567,27 @@ impl Core {
             "firmware.check" | "firmware.install" => {
                 let cache = self.paths.caches.join(crate::firmware::CACHE_DIR);
                 let result = if method == "firmware.check" {
-                    self.firmware.check(cache, params.get("force").and_then(serde_json::Value::as_bool).unwrap_or(false))
+                    self.firmware.check(
+                        cache,
+                        params
+                            .get("force")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false),
+                    )
                 } else {
                     if !self.quiet() {
-                        return Reply::err(ApiError::invalid("firmware", crate::firmware::VOICE_BUSY));
+                        return Reply::err(ApiError::invalid(
+                            "firmware",
+                            crate::firmware::VOICE_BUSY,
+                        ));
                     }
-                    let text = |key| params.get(key).and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+                    let text = |key| {
+                        params
+                            .get(key)
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("")
+                            .to_string()
+                    };
                     let install = crate::firmware::Install {
                         board: text("board"),
                         serial: text("serial"),
@@ -689,10 +732,19 @@ impl Core {
     /// Omarchy's local models are found, never added. The key is
     /// `providers.key.set`'s, off this thread.
     fn providers_add(&mut self, params: &serde_json::Value, now: Instant) -> Reply {
-        let text = |field: &str| params.get(field).and_then(serde_json::Value::as_str).map(str::trim).unwrap_or("");
+        let text = |field: &str| {
+            params
+                .get(field)
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .unwrap_or("")
+        };
         let id = text("id");
         if !crate::providers::id_ok(id) || id == crate::providers::omarchy::ID {
-            return Reply::err(ApiError::invalid("id", "1 to 32 lowercase letters, digits, - and _, starting with a letter"));
+            return Reply::err(ApiError::invalid(
+                "id",
+                "1 to 32 lowercase letters, digits, - and _, starting with a letter",
+            ));
         }
         let entry = crate::config::ProviderEntry {
             kind: text("kind").to_ascii_lowercase(),
@@ -705,10 +757,21 @@ impl Core {
             Err(why) => return Reply::err(ApiError::invalid("kind", &why.to_string())),
         };
         if provider.kind == crate::providers::Kind::Omarchy {
-            return Reply::err(ApiError::invalid("kind", "Omarchy's local models are found by themselves"));
+            return Reply::err(ApiError::invalid(
+                "kind",
+                "Omarchy's local models are found by themselves",
+            ));
         }
-        if !entry.base_url.is_empty() && !matches!(provider.kind, crate::providers::Kind::Custom | crate::providers::Kind::Ollama) {
-            return Reply::err(ApiError::invalid("base_url", "a built-in provider's address is its own"));
+        if !entry.base_url.is_empty()
+            && !matches!(
+                provider.kind,
+                crate::providers::Kind::Custom | crate::providers::Kind::Ollama
+            )
+        {
+            return Reply::err(ApiError::invalid(
+                "base_url",
+                "a built-in provider's address is its own",
+            ));
         }
         self.providers_write(id, Some(&entry), now)
     }
@@ -717,19 +780,35 @@ impl Core {
     /// refused while a feature uses it, unless `force`. Its key is
     /// `providers.key.clear`'s.
     fn providers_remove(&mut self, params: &serde_json::Value, now: Instant) -> Reply {
-        let id = params.get("id").and_then(serde_json::Value::as_str).unwrap_or("").trim().to_string();
+        let id = params
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
         if !self.config().providers.contains_key(&id) {
             return Reply::err(ApiError::not_found("provider"));
         }
         let users = crate::verbs::providers::users_of(self.config(), &id);
-        let force = params.get("force").and_then(serde_json::Value::as_bool).unwrap_or(false);
+        let force = params
+            .get("force")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
         if !users.is_empty() && !force {
-            return Reply::err(ApiError::invalid("id", &format!("{} uses it", users.join(" and "))));
+            return Reply::err(ApiError::invalid(
+                "id",
+                &format!("{} uses it", users.join(" and ")),
+            ));
         }
         self.providers_write(&id, None, now)
     }
 
-    fn providers_write(&mut self, id: &str, entry: Option<&crate::config::ProviderEntry>, now: Instant) -> Reply {
+    fn providers_write(
+        &mut self,
+        id: &str,
+        entry: Option<&crate::config::ProviderEntry>,
+        now: Instant,
+    ) -> Reply {
         if let Err(why) = crate::verbs::providers::write_entry(&self.paths, id, entry) {
             return Reply::err(ApiError::invalid("config.toml", &why));
         }
@@ -987,7 +1066,9 @@ impl Core {
         if let Err(KeyWork::Set { reply, .. }) =
             self.keeper.post(key, KeyWork::Set { ctx, patch, reply })
         {
-            let _ = reply.send(Reply::err(keychain_refusal("the Keychain thread is not running")));
+            let _ = reply.send(Reply::err(keychain_refusal(
+                "the Keychain thread is not running",
+            )));
         }
     }
 
@@ -1215,7 +1296,10 @@ impl Core {
 
     /// The recogniser `voice.engines` names: the local model when it is
     /// selected and on disk, else Apple's own report.
-    fn stt_info(&self, apple: &crate::audio::traits::EngineInfo) -> crate::audio::traits::EngineInfo {
+    fn stt_info(
+        &self,
+        apple: &crate::audio::traits::EngineInfo,
+    ) -> crate::audio::traits::EngineInfo {
         let settings = crate::stt::Settings::from_config(self.config());
         let present = crate::stt::present(&self.paths.stt, &settings.model);
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
@@ -1261,7 +1345,11 @@ impl Core {
             }
             #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
             {
-                (false, false, Some("no local recogniser in this build".to_string()))
+                (
+                    false,
+                    false,
+                    Some("no local recogniser in this build".to_string()),
+                )
             }
         };
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
@@ -1313,7 +1401,10 @@ impl Core {
                     .join(", ")
             )));
         }
-        match self.stt_install.start(&crate::stt::job(&self.paths.stt, &name)) {
+        match self
+            .stt_install
+            .start(&crate::stt::job(&self.paths.stt, &name))
+        {
             Ok(progress) => {
                 tracing::info!(model = %name, "stt: model download started");
                 let _ = progress;
@@ -1360,7 +1451,11 @@ impl Core {
             }
             #[cfg(not(any(target_os = "macos", windows)))]
             {
-                (false, false, Some("no local voice in this build".to_string()))
+                (
+                    false,
+                    false,
+                    Some("no local voice in this build".to_string()),
+                )
             }
         };
         let catalogue: Vec<serde_json::Value> = crate::kokoro::PACKAGES
@@ -1404,7 +1499,10 @@ impl Core {
                     .join(", ")
             )));
         }
-        match self.tts_install.start(&crate::kokoro::job(&self.paths.kokoro, &name)) {
+        match self
+            .tts_install
+            .start(&crate::kokoro::job(&self.paths.kokoro, &name))
+        {
             Ok(_) => {
                 tracing::info!(model = %name, "tts: voice package download started");
                 self.tts_status()
@@ -2425,79 +2523,272 @@ mod tests {
         use base64::Engine;
         let (mut c, ops, _lines, _debug, dir) = detached_core("image-reads");
         let now = Instant::now();
-        let registered = c.api_call(Principal::Uid(501), SessionId(2), false,
-            Request::AgentRegister(register("image-test", None)), now).unwrap();
+        let registered = c
+            .api_call(
+                Principal::Uid(501),
+                SessionId(2),
+                false,
+                Request::AgentRegister(register("image-test", None)),
+                now,
+            )
+            .unwrap();
         let agent: AgentId = serde_json::from_value(registered["agent"].clone()).unwrap();
-        let images = crate::chat_images::blocks(&serde_json::json!([{"type":"image","data":crate::chat_images::fixture()}]));
+        let images = crate::chat_images::blocks(
+            &serde_json::json!([{"type":"image","data":crate::chat_images::fixture()}]),
+        );
         let image = images[0].id.clone();
         let expected = crate::chat_images::get(&image).unwrap().deck.clone();
         let params = serde_json::json!({"agent":agent,"image":image});
-        assert!(c.call(ctx(2,&[Scope::ObserveContent]), "image.get", params.clone(), now).result.is_err());
-        c.api_call(Principal::Uid(501), SessionId(2), false, Request::Reply(deck_model::ReplySet {
-            agent:agent.clone(), text:String::new(), speak:false, announce:None, lane:None,
-            message:Some(deck_model::MessageMeta { summary: None, images: images.clone(), id:"image".into(), role:deck_model::ChatRole::User, streaming:false, plan:None, runs:None, activity:None }),
-        }), now).unwrap();
-        let result = c.call(ctx(2,&[Scope::ObserveContent]), "image.get", params, now).result.unwrap();
-        let bytes = base64::engine::general_purpose::STANDARD.decode(result["data"].as_str().unwrap()).unwrap();
+        assert!(c
+            .call(
+                ctx(2, &[Scope::ObserveContent]),
+                "image.get",
+                params.clone(),
+                now
+            )
+            .result
+            .is_err());
+        c.api_call(
+            Principal::Uid(501),
+            SessionId(2),
+            false,
+            Request::Reply(deck_model::ReplySet {
+                agent: agent.clone(),
+                text: String::new(),
+                speak: false,
+                announce: None,
+                lane: None,
+                message: Some(deck_model::MessageMeta {
+                    summary: None,
+                    images: images.clone(),
+                    id: "image".into(),
+                    role: deck_model::ChatRole::User,
+                    streaming: false,
+                    plan: None,
+                    runs: None,
+                    activity: None,
+                }),
+            }),
+            now,
+        )
+        .unwrap();
+        let result = c
+            .call(ctx(2, &[Scope::ObserveContent]), "image.get", params, now)
+            .result
+            .unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(result["data"].as_str().unwrap())
+            .unwrap();
         assert!(image::load_from_memory(&bytes).is_ok());
-        assert!(serde_json::to_vec(&result).unwrap().len() < 256*1024);
+        assert!(serde_json::to_vec(&result).unwrap().len() < 256 * 1024);
         let a = &c.store.snapshot().agents[&agent];
         let (slot, rev) = (a.slot.unwrap().0, a.chat_rev);
         while ops.try_recv().is_ok() {}
-        let image_bytes = || ops.try_iter().find_map(|op| match op {
-            deck_model::DeviceOp::Control(deck_model::Control::Image(deck_proto::HostLine::Image { total, data, .. })) => {
-                Some((total, base64::engine::general_purpose::STANDARD.decode(data).unwrap()))
-            }
-            _ => None,
-        }).expect("an image response");
-        c.on_device_line(deck_proto::DeviceLine::Image { slot, rev:rev+1, index:0, offset:0 }, now);
-        assert_eq!(image_bytes(), (0, Vec::new()), "a stale initial selection is refused");
-        c.on_device_line(deck_proto::DeviceLine::Image { slot, rev, index:0, offset:0 }, now);
+        let image_bytes = || {
+            ops.try_iter()
+                .find_map(|op| match op {
+                    deck_model::DeviceOp::Control(deck_model::Control::Image(
+                        deck_proto::HostLine::Image { total, data, .. },
+                    )) => Some((
+                        total,
+                        base64::engine::general_purpose::STANDARD
+                            .decode(data)
+                            .unwrap(),
+                    )),
+                    _ => None,
+                })
+                .expect("an image response")
+        };
+        c.on_device_line(
+            deck_proto::DeviceLine::Image {
+                slot,
+                rev: rev + 1,
+                index: 0,
+                offset: 0,
+            },
+            now,
+        );
+        assert_eq!(
+            image_bytes(),
+            (0, Vec::new()),
+            "a stale initial selection is refused"
+        );
+        c.on_device_line(
+            deck_proto::DeviceLine::Image {
+                slot,
+                rev,
+                index: 0,
+                offset: 0,
+            },
+            now,
+        );
         let (total, mut received) = image_bytes();
         assert_eq!(usize::from(total), expected.len());
         assert_eq!(received, expected[..384]);
         for n in 0..65 {
-            c.api_call(Principal::Uid(501), SessionId(2), false, Request::Reply(deck_model::ReplySet {
-                agent:agent.clone(), text:format!("New message {n}"), speak:false, announce:None, lane:None,
-                message:Some(deck_model::MessageMeta { summary: None, images:Vec::new(), id:format!("message-{n}"), role:deck_model::ChatRole::Assistant, streaming:false, plan:None, runs:None, activity:None }),
-            }), now).unwrap();
+            c.api_call(
+                Principal::Uid(501),
+                SessionId(2),
+                false,
+                Request::Reply(deck_model::ReplySet {
+                    agent: agent.clone(),
+                    text: format!("New message {n}"),
+                    speak: false,
+                    announce: None,
+                    lane: None,
+                    message: Some(deck_model::MessageMeta {
+                        summary: None,
+                        images: Vec::new(),
+                        id: format!("message-{n}"),
+                        role: deck_model::ChatRole::Assistant,
+                        streaming: false,
+                        plan: None,
+                        runs: None,
+                        activity: None,
+                    }),
+                }),
+                now,
+            )
+            .unwrap();
         }
         let owner = &c.store.snapshot().agents[&agent];
         assert_ne!(owner.chat_rev, rev);
         assert!(owner.messages.iter().all(|m| m.message.images.is_empty()));
         // Both a retried first chunk and subsequent chunks remain the image
         // selected before the 64-message history rolled over.
-        c.on_device_line(deck_proto::DeviceLine::Image { slot, rev, index:0, offset:0 }, now);
+        c.on_device_line(
+            deck_proto::DeviceLine::Image {
+                slot,
+                rev,
+                index: 0,
+                offset: 0,
+            },
+            now,
+        );
         assert_eq!(image_bytes().1, received);
         while received.len() < expected.len() {
-            c.on_device_line(deck_proto::DeviceLine::Image { slot, rev, index:0, offset:received.len() as u16 }, now);
+            c.on_device_line(
+                deck_proto::DeviceLine::Image {
+                    slot,
+                    rev,
+                    index: 0,
+                    offset: received.len() as u16,
+                },
+                now,
+            );
             let (total, chunk) = image_bytes();
             assert_eq!(usize::from(total), expected.len());
             assert!(!chunk.is_empty());
             received.extend(chunk);
         }
-        assert!(received == expected, "every chunk belongs to the originally selected image");
+        assert!(
+            received == expected,
+            "every chunk belongs to the originally selected image"
+        );
         let later = now + std::time::Duration::from_secs(121);
-        c.on_device_line(deck_proto::DeviceLine::Image { slot, rev, index:0, offset:384 }, later);
-        assert_eq!(image_bytes(), (0, Vec::new()), "an abandoned transfer expires");
-        c.on_device_line(deck_proto::DeviceLine::Image { slot, rev, index:0, offset:0 }, later);
-        assert_eq!(image_bytes(), (0, Vec::new()), "an expired transfer cannot reopen an old index");
+        c.on_device_line(
+            deck_proto::DeviceLine::Image {
+                slot,
+                rev,
+                index: 0,
+                offset: 384,
+            },
+            later,
+        );
+        assert_eq!(
+            image_bytes(),
+            (0, Vec::new()),
+            "an abandoned transfer expires"
+        );
+        c.on_device_line(
+            deck_proto::DeviceLine::Image {
+                slot,
+                rev,
+                index: 0,
+                offset: 0,
+            },
+            later,
+        );
+        assert_eq!(
+            image_bytes(),
+            (0, Vec::new()),
+            "an expired transfer cannot reopen an old index"
+        );
 
-        c.api_call(Principal::Uid(501), SessionId(2), false, Request::Reply(deck_model::ReplySet {
-            agent:agent.clone(), text:String::new(), speak:false, announce:None, lane:None,
-            message:Some(deck_model::MessageMeta { summary: None, images, id:"another-image".into(), role:deck_model::ChatRole::User, streaming:false, plan:None, runs:None, activity:None }),
-        }), later).unwrap();
+        c.api_call(
+            Principal::Uid(501),
+            SessionId(2),
+            false,
+            Request::Reply(deck_model::ReplySet {
+                agent: agent.clone(),
+                text: String::new(),
+                speak: false,
+                announce: None,
+                lane: None,
+                message: Some(deck_model::MessageMeta {
+                    summary: None,
+                    images,
+                    id: "another-image".into(),
+                    role: deck_model::ChatRole::User,
+                    streaming: false,
+                    plan: None,
+                    runs: None,
+                    activity: None,
+                }),
+            }),
+            later,
+        )
+        .unwrap();
         let rev = c.store.snapshot().agents[&agent].chat_rev;
-        c.on_device_line(deck_proto::DeviceLine::Image { slot, rev, index:0, offset:0 }, later);
+        c.on_device_line(
+            deck_proto::DeviceLine::Image {
+                slot,
+                rev,
+                index: 0,
+                offset: 0,
+            },
+            later,
+        );
         assert_eq!(image_bytes().1, expected[..384]);
-        c.api_call(Principal::Uid(501), SessionId(2), false,
-            Request::AgentRelease { agent, reason: None }, later).unwrap();
-        let replacement = c.api_call(Principal::Uid(501), SessionId(2), false,
-            Request::AgentRegister(register("replacement", None)), later).unwrap();
+        c.api_call(
+            Principal::Uid(501),
+            SessionId(2),
+            false,
+            Request::AgentRelease {
+                agent,
+                reason: None,
+            },
+            later,
+        )
+        .unwrap();
+        let replacement = c
+            .api_call(
+                Principal::Uid(501),
+                SessionId(2),
+                false,
+                Request::AgentRegister(register("replacement", None)),
+                later,
+            )
+            .unwrap();
         let replacement: AgentId = serde_json::from_value(replacement["agent"].clone()).unwrap();
-        assert_eq!(c.store.snapshot().agents[&replacement].slot.unwrap().0, slot);
-        c.on_device_line(deck_proto::DeviceLine::Image { slot, rev, index:0, offset:384 }, later);
-        assert_eq!(image_bytes(), (0, Vec::new()), "a reused slot must not retain another agent's image");
+        assert_eq!(
+            c.store.snapshot().agents[&replacement].slot.unwrap().0,
+            slot
+        );
+        c.on_device_line(
+            deck_proto::DeviceLine::Image {
+                slot,
+                rev,
+                index: 0,
+                offset: 384,
+            },
+            later,
+        );
+        assert_eq!(
+            image_bytes(),
+            (0, Vec::new()),
+            "a reused slot must not retain another agent's image"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -2713,7 +3004,10 @@ mod tests {
         assert_eq!(info["port"], 47201);
         let door = info["uds"].as_str().unwrap();
         if cfg!(windows) {
-            assert!(door.starts_with(r"\\.\pipe\openwalkietalkie-deckd-"), "{door}");
+            assert!(
+                door.starts_with(r"\\.\pipe\openwalkietalkie-deckd-"),
+                "{door}"
+            );
         } else {
             assert!(door.ends_with("deckd.sock"), "{door}");
         }
@@ -3205,7 +3499,10 @@ mod tests {
             "sources.paused"
         ]);
         assert_eq!(ok["changed"], all);
-        assert_eq!(ok["applied"], all, "a pause that waited for a restart is none");
+        assert_eq!(
+            ok["applied"], all,
+            "a pause that waited for a restart is none"
+        );
         assert_eq!(ok["restart_needed"], serde_json::json!([]));
         let written = Config::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert!(written.sources.paused && !written.sources.claude && !written.codex.daemon);
@@ -3279,7 +3576,10 @@ mod tests {
         );
 
         let ok = set(&mut c, serde_json::json!(false)).unwrap();
-        assert_eq!(ok["changed"], serde_json::json!(["sources.claude_channels"]));
+        assert_eq!(
+            ok["changed"],
+            serde_json::json!(["sources.claude_channels"])
+        );
         assert_eq!(
             ok["applied"],
             serde_json::json!(["sources.claude_channels"]),
@@ -3295,9 +3595,15 @@ mod tests {
         assert_eq!(get(&mut c), true, "and before a repair has written one");
 
         let ok = set(&mut c, serde_json::Value::Null).unwrap();
-        assert_eq!(ok["changed"], serde_json::json!(["sources.claude_channels"]));
+        assert_eq!(
+            ok["changed"],
+            serde_json::json!(["sources.claude_channels"])
+        );
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(!text.contains("claude_channels"), "the key is gone: {text:?}");
+        assert!(
+            !text.contains("claude_channels"),
+            "the key is gone: {text:?}"
+        );
         assert_eq!(get(&mut c), false, "unset again, and the plugin has none");
 
         for value in [
@@ -3462,9 +3768,14 @@ mod tests {
         let t0 = Instant::now();
         let admin = || ctx(2, &[Scope::Admin]);
         let set = |c: &mut Core, patch: serde_json::Value| {
-            c.call(admin(), "config.set", serde_json::json!({ "patch": patch }), t0)
-                .result
-                .unwrap()
+            c.call(
+                admin(),
+                "config.set",
+                serde_json::json!({ "patch": patch }),
+                t0,
+            )
+            .result
+            .unwrap()
         };
         let get = |c: &mut Core| {
             c.call(admin(), "config.get", serde_json::json!({}), t0)
@@ -3502,7 +3813,10 @@ mod tests {
         assert_eq!(drawn(&c), ["Claude session", "Codex week"]);
         set(&mut c, serde_json::json!({"usage.providers": ["codex"]}));
         assert_eq!(drawn(&c), ["Codex week"], "redrawn before the reply");
-        assert_eq!(get(&mut c)["usage"]["providers"], serde_json::json!(["codex"]));
+        assert_eq!(
+            get(&mut c)["usage"]["providers"],
+            serde_json::json!(["codex"])
+        );
         set(&mut c, serde_json::json!({"sources.paused": null}));
         assert_eq!(get(&mut c)["sources"]["paused"], false);
         let reloaded = c
@@ -3735,7 +4049,11 @@ mod tests {
             assert_eq!(ok["keys"], serde_json::json!(["voice.fallback_input"]));
             assert_eq!(ok["changed"], serde_json::json!([]), "{value}");
             assert_eq!(ok["applied"], serde_json::json!([]), "{value}");
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), old, "nothing written");
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                old,
+                "nothing written"
+            );
         }
         let ok = set(
             &mut c,
@@ -3757,9 +4075,18 @@ mod tests {
         assert!(why.contains("is not a managed key"), "{why}");
 
         // A reload of a file that names it reports nothing changed.
-        std::fs::write(&path, "[voice]\nfallback_input = \"none\"\nmic_warm = \"never\"\n").unwrap();
+        std::fs::write(
+            &path,
+            "[voice]\nfallback_input = \"none\"\nmic_warm = \"never\"\n",
+        )
+        .unwrap();
         let ok = c
-            .call(ctx(2, &[Scope::Admin]), "config.reload", serde_json::json!({}), t0)
+            .call(
+                ctx(2, &[Scope::Admin]),
+                "config.reload",
+                serde_json::json!({}),
+                t0,
+            )
             .result
             .unwrap();
         assert_eq!(ok["changed"], serde_json::json!([]));
@@ -3837,9 +4164,14 @@ mod tests {
         let mut reload = |text: &str| {
             std::fs::write(&path, text).unwrap();
             warnings_of(|| {
-                c.call(ctx(2, &[Scope::Admin]), "config.reload", serde_json::json!({}), t0)
-                    .result
-                    .unwrap();
+                c.call(
+                    ctx(2, &[Scope::Admin]),
+                    "config.reload",
+                    serde_json::json!({}),
+                    t0,
+                )
+                .result
+                .unwrap();
             })
         };
         let logged = reload("[voice]\nfallback_input = \"system_default\"\n");
@@ -3850,7 +4182,11 @@ mod tests {
             ),
             "{logged}"
         );
-        assert_eq!(reload("[voice]\nmic_warm = \"never\"\n"), "", "a clean file");
+        assert_eq!(
+            reload("[voice]\nmic_warm = \"never\"\n"),
+            "",
+            "a clean file"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3885,21 +4221,39 @@ mod tests {
         assert!(labels.contains(&(label_a.as_str(), false)), "{listed}");
         assert!(labels.contains(&(label_b.as_str(), true)), "{listed}");
         let refused = c
-            .call(admin(), "care.decks.forget", serde_json::json!({"deck": label_b}), t0)
+            .call(
+                admin(),
+                "care.decks.forget",
+                serde_json::json!({"deck": label_b}),
+                t0,
+            )
             .result
             .unwrap_err();
         assert_eq!(refused.code, ApiError::INVALID, "{refused:?}");
         let missing = c
-            .call(admin(), "care.decks.forget", serde_json::json!({"deck": "0badc0de"}), t0)
+            .call(
+                admin(),
+                "care.decks.forget",
+                serde_json::json!({"deck": "0badc0de"}),
+                t0,
+            )
             .result
             .unwrap_err();
         assert_eq!(missing.code, ApiError::NOT_FOUND, "{missing:?}");
         assert!(c.state_dirty.is_none(), "a refusal changes nothing");
         let forgotten = c
-            .call(admin(), "care.decks.forget", serde_json::json!({"deck": label_a}), t0)
+            .call(
+                admin(),
+                "care.decks.forget",
+                serde_json::json!({"deck": label_a}),
+                t0,
+            )
             .result
             .unwrap();
-        assert_eq!(forgotten, serde_json::json!({"deck": label_a, "forgotten": true}));
+        assert_eq!(
+            forgotten,
+            serde_json::json!({"deck": label_a, "forgotten": true})
+        );
         c.tick(t0 + crate::core::STATE_DEBOUNCE);
         let (saved, _) = crate::state::State::load(&dir.join("state.json"));
         assert_eq!(saved.decks.keys().collect::<Vec<_>>(), vec![b]);
@@ -4037,9 +4391,17 @@ mod tests {
         c.executable = Some(bundle_path.into());
         assert_eq!(c.service_info(now)["executable"], bundle_path);
         for act in [1, 0] {
-            c.step(Command::Device(DeviceLine::Ptt {
-                act, slot: 1, ctx: PttCtx::Talk, card: None, abort: false, press: None,
-            }), now);
+            c.step(
+                Command::Device(DeviceLine::Ptt {
+                    act,
+                    slot: 1,
+                    ctx: PttCtx::Talk,
+                    card: None,
+                    abort: false,
+                    press: None,
+                }),
+                now,
+            );
             if act == 1 {
                 assert!(c.store.snapshot().voice.ptt.is_some());
             } else {
@@ -4050,15 +4412,39 @@ mod tests {
                 ("service.restart", serde_json::json!({"when_idle":true})),
                 ("firmware.install", serde_json::json!({})),
             ] {
-                let error = c.call(ctx(2, &[Scope::Admin]), method, params, now).result.unwrap_err();
-                assert!(error.data["why"].as_str().unwrap().contains(if method == "service.restart" { "finish" } else { "transcription" }));
+                let error = c
+                    .call(ctx(2, &[Scope::Admin]), method, params, now)
+                    .result
+                    .unwrap_err();
+                assert!(error.data["why"].as_str().unwrap().contains(
+                    if method == "service.restart" {
+                        "finish"
+                    } else {
+                        "transcription"
+                    }
+                ));
                 assert_eq!(exit.requested(now + crate::service::Exit::GRACE), None);
             }
         }
-        c.step(Command::Voice(VoiceIn::Final { text: "Complete sentence.".into() }), now);
+        c.step(
+            Command::Voice(VoiceIn::Final {
+                text: "Complete sentence.".into(),
+            }),
+            now,
+        );
         assert!(!c.store.is_finalizing());
-        c.call(ctx(2, &[Scope::Admin]), "service.restart", serde_json::json!({"when_idle":true}), now).result.unwrap();
-        assert_eq!(exit.requested(now + crate::service::Exit::GRACE), Some(crate::service::EXIT_RESTART));
+        c.call(
+            ctx(2, &[Scope::Admin]),
+            "service.restart",
+            serde_json::json!({"when_idle":true}),
+            now,
+        )
+        .result
+        .unwrap();
+        assert_eq!(
+            exit.requested(now + crate::service::Exit::GRACE),
+            Some(crate::service::EXIT_RESTART)
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -4072,27 +4458,51 @@ mod tests {
         let now = Instant::now();
         let admin = ctx(2, &[Scope::Admin]);
         let check = c
-            .call(admin.clone(), "firmware.check", serde_json::json!({"force": true}), now)
+            .call(
+                admin.clone(),
+                "firmware.check",
+                serde_json::json!({"force": true}),
+                now,
+            )
             .result
             .unwrap();
         assert_eq!(check["phase"], "idle", "{check}");
-        assert!(check["device"].is_null() && check["release"].is_null(), "{check}");
+        assert!(
+            check["device"].is_null() && check["release"].is_null(),
+            "{check}"
+        );
         let install = serde_json::json!({
             "board": "hw-b", "serial": "X", "version": "9.9.9", "allow_bootloader_update": true,
         });
-        let refused = c.call(admin.clone(), "firmware.install", install, now).result.unwrap_err();
+        let refused = c
+            .call(admin.clone(), "firmware.install", install, now)
+            .result
+            .unwrap_err();
         assert_eq!(refused.data["why"], crate::firmware::NO_DEVICE);
         for method in ["stt.install", "tts.install"] {
-            let status = c.call(admin.clone(), method, serde_json::json!({}), now).result.unwrap();
+            let status = c
+                .call(admin.clone(), method, serde_json::json!({}), now)
+                .result
+                .unwrap();
             let download = &status["download"];
             assert_eq!(download["running"], false, "{method}: {status}");
             assert_eq!(download["done"], false, "{method}: {status}");
-            assert_eq!(download["error"], crate::download::OFFLINE, "{method}: {status}");
+            assert_eq!(
+                download["error"],
+                crate::download::OFFLINE,
+                "{method}: {status}"
+            );
         }
-        let status = c.call(admin, "firmware.status", serde_json::json!({}), now).result.unwrap();
+        let status = c
+            .call(admin, "firmware.status", serde_json::json!({}), now)
+            .result
+            .unwrap();
         assert_eq!(status["phase"], "idle", "{status}");
         for what in ["firmware", "stt", "tts"] {
-            assert!(!dir.join("caches").join(what).exists(), "{what} was written");
+            assert!(
+                !dir.join("caches").join(what).exists(),
+                "{what} was written"
+            );
         }
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -4286,9 +4696,14 @@ mod tests {
         let (mut c, _ops, _lines, _debug, dir) = detached_core("dispatch-perm-speech");
         let t0 = Instant::now();
         let speech = |c: &mut Core| {
-            c.call(ctx(2, &[Scope::Voice]), "perm.status", serde_json::json!({}), t0)
-                .result
-                .unwrap()["speech"]
+            c.call(
+                ctx(2, &[Scope::Voice]),
+                "perm.status",
+                serde_json::json!({}),
+                t0,
+            )
+            .result
+            .unwrap()["speech"]
                 .clone()
         };
         assert_eq!(speech(&mut c), "unknown", "no engine, nothing read");
@@ -4317,7 +4732,12 @@ mod tests {
         }
         // The Mac's microphone is read the same way, and never asked.
         let mic = c
-            .call(ctx(2, &[Scope::Voice]), "perm.status", serde_json::json!({}), t0)
+            .call(
+                ctx(2, &[Scope::Voice]),
+                "perm.status",
+                serde_json::json!({}),
+                t0,
+            )
             .result
             .unwrap()["microphone"]
             .clone();
@@ -4418,14 +4838,18 @@ mod tests {
         let mine = "# mine\n[voice.tts]\nprovider = \"openai\"\n";
         std::fs::write(&path, mine).unwrap();
         let mut seen = c.bus.subscribe();
-        let ok = config_set_parked(&mut c, serde_json::json!({ "voice.tts.api_key": KEY }), t0)
-            .unwrap();
+        let ok =
+            config_set_parked(&mut c, serde_json::json!({ "voice.tts.api_key": KEY }), t0).unwrap();
         assert_eq!(ok["keys"], serde_json::json!(["voice.tts.api_key"]));
         assert_eq!(ok["changed"], serde_json::json!(["voice.tts.api_key"]));
         assert_eq!(ok["applied"], serde_json::json!(["voice.tts.api_key"]));
         assert_eq!(ok["restart_needed"], serde_json::json!([]));
         assert_eq!(store.current().as_deref(), Some(KEY));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), mine, "the file is not written");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            mine,
+            "the file is not written"
+        );
         let published = c.config_get();
         assert_eq!(published["voice"]["tts.api_key"], KEY_HINT);
         assert_eq!(published["voice"]["tts.key_store"], "keychain");
@@ -4438,8 +4862,7 @@ mod tests {
         // The same key again is written again (the store is the truth), and
         // nothing in force moved, so nothing is announced.
         let again =
-            config_set_parked(&mut c, serde_json::json!({ "voice.tts.api_key": KEY }), t0)
-                .unwrap();
+            config_set_parked(&mut c, serde_json::json!({ "voice.tts.api_key": KEY }), t0).unwrap();
         assert_eq!(again["changed"], serde_json::json!([]));
         assert_eq!(store.writes(), 2);
         assert!(config_changes(&mut seen).is_empty());
@@ -4514,7 +4937,10 @@ mod tests {
                 serde_json::json!({ "voice.tts.api_key": KEY, "trust.require_trusted_for_allow": false }),
                 "an unmanaged key beside it",
             ),
-            (serde_json::json!({ "voice.tts.api_key": 5 }), "a key that is no string"),
+            (
+                serde_json::json!({ "voice.tts.api_key": 5 }),
+                "a key that is no string",
+            ),
             (serde_json::json!({ "voice.tts.api_key": ["sk"] }), "a list"),
         ] {
             let err = config_set_parked(&mut c, patch, t0).unwrap_err();
@@ -4526,8 +4952,8 @@ mod tests {
                 "{why}"
             );
         }
-        let err =
-            config_set_parked(&mut c, serde_json::json!({ "voice.tts.api_key": 5 }), t0).unwrap_err();
+        let err = config_set_parked(&mut c, serde_json::json!({ "voice.tts.api_key": 5 }), t0)
+            .unwrap_err();
         assert!(
             err.data["why"]
                 .as_str()
@@ -4568,7 +4994,10 @@ mod tests {
             )),
             "{words}"
         );
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[api]\nport = 47201\n");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[api]\nport = 47201\n"
+        );
         assert_eq!(c.config_get()["voice"]["tts.api_key"], hint);
         assert_eq!(c.config().voice.tts.provider, "openai");
         std::fs::remove_dir_all(dir).unwrap();
@@ -4619,16 +5048,30 @@ mod tests {
         );
         assert!(answer.try_recv().is_err(), "parked while the store writes");
         std::fs::write(&path, "[voice\nbroken = 1").unwrap();
-        let done = c.keeper.events.recv_timeout(Duration::from_secs(5)).unwrap();
+        let done = c
+            .keeper
+            .events
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
         c.on_keeper(done, t0);
         let err = answer.try_recv().unwrap().result.unwrap_err();
-        assert_eq!((err.code, err.data["field"].clone()), (ApiError::INVALID, "config.toml".into()));
+        assert_eq!(
+            (err.code, err.data["field"].clone()),
+            (ApiError::INVALID, "config.toml".into())
+        );
         // The previous key is put back, on the keychain thread.
-        let restored = c.keeper.events.recv_timeout(Duration::from_secs(5)).unwrap();
+        let restored = c
+            .keeper
+            .events
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
         c.on_keeper(restored, t0);
         assert_eq!(store.current().as_deref(), Some("sk-previous-0123456789"));
         assert_eq!(c.config().voice.tts.api_key, "sk-previous-0123456789");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[voice\nbroken = 1");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[voice\nbroken = 1"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -4642,7 +5085,12 @@ mod tests {
         keep_key_in(&mut c, &store);
         std::fs::write(&c.paths.config, "[voice]\nannounce_questions = true\n").unwrap();
         let reloaded = c
-            .call(ctx(2, &[Scope::Admin]), "config.reload", serde_json::json!({}), t0)
+            .call(
+                ctx(2, &[Scope::Admin]),
+                "config.reload",
+                serde_json::json!({}),
+                t0,
+            )
             .result
             .unwrap();
         assert_eq!(
@@ -4666,23 +5114,38 @@ mod tests {
         let store = Arc::new(MemoryKeyStore::with("sk-older-0123456789"));
         keep_key_in(&mut c, &store);
         let reload = |c: &mut Core| {
-            c.call(ctx(2, &[Scope::Admin]), "config.reload", serde_json::json!({}), t0)
-                .result
-                .unwrap()
+            c.call(
+                ctx(2, &[Scope::Admin]),
+                "config.reload",
+                serde_json::json!({}),
+                t0,
+            )
+            .result
+            .unwrap()
         };
         let pasted = "[voice.tts]\n# pasted\nprovider = \"openai\"\napi_key = \"sk-pasted-0123456789wxyz\"\n";
         std::fs::write(&c.paths.config, pasted).unwrap();
         let reloaded = reload(&mut c);
-        assert_eq!(reloaded["changed"], serde_json::json!(["voice.tts.api_key"]));
+        assert_eq!(
+            reloaded["changed"],
+            serde_json::json!(["voice.tts.api_key"])
+        );
         assert_eq!(c.config().voice.tts.api_key, "sk-pasted-0123456789wxyz");
-        let done = c.keeper.events.recv_timeout(Duration::from_secs(5)).unwrap();
+        let done = c
+            .keeper
+            .events
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
         c.on_keeper(done, t0);
         assert_eq!(store.current().as_deref(), Some("sk-pasted-0123456789wxyz"));
         assert_eq!(
             std::fs::read_to_string(&c.paths.config).unwrap(),
             "[voice.tts]\n# pasted\nprovider = \"openai\"\n"
         );
-        assert_eq!(c.config_get()["voice"]["tts.api_key"], "\u{2026}wxyz (24 chars)");
+        assert_eq!(
+            c.config_get()["voice"]["tts.api_key"],
+            "\u{2026}wxyz (24 chars)"
+        );
         assert_eq!(reload(&mut c)["changed"], serde_json::json!([]));
         assert!(c.keeper.events.try_recv().is_err(), "moved once");
         // A store that refuses: the key stays in the file and in force.
@@ -4690,14 +5153,21 @@ mod tests {
         let refused = "[voice.tts]\napi_key = \"sk-refused-0123456789\"\n";
         std::fs::write(&c.paths.config, refused).unwrap();
         reload(&mut c);
-        let done = c.keeper.events.recv_timeout(Duration::from_secs(5)).unwrap();
+        let done = c
+            .keeper
+            .events
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
         c.on_keeper(done, t0);
         assert_eq!(std::fs::read_to_string(&c.paths.config).unwrap(), refused);
         assert_eq!(c.config().voice.tts.api_key, "sk-refused-0123456789");
         std::fs::write(&c.paths.config, "[voice.tts]\napi_key = \"sk-another\"\n").unwrap();
         reload(&mut c);
         assert!(
-            c.keeper.events.recv_timeout(Duration::from_millis(200)).is_err(),
+            c.keeper
+                .events
+                .recv_timeout(Duration::from_millis(200))
+                .is_err(),
             "not asked again in this run"
         );
         std::fs::remove_dir_all(dir).unwrap();
@@ -4719,7 +5189,10 @@ mod tests {
         let published = c.config_get();
         assert_eq!(published["voice"]["tts.key_store"], "config");
         assert_eq!(fixture["voice"]["tts.key_store"], "keychain");
-        assert!(!MANAGED.contains(&"voice.tts.key_store"), "published, never written");
+        assert!(
+            !MANAGED.contains(&"voice.tts.key_store"),
+            "published, never written"
+        );
         let ok = c
             .call(
                 ctx(2, &[Scope::Admin]),
@@ -4793,11 +5266,20 @@ mod tests {
         assert_eq!(ok["applied"].as_array().unwrap().len(), 5, "{ok}");
         assert!(c.config().context.enabled);
         let text = std::fs::read_to_string(&c.paths.config).unwrap();
-        assert!(text.contains("[context]") && text.contains("[context.edit]"), "{text}");
+        assert!(
+            text.contains("[context]") && text.contains("[context.edit]"),
+            "{text}"
+        );
 
         // The budget: whole milliseconds within the bounds, or null.
         let set = |c: &mut Core, value: serde_json::Value| {
-            c.call(admin(), "config.set", serde_json::json!({"patch": {"context.budget_ms": value}}), t0).result
+            c.call(
+                admin(),
+                "config.set",
+                serde_json::json!({"patch": {"context.budget_ms": value}}),
+                t0,
+            )
+            .result
         };
         assert!(set(&mut c, serde_json::json!(5000)).is_ok());
         assert_eq!(c.config().context.budget_ms, 5000);
@@ -4815,20 +5297,40 @@ mod tests {
         ] {
             let refused = set(&mut c, bad.clone()).unwrap_err();
             assert_eq!(refused.code, ApiError::INVALID_PARAMS, "{bad}");
-            assert!(refused.data["why"].as_str().unwrap().contains("1000"), "{bad}: {refused:?}");
+            assert!(
+                refused.data["why"].as_str().unwrap().contains("1000"),
+                "{bad}: {refused:?}"
+            );
         }
-        assert_eq!(c.config().context.budget_ms, crate::config::BUDGET_MS_MAX, "a refusal writes nothing");
+        assert_eq!(
+            c.config().context.budget_ms,
+            crate::config::BUDGET_MS_MAX,
+            "a refusal writes nothing"
+        );
         assert!(set(&mut c, serde_json::Value::Null).is_ok());
-        assert_eq!(c.config().context.budget_ms, 3000, "null: the default again");
+        assert_eq!(
+            c.config().context.budget_ms,
+            3000,
+            "null: the default again"
+        );
 
         // The keys go to the store (here the data directory's file, a test
         // service's), never through config.set.
         let keys = ContextKeys::file_only(&c.paths.data);
         keys.set(Role::Scene, SCENE).unwrap();
         keys.set(Role::Edit, EDIT).unwrap();
-        for key in ["context.scene.key", "context.edit.key", "context.scene.api_key"] {
+        for key in [
+            "context.scene.key",
+            "context.edit.key",
+            "context.scene.api_key",
+        ] {
             let refused = c
-                .call(admin(), "config.set", serde_json::json!({"patch": {key: "sk-x"}}), t0)
+                .call(
+                    admin(),
+                    "config.set",
+                    serde_json::json!({"patch": {key: "sk-x"}}),
+                    t0,
+                )
                 .result
                 .unwrap_err();
             assert_eq!(refused.code, ApiError::INVALID_PARAMS, "{key}");
@@ -4848,7 +5350,10 @@ mod tests {
         for key in [SCENE, EDIT] {
             for start in 0..key.len() - 8 {
                 let piece = &key[start..start + 8];
-                assert!(!everything.contains(piece), "{piece} of a key was published");
+                assert!(
+                    !everything.contains(piece),
+                    "{piece} of a key was published"
+                );
             }
         }
         std::fs::remove_dir_all(dir).unwrap();
@@ -4863,11 +5368,23 @@ mod tests {
         let t0 = Instant::now();
         std::fs::write(&c.paths.config, "# mine\n[api]\nport = 47201\n").unwrap();
         let admin = || ctx(2, &[Scope::Admin]);
-        let call = |c: &mut Core, method: &str, params: serde_json::Value| c.call(admin(), method, params, t0).result;
-        call(&mut c, "providers.add", serde_json::json!({"id": "or", "kind": "openrouter"})).unwrap();
+        let call = |c: &mut Core, method: &str, params: serde_json::Value| {
+            c.call(admin(), method, params, t0).result
+        };
+        call(
+            &mut c,
+            "providers.add",
+            serde_json::json!({"id": "or", "kind": "openrouter"}),
+        )
+        .unwrap();
         call(&mut c, "providers.add", serde_json::json!({"id": "box", "kind": "custom", "base_url": "http://192.168.1.10:11434/v1/", "label": "My box"})).unwrap();
-        assert_eq!(c.config().providers["box"].base_url, "http://192.168.1.10:11434/v1");
-        assert!(std::fs::read_to_string(&c.paths.config).unwrap().starts_with("# mine\n[api]\nport = 47201\n"));
+        assert_eq!(
+            c.config().providers["box"].base_url,
+            "http://192.168.1.10:11434/v1"
+        );
+        assert!(std::fs::read_to_string(&c.paths.config)
+            .unwrap()
+            .starts_with("# mine\n[api]\nport = 47201\n"));
         for bad in [
             serde_json::json!({"id": "omarchy", "kind": "custom", "base_url": "http://x/v1"}),
             serde_json::json!({"id": "loc", "kind": "omarchy"}),
@@ -4878,10 +5395,18 @@ mod tests {
             assert!(call(&mut c, "providers.add", bad.clone()).is_err(), "{bad}");
         }
         call(&mut c, "config.set", serde_json::json!({"patch": {"context.edit.provider": "or", "context.edit.model": "m"}})).unwrap();
-        assert!(call(&mut c, "providers.remove", serde_json::json!({"id": "or"})).is_err(), "in use");
+        assert!(
+            call(&mut c, "providers.remove", serde_json::json!({"id": "or"})).is_err(),
+            "in use"
+        );
         call(&mut c, "providers.remove", serde_json::json!({"id": "box"})).unwrap();
         assert!(!c.config().providers.contains_key("box"));
-        call(&mut c, "providers.remove", serde_json::json!({"id": "or", "force": true})).unwrap();
+        call(
+            &mut c,
+            "providers.remove",
+            serde_json::json!({"id": "or", "force": true}),
+        )
+        .unwrap();
         assert!(c.config().providers.is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }

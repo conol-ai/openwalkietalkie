@@ -226,14 +226,25 @@ mod tests {
     #[test]
     fn usb_48k_retains_the_speaker_correction_curve() {
         let rate = 48_000;
-        for (hz, expected) in [(250.0, -6.2), (1100.0, -8.0), (3000.0, -3.7), (6300.0, -9.0)] {
-            let input: Vec<f32> = (0..rate).flat_map(|i| {
-                let sample = (0.25 * (TAU * hz * i as f64 / rate as f64).sin()) as f32;
-                [sample, sample]
-            }).collect();
+        for (hz, expected) in [
+            (250.0, -6.2),
+            (1100.0, -8.0),
+            (3000.0, -3.7),
+            (6300.0, -9.0),
+        ] {
+            let input: Vec<f32> = (0..rate)
+                .flat_map(|i| {
+                    let sample = (0.25 * (TAU * hz * i as f64 / rate as f64).sin()) as f32;
+                    [sample, sample]
+                })
+                .collect();
             let mut pcm = vec![0; rate];
             SpeakerEq::at_rate(rate as u32).render(&input, &mut pcm);
-            let power = pcm[rate/2..].iter().map(|&s| (f64::from(s)/32768.0).powi(2)).sum::<f64>() / (rate/2) as f64;
+            let power = pcm[rate / 2..]
+                .iter()
+                .map(|&s| (f64::from(s) / 32768.0).powi(2))
+                .sum::<f64>()
+                / (rate / 2) as f64;
             let gain = 10.0 * (power / (0.25 * 0.25 / 2.0)).log10();
             assert!((gain - expected).abs() < 0.4, "{hz} Hz: {gain} dB");
         }

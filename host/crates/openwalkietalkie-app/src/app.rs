@@ -554,9 +554,9 @@ pub fn close_window(cx: &mut App) {
         // own update.
         cx.defer(|cx| {
             for window in cx.windows() {
-                if let Err(e) = window
-                    .update(cx, |_, window, _| crate::win_window::set_visible(window, false))
-                {
+                if let Err(e) = window.update(cx, |_, window, _| {
+                    crate::win_window::set_visible(window, false)
+                }) {
                     eprintln!("openwalkietalkie-app: cannot hide the window to the tray: {e}");
                 }
             }
@@ -950,7 +950,8 @@ mod tests {
             })
             .collect();
         // ⌘ on a Mac, Ctrl elsewhere.
-        let key = |stroke: &str, action: &'static str| (format!("{}-{stroke}", app_modifier()), action);
+        let key =
+            |stroke: &str, action: &'static str| (format!("{}-{stroke}", app_modifier()), action);
         assert_eq!(
             keys,
             [
@@ -1174,7 +1175,9 @@ mod tests {
         let scratch = Scratch::new("deckd");
         let exe = scratch.0.join("OpenWalkieTalkie");
         // `deckd`, or `deckd.exe` on Windows.
-        let deckd = scratch.0.join(format!("deckd{}", std::env::consts::EXE_SUFFIX));
+        let deckd = scratch
+            .0
+            .join(format!("deckd{}", std::env::consts::EXE_SUFFIX));
         assert_eq!(deckd_beside(&exe), None);
         std::fs::create_dir(&deckd).unwrap();
         assert_eq!(deckd_beside(&exe), None, "a directory is not a deckd");

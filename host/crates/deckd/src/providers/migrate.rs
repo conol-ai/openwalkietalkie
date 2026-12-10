@@ -45,7 +45,10 @@ pub fn base_of(endpoint: &str) -> String {
 #[must_use]
 pub fn kind_of(base_url: &str) -> Kind {
     let host = crate::grokbot::webhook::host(base_url).to_ascii_lowercase();
-    let host = host.rsplit_once(':').map_or(host.as_str(), |(name, _)| name).to_string();
+    let host = host
+        .rsplit_once(':')
+        .map_or(host.as_str(), |(name, _)| name)
+        .to_string();
     match host.as_str() {
         "openrouter.ai" => Kind::OpenRouter,
         "api.openai.com" => Kind::OpenAi,
@@ -101,9 +104,10 @@ pub fn plan(config: &Config) -> Report {
         }
         let base = base_of(&model.endpoint);
         if crate::context::http::url_problem(&base).is_some() {
-            report
-                .left
-                .push((role, "its endpoint is not an http:// or https:// URL".into()));
+            report.left.push((
+                role,
+                "its endpoint is not an http:// or https:// URL".into(),
+            ));
             continue;
         }
         let kind = kind_of(&base);
@@ -111,8 +115,10 @@ pub fn plan(config: &Config) -> Report {
             Kind::parse(&entry.kind) == Some(kind)
                 && match kind {
                     Kind::Custom => entry.base_url.trim().trim_end_matches('/') == base,
-                    _ => entry.base_url.trim().is_empty()
-                        || entry.base_url.trim().trim_end_matches('/') == base,
+                    _ => {
+                        entry.base_url.trim().is_empty()
+                            || entry.base_url.trim().trim_end_matches('/') == base
+                    }
                 }
         };
         let (provider, added) = match entries.iter().find(|(_, entry)| wanted(entry)) {
@@ -120,13 +126,23 @@ pub fn plan(config: &Config) -> Report {
             None => {
                 let stem = kind.word();
                 let id = (1..)
-                    .map(|n| if n == 1 { stem.to_string() } else { format!("{stem}-{n}") })
+                    .map(|n| {
+                        if n == 1 {
+                            stem.to_string()
+                        } else {
+                            format!("{stem}-{n}")
+                        }
+                    })
                     .find(|id| !entries.contains_key(id))
                     .unwrap_or_else(|| stem.to_string());
                 let entry = ProviderEntry {
                     kind: kind.word().into(),
                     label: None,
-                    base_url: if kind == Kind::Custom { base.clone() } else { String::new() },
+                    base_url: if kind == Kind::Custom {
+                        base.clone()
+                    } else {
+                        String::new()
+                    },
                     timeout_ms: None,
                 };
                 entries.insert(id.clone(), entry.clone());
@@ -169,7 +185,9 @@ pub fn migrate(
         let old = match old_keys.get(planned.role) {
             Ok(old) => old,
             Err(why) => {
-                report.left.push((planned.role, format!("its key could not be read ({why})")));
+                report
+                    .left
+                    .push((planned.role, format!("its key could not be read ({why})")));
                 continue;
             }
         };
@@ -177,7 +195,10 @@ pub fn migrate(
             let current = match provider_keys.get(&planned.provider) {
                 Ok(current) => current,
                 Err(why) => {
-                    report.left.push((planned.role, format!("the provider's key could not be read ({why})")));
+                    report.left.push((
+                        planned.role,
+                        format!("the provider's key could not be read ({why})"),
+                    ));
                     continue;
                 }
             };
@@ -203,7 +224,10 @@ pub fn migrate(
     }
     report.moves = moves;
     if dry_run || report.moves.is_empty() {
-        report.keys_carried = carry.iter().map(|(role, id, _)| (*role, id.clone())).collect();
+        report.keys_carried = carry
+            .iter()
+            .map(|(role, id, _)| (*role, id.clone()))
+            .collect();
         return Ok((report, None));
     }
     for (role, id, key) in &carry {
@@ -212,7 +236,11 @@ pub fn migrate(
             .map_err(|why| format!("provider {id} did not take {}'s key: {why}", role.name()))?;
         match provider_keys.get(id) {
             Ok(Some(back)) if back == *key => report.keys_carried.push((*role, id.clone())),
-            _ => return Err(format!("provider {id}'s key did not read back; nothing else was changed")),
+            _ => {
+                return Err(format!(
+                    "provider {id}'s key did not read back; nothing else was changed"
+                ))
+            }
         }
     }
     // One validated write of the file.
@@ -220,20 +248,34 @@ pub fn migrate(
     for planned in &report.moves {
         if let Some(entry) = &planned.added {
             let base = format!("providers.{}", planned.provider);
-            edited = crate::config::edit(&edited, &format!("{base}.kind"), &entry.kind.clone().into())
-                .map_err(|e| e.to_string())?;
-            if !entry.base_url.is_empty() {
-                edited = crate::config::edit(&edited, &format!("{base}.base_url"), &entry.base_url.clone().into())
+            edited =
+                crate::config::edit(&edited, &format!("{base}.kind"), &entry.kind.clone().into())
                     .map_err(|e| e.to_string())?;
+            if !entry.base_url.is_empty() {
+                edited = crate::config::edit(
+                    &edited,
+                    &format!("{base}.base_url"),
+                    &entry.base_url.clone().into(),
+                )
+                .map_err(|e| e.to_string())?;
             }
         }
         let role = format!("context.{}", planned.role.name());
-        edited = crate::config::edit(&edited, &format!("{role}.provider"), &planned.provider.clone().into())
-            .map_err(|e| e.to_string())?;
-        edited = crate::config::edit(&edited, &format!("{role}.endpoint"), &serde_json::Value::Null)
-            .map_err(|e| e.to_string())?;
+        edited = crate::config::edit(
+            &edited,
+            &format!("{role}.provider"),
+            &planned.provider.clone().into(),
+        )
+        .map_err(|e| e.to_string())?;
+        edited = crate::config::edit(
+            &edited,
+            &format!("{role}.endpoint"),
+            &serde_json::Value::Null,
+        )
+        .map_err(|e| e.to_string())?;
     }
-    let next = Config::parse(&edited).map_err(|e| format!("the migrated config would not load: {e}"))?;
+    let next =
+        Config::parse(&edited).map_err(|e| format!("the migrated config would not load: {e}"))?;
     crate::config::write(&paths.config, &edited).map_err(|e| e.to_string())?;
     report.wrote = true;
     // Only now: the old role key items.
@@ -266,7 +308,10 @@ pub fn at_start(paths: &Paths) -> Option<Config> {
                 );
             }
             for (role, why) in &report.left {
-                tracing::warn!(role = role.name(), "providers: left on its own endpoint: {why}");
+                tracing::warn!(
+                    role = role.name(),
+                    "providers: left on its own endpoint: {why}"
+                );
             }
             next
         }
@@ -302,8 +347,17 @@ mod tests {
         std::fs::write(&paths.config, config).unwrap();
         let store = Arc::new(MemoryStore::default());
         let old = ContextKeys::with(&data, Some(store.clone()));
-        let keys = ProviderKeys::with(Vault::with(&data.join(super::super::keys::FILE), Some(store.clone())));
-        Rig { _dir: dir, paths, store, old, keys }
+        let keys = ProviderKeys::with(Vault::with(
+            &data.join(super::super::keys::FILE),
+            Some(store.clone()),
+        ));
+        Rig {
+            _dir: dir,
+            paths,
+            store,
+            old,
+            keys,
+        }
     }
 
     /// The shape the owner's machine has (values stand-ins).
@@ -334,11 +388,23 @@ model = "qwen2.5:3b"
         assert_eq!(next.context.edit.provider, "openrouter");
         assert_eq!(next.context.edit.model, "deepseek/deepseek-v4.1-flash-1017");
         assert_eq!(next.context.scene.provider, "custom");
-        assert_eq!(next.providers["openrouter"], ProviderEntry { kind: "openrouter".into(), ..Default::default() });
-        assert_eq!(next.providers["custom"].base_url, "http://192.168.1.10:11434/v1");
+        assert_eq!(
+            next.providers["openrouter"],
+            ProviderEntry {
+                kind: "openrouter".into(),
+                ..Default::default()
+            }
+        );
+        assert_eq!(
+            next.providers["custom"].base_url,
+            "http://192.168.1.10:11434/v1"
+        );
         assert!(next.context.edit.endpoint.is_empty() && next.context.scene.endpoint.is_empty());
         let text = std::fs::read_to_string(&r.paths.config).unwrap();
-        assert!(text.starts_with("# my own comment\n[voice.stt]\nengine = \"whisper\"\n"), "{text}");
+        assert!(
+            text.starts_with("# my own comment\n[voice.stt]\nengine = \"whisper\"\n"),
+            "{text}"
+        );
         assert!(!text.contains("endpoint"), "{text}");
         // Keys carried, read back, and only then the old items gone.
         assert_eq!(r.keys.get("openrouter").unwrap().as_deref(), Some(EDIT_KEY));
@@ -348,7 +414,10 @@ model = "qwen2.5:3b"
         assert_eq!(report.old_keys_removed, vec![Role::Scene, Role::Edit]);
         // The roles resolve to the same places as before.
         let edit = next.context_target(Role::Edit).unwrap();
-        assert_eq!((edit.kind, edit.base_url.as_str()), (Kind::OpenRouter, "https://openrouter.ai/api/v1"));
+        assert_eq!(
+            (edit.kind, edit.base_url.as_str()),
+            (Kind::OpenRouter, "https://openrouter.ai/api/v1")
+        );
         // Idempotent: a second run finds nothing and writes nothing.
         let before = std::fs::read_to_string(&r.paths.config).unwrap();
         let (again, next) = migrate(&r.paths, &r.old, &r.keys, false).unwrap();
@@ -367,11 +436,21 @@ model = "qwen2.5:3b"
         r.old.set(Role::Scene, EDIT_KEY).unwrap();
         let (report, next) = migrate(&r.paths, &r.old, &r.keys, false).unwrap();
         let next = next.unwrap();
-        assert_eq!((next.context.edit.provider.as_str(), next.context.scene.provider.as_str()), ("mine", "mine"));
+        assert_eq!(
+            (
+                next.context.edit.provider.as_str(),
+                next.context.scene.provider.as_str()
+            ),
+            ("mine", "mine")
+        );
         assert_eq!(next.providers.len(), 1);
         assert!(report.left.is_empty());
         assert_eq!(r.keys.get("mine").unwrap().as_deref(), Some(EDIT_KEY));
-        assert_eq!(report.old_keys_removed, vec![Role::Scene, Role::Edit], "both old items go");
+        assert_eq!(
+            report.old_keys_removed,
+            vec![Role::Scene, Role::Edit],
+            "both old items go"
+        );
         assert_eq!(r.store.get(&Role::Edit.account()).unwrap(), None);
     }
 
@@ -379,17 +458,33 @@ model = "qwen2.5:3b"
     fn a_conflicting_key_leaves_the_role_working_as_it_was() {
         let r = rig("migrate-conflict", "[providers.openrouter]\nkind = \"openrouter\"\n[context.edit]\nendpoint = \"https://openrouter.ai/api/v1\"\nmodel = \"m\"\n");
         r.old.set(Role::Edit, EDIT_KEY).unwrap();
-        r.keys.set("openrouter", "sk-someone-elses-key-0000").unwrap();
+        r.keys
+            .set("openrouter", "sk-someone-elses-key-0000")
+            .unwrap();
         let before = std::fs::read_to_string(&r.paths.config).unwrap();
         let (report, next) = migrate(&r.paths, &r.old, &r.keys, false).unwrap();
         assert!(next.is_none() && report.moves.is_empty());
         assert_eq!(report.left.len(), 1);
         assert!(!format!("{report:?}").contains(EDIT_KEY));
-        assert_eq!(std::fs::read_to_string(&r.paths.config).unwrap(), before, "untouched");
-        assert_eq!(r.old.get(Role::Edit).unwrap().as_deref(), Some(EDIT_KEY), "no key lost");
-        assert_eq!(r.keys.get("openrouter").unwrap().as_deref(), Some("sk-someone-elses-key-0000"));
+        assert_eq!(
+            std::fs::read_to_string(&r.paths.config).unwrap(),
+            before,
+            "untouched"
+        );
+        assert_eq!(
+            r.old.get(Role::Edit).unwrap().as_deref(),
+            Some(EDIT_KEY),
+            "no key lost"
+        );
+        assert_eq!(
+            r.keys.get("openrouter").unwrap().as_deref(),
+            Some("sk-someone-elses-key-0000")
+        );
         // And the role still resolves to its own endpoint, with its own key.
-        let target = Config::parse(&before).unwrap().context_target(Role::Edit).unwrap();
+        let target = Config::parse(&before)
+            .unwrap()
+            .context_target(Role::Edit)
+            .unwrap();
         assert_eq!(target.key_of, "legacy:edit");
     }
 
@@ -415,7 +510,10 @@ model = "qwen2.5:3b"
         let (report, next) = migrate(&r.paths, &r.old, &r.keys, true).unwrap();
         assert!(next.is_none() && !report.wrote);
         assert_eq!(report.moves.len(), 2);
-        assert_eq!(report.keys_carried, vec![(Role::Edit, "openrouter".to_string())]);
+        assert_eq!(
+            report.keys_carried,
+            vec![(Role::Edit, "openrouter".to_string())]
+        );
         assert_eq!(std::fs::read_to_string(&r.paths.config).unwrap(), before);
         assert_eq!(r.keys.get("openrouter").unwrap(), None);
         let plain = rig("migrate-none", "[api]\nport = 47201\n");
@@ -425,11 +523,17 @@ model = "qwen2.5:3b"
 
     #[test]
     fn the_endpoint_is_matched_to_a_kind_only_when_it_plainly_is_one() {
-        assert_eq!(base_of(" https://openrouter.ai/api/v1/chat/completions/ "), "https://openrouter.ai/api/v1");
+        assert_eq!(
+            base_of(" https://openrouter.ai/api/v1/chat/completions/ "),
+            "https://openrouter.ai/api/v1"
+        );
         assert_eq!(kind_of("https://openrouter.ai/api/v1"), Kind::OpenRouter);
         assert_eq!(kind_of("https://api.openai.com/v1"), Kind::OpenAi);
         assert_eq!(kind_of("https://api.anthropic.com/v1"), Kind::Anthropic);
-        assert_eq!(kind_of("https://openrouter.ai.example.com/v1"), Kind::Custom);
+        assert_eq!(
+            kind_of("https://openrouter.ai.example.com/v1"),
+            Kind::Custom
+        );
         assert_eq!(kind_of("http://127.0.0.1:11434/v1"), Kind::Custom);
     }
 }

@@ -25,7 +25,11 @@ use deck_model::VoiceTransport;
 use serde_json::Value;
 
 /// What the screens call the machine the daemon runs on.
-pub const HOST: &str = if cfg!(target_os = "macos") { "Mac" } else { "computer" };
+pub const HOST: &str = if cfg!(target_os = "macos") {
+    "Mac"
+} else {
+    "computer"
+};
 
 /// `voice.test{what}` — the four checks, in the order the screen offers
 /// them. Only the first makes a sound.
@@ -233,26 +237,44 @@ pub struct SttStatus {
 
 impl SttStatus {
     pub fn parse(result: &Value) -> SttStatus {
-        let download = result.get("download").filter(|d| d.is_object()).map(|d| Download {
-            model: text(d.get("model")).unwrap_or_default(),
-            bytes: d.get("bytes").and_then(Value::as_u64).unwrap_or(0),
-            total: d.get("total").and_then(Value::as_u64).unwrap_or(0),
-            running: d.get("running").and_then(Value::as_bool).unwrap_or(false),
-            done: d.get("done").and_then(Value::as_bool).unwrap_or(false),
-            error: text(d.get("error")),
-        });
+        let download = result
+            .get("download")
+            .filter(|d| d.is_object())
+            .map(|d| Download {
+                model: text(d.get("model")).unwrap_or_default(),
+                bytes: d.get("bytes").and_then(Value::as_u64).unwrap_or(0),
+                total: d.get("total").and_then(Value::as_u64).unwrap_or(0),
+                running: d.get("running").and_then(Value::as_bool).unwrap_or(false),
+                done: d.get("done").and_then(Value::as_bool).unwrap_or(false),
+                error: text(d.get("error")),
+            });
         SttStatus {
             engine: text(result.get("engine")).unwrap_or_default(),
-            active: result.get("active").and_then(Value::as_bool).unwrap_or(false),
+            active: result
+                .get("active")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             model: text(result.get("model")).unwrap_or_default(),
             total: result.get("total").and_then(Value::as_u64).unwrap_or(0),
-            present: result.get("present").and_then(Value::as_bool).unwrap_or(false),
-            loaded: result.get("loaded").and_then(Value::as_bool).unwrap_or(false),
-            loading: result.get("loading").and_then(Value::as_bool).unwrap_or(false),
+            present: result
+                .get("present")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            loaded: result
+                .get("loaded")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            loading: result
+                .get("loading")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             idle_reason: text(result.get("idle_reason")),
             load_error: text(result.get("load_error")),
             download,
-            prompted: result.get("prompted").and_then(Value::as_bool).unwrap_or(false),
+            prompted: result
+                .get("prompted")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
         }
     }
 
@@ -263,7 +285,10 @@ impl SttStatus {
 
     /// The running download's progress, 0.0 to 1.0, when its size is known.
     pub fn fraction(&self) -> Option<f32> {
-        let d = self.download.as_ref().filter(|d| d.running && d.total > 0)?;
+        let d = self
+            .download
+            .as_ref()
+            .filter(|d| d.running && d.total > 0)?;
         #[allow(clippy::cast_precision_loss)]
         Some((d.bytes as f32 / d.total as f32).clamp(0.0, 1.0))
     }
@@ -288,7 +313,10 @@ impl SttStatus {
         }
         if self.engine != "whisper" {
             return if self.present {
-                format!("Apple's recogniser is selected; {} ({size}) stays on disk.", self.model)
+                format!(
+                    "Apple's recogniser is selected; {} ({size}) stays on disk.",
+                    self.model
+                )
             } else {
                 "Apple's on-device recogniser. Nothing to download.".to_string()
             };
@@ -303,9 +331,15 @@ impl SttStatus {
             return format!("Loading {} ({size})\u{2026}", self.model);
         }
         if self.loaded {
-            return format!("{} ({size}) is loaded and recognises on this {HOST}.", self.model);
+            return format!(
+                "{} ({size}) is loaded and recognises on this {HOST}.",
+                self.model
+            );
         }
-        format!("{} ({size}) is downloaded; it loads before the next press.", self.model)
+        format!(
+            "{} ({size}) is downloaded; it loads before the next press.",
+            self.model
+        )
     }
 }
 
@@ -348,7 +382,10 @@ impl TtsStatus {
     }
 
     pub fn fraction(&self) -> Option<f32> {
-        let d = self.download.as_ref().filter(|d| d.running && d.total > 0)?;
+        let d = self
+            .download
+            .as_ref()
+            .filter(|d| d.running && d.total > 0)?;
         #[allow(clippy::cast_precision_loss)]
         Some((d.bytes as f32 / d.total as f32).clamp(0.0, 1.0))
     }
@@ -358,7 +395,12 @@ impl TtsStatus {
         let size = size_text(self.total);
         if let Some(d) = self.download.as_ref().filter(|d| d.running) {
             return match self.fraction() {
-                Some(f) => format!("Downloading {} \u{2014} {} of {size} ({:.0}%)", d.model, size_text(d.bytes), f * 100.),
+                Some(f) => format!(
+                    "Downloading {} \u{2014} {} of {size} ({:.0}%)",
+                    d.model,
+                    size_text(d.bytes),
+                    f * 100.
+                ),
                 None => format!("Downloading {} \u{2014} {}", d.model, size_text(d.bytes)),
             };
         }
@@ -367,7 +409,10 @@ impl TtsStatus {
         }
         if self.engine != "kokoro" {
             return if self.present {
-                format!("The Kokoro voice is not selected; {} ({size}) stays on disk.", self.model)
+                format!(
+                    "The Kokoro voice is not selected; {} ({size}) stays on disk.",
+                    self.model
+                )
             } else {
                 format!("A Kokoro voice ({size}) can be downloaded here; nothing is until you ask.")
             };
@@ -387,9 +432,15 @@ impl TtsStatus {
             format!(" Agents speak as {}.", self.voices.join(", "))
         };
         if self.loaded {
-            return format!("{} ({size}) is loaded and speaks on this {HOST}.{voices}", self.model);
+            return format!(
+                "{} ({size}) is loaded and speaks on this {HOST}.{voices}",
+                self.model
+            );
         }
-        format!("{} ({size}) is downloaded; it loads before the next announcement.{voices}", self.model)
+        format!(
+            "{} ({size}) is downloaded; it loads before the next announcement.{voices}",
+            self.model
+        )
     }
 }
 
@@ -633,34 +684,59 @@ mod tests {
         }));
         assert!(running.downloading());
         assert!((running.fraction().unwrap() - 0.5).abs() < 0.01);
-        assert_eq!(running.line(), "Downloading large-v3-turbo \u{2014} 812 MB of 1.6 GB (50%)");
+        assert_eq!(
+            running.line(),
+            "Downloading large-v3-turbo \u{2014} 812 MB of 1.6 GB (50%)"
+        );
         let waiting = SttStatus::parse(&json!({
             "engine": "whisper", "active": false, "model": "large-v3-turbo", "total": 1624555275u64,
             "present": false, "loaded": false, "loading": false, "download": null
         }));
         assert!(!waiting.downloading());
-        assert!(waiting.line().contains("not downloaded"), "{}", waiting.line());
+        assert!(
+            waiting.line().contains("not downloaded"),
+            "{}",
+            waiting.line()
+        );
         let loaded = SttStatus::parse(&json!({
             "engine": "whisper", "active": true, "model": "large-v3-turbo", "total": 1624555275u64,
             "present": true, "loaded": true, "loading": false, "download": null
         }));
         // "on this Mac." on macOS, "on this computer." elsewhere (`HOST`).
-        assert_eq!(HOST, if cfg!(target_os = "macos") { "Mac" } else { "computer" });
+        assert_eq!(
+            HOST,
+            if cfg!(target_os = "macos") {
+                "Mac"
+            } else {
+                "computer"
+            }
+        );
         assert_eq!(
             loaded.line(),
             format!("large-v3-turbo (1.6 GB) is loaded and recognises on this {HOST}.")
         );
-        let apple = SttStatus::parse(&json!({"engine": "apple", "model": "large-v3-turbo", "total": 1624555275u64, "present": false}));
-        assert_eq!(apple.line(), "Apple's on-device recogniser. Nothing to download.");
+        let apple = SttStatus::parse(
+            &json!({"engine": "apple", "model": "large-v3-turbo", "total": 1624555275u64, "present": false}),
+        );
+        assert_eq!(
+            apple.line(),
+            "Apple's on-device recogniser. Nothing to download."
+        );
         let failed = SttStatus::parse(&json!({
             "engine": "whisper", "model": "small", "total": 487601967u64, "present": false,
             "download": {"model": "small", "bytes": 10, "total": 487601967u64, "running": false, "done": false, "error": "curl exit 22: 404"}
         }));
-        assert!(failed.line().contains("stopped: curl exit 22"), "{}", failed.line());
+        assert!(
+            failed.line().contains("stopped: curl exit 22"),
+            "{}",
+            failed.line()
+        );
         assert_eq!(size_text(1_624_555_275), "1.6 GB");
         assert_eq!(size_text(574_041_195), "574 MB");
         assert_eq!(size_text(0), "0 B");
-        let cfg = SttConfig::parse(&json!({"voice": {"stt.engine": "whisper", "stt.model": "", "stt.language": "auto", "stt.prompted": false}}));
+        let cfg = SttConfig::parse(
+            &json!({"voice": {"stt.engine": "whisper", "stt.model": "", "stt.language": "auto", "stt.prompted": false}}),
+        );
         assert!(cfg.whisper_selected() && !cfg.prompted);
         assert_eq!(SttStatus::parse(&Value::Null), SttStatus::default());
     }
@@ -672,7 +748,10 @@ mod tests {
             "stt.locale": "zh-HK", "stt.prompted": true, "stt.companion": true
         }}));
         assert_eq!(cfg.language, "zh");
-        assert_eq!(cfg.locale, "zh-HK", "the dialect the language alone does not name");
+        assert_eq!(
+            cfg.locale, "zh-HK",
+            "the dialect the language alone does not name"
+        );
         assert!(cfg.companion && cfg.prompted);
         // A service that publishes neither key leaves both unsaid: no
         // locale, and the switch that sends audio off the Mac is not on.
@@ -697,8 +776,14 @@ mod tests {
                 "kokoro-multi-lang-v1_1 (365 MB) is loaded and speaks on this {HOST}. Agents speak as af_maple, zm_010."
             )
         );
-        let idle = TtsStatus::parse(&json!({"engine": "cloud", "model": "kokoro-multi-lang-v1_1", "total": 364816464u64, "present": false}));
-        assert!(idle.line().contains("nothing is until you ask"), "{}", idle.line());
+        let idle = TtsStatus::parse(
+            &json!({"engine": "cloud", "model": "kokoro-multi-lang-v1_1", "total": 364816464u64, "present": false}),
+        );
+        assert!(
+            idle.line().contains("nothing is until you ask"),
+            "{}",
+            idle.line()
+        );
         let running = TtsStatus::parse(&json!({
             "engine": "kokoro", "model": "kokoro-multi-lang-v1_1", "total": 364816464u64, "present": false,
             "download": {"model": "kokoro-multi-lang-v1_1", "bytes": 182408232u64, "total": 364816464u64, "running": true, "done": false, "error": null}
@@ -727,7 +812,9 @@ mod tests {
         assert_eq!(tts.effective_model().as_deref(), Some("eleven_flash_v2_5"));
         assert_eq!(tts.voices, vec!["Sarah", "George"]);
         // No key is the empty hint, which is also the file's own spelling.
-        let none = TtsConfig::parse(&json!({"voice": {"tts.engine": "cloud", "tts.provider": "openai", "tts.api_key": ""}}));
+        let none = TtsConfig::parse(
+            &json!({"voice": {"tts.engine": "cloud", "tts.provider": "openai", "tts.api_key": ""}}),
+        );
         assert!(!none.has_key());
         assert_eq!(none.effective_model().as_deref(), Some("gpt-4o-mini-tts"));
         // A provider this screen does not know has no row and no default.
@@ -735,7 +822,9 @@ mod tests {
         assert!(odd.provider_row().is_none());
         assert!(odd.effective_model().is_none());
         // A configured model wins over the default.
-        let own = TtsConfig::parse(&json!({"voice": {"tts.provider": "openai", "tts.model": "tts-1-hd"}}));
+        let own = TtsConfig::parse(
+            &json!({"voice": {"tts.provider": "openai", "tts.model": "tts-1-hd"}}),
+        );
         assert_eq!(own.effective_model().as_deref(), Some("tts-1-hd"));
         assert_eq!(TtsConfig::parse(&Value::Null), TtsConfig::default());
     }
@@ -743,7 +832,9 @@ mod tests {
     #[test]
     fn the_tts_half_of_config_get_says_where_the_key_is_kept() {
         let kept = |store: Value| {
-            TtsConfig::parse(&json!({"voice": {"tts.api_key": "\u{2026}abcd (22 chars)", "tts.key_store": store}}))
+            TtsConfig::parse(
+                &json!({"voice": {"tts.api_key": "\u{2026}abcd (22 chars)", "tts.key_store": store}}),
+            )
         };
         let keychain = kept(json!("keychain"));
         assert!(keychain.in_keychain());

@@ -403,7 +403,8 @@ impl UdsClient {
             .expect("the uds door");
         #[cfg(windows)]
         let stream = tokio::net::windows::named_pipe::ClientOptions::new()
-            .open(socket).expect("the named-pipe door");
+            .open(socket)
+            .expect("the named-pipe door");
         let (r, w) = tokio::io::split(stream);
         UdsClient {
             reader: BufReader::new(r),

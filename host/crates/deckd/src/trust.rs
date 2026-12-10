@@ -240,7 +240,9 @@ pub fn is_agent_process_name(name: &str) -> bool {
     let base = {
         let base = base.rsplit('\\').next().unwrap_or(base);
         match base.len().checked_sub(4) {
-            Some(cut) if base.is_char_boundary(cut) && base[cut..].eq_ignore_ascii_case(".exe") => &base[..cut],
+            Some(cut) if base.is_char_boundary(cut) && base[cut..].eq_ignore_ascii_case(".exe") => {
+                &base[..cut]
+            }
             _ => base,
         }
     };
@@ -283,7 +285,9 @@ fn is_versioned_agent_path(path: &str) -> bool {
 pub fn is_agent_app_path(path: &str) -> bool {
     let separators = ['/', '\\'];
     let file = path.rsplit(separators).next().unwrap_or(path);
-    AGENT_APP_EXES.iter().any(|exe| file.eq_ignore_ascii_case(exe))
+    AGENT_APP_EXES
+        .iter()
+        .any(|exe| file.eq_ignore_ascii_case(exe))
         || path.split(separators).any(|part| {
             AGENT_APP_BUNDLES
                 .iter()
@@ -302,7 +306,10 @@ pub fn is_gui_path(path: &Path) -> bool {
 /// the folder `deckd.exe` runs from, compared case-blind as Windows does.
 #[cfg(windows)]
 pub fn is_gui_path(path: &Path) -> bool {
-    let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) else {
+    let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+    else {
         return false;
     };
     is_gui_path_beside(path, &dir)
@@ -311,14 +318,19 @@ pub fn is_gui_path(path: &Path) -> bool {
 /// [`is_gui_path`] against a given service folder.
 #[cfg(windows)]
 pub fn is_gui_path_beside(path: &Path, service_dir: &Path) -> bool {
-    let named = path.file_name().and_then(|n| n.to_str()).is_some_and(|name| {
-        name.eq_ignore_ascii_case("OpenWalkieTalkie.exe") || name.eq_ignore_ascii_case("openwalkietalkie-app.exe")
-    });
+    let named = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|name| {
+            name.eq_ignore_ascii_case("OpenWalkieTalkie.exe")
+                || name.eq_ignore_ascii_case("openwalkietalkie-app.exe")
+        });
     // Both resolved, so `..`, 8.3 short names and links compare by the
     // folder they are.
     let resolve = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let same_folder = path.parent().is_some_and(|parent| {
-        resolve(parent).to_string_lossy().to_lowercase() == resolve(service_dir).to_string_lossy().to_lowercase()
+        resolve(parent).to_string_lossy().to_lowercase()
+            == resolve(service_dir).to_string_lossy().to_lowercase()
     });
     named && same_folder
 }
@@ -491,7 +503,9 @@ mod tests {
             assert!(!is_agent_app_path(path), "{path}");
         }
         // The CLI names are untouched by the app list.
-        assert!(!is_agent_process_name("/Applications/Grok Bot.app/Contents/MacOS/Grok Bot"));
+        assert!(!is_agent_process_name(
+            "/Applications/Grok Bot.app/Contents/MacOS/Grok Bot"
+        ));
     }
 
     /// Windows names a hop by its executable's file name and by its full
@@ -645,10 +659,22 @@ mod tests {
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         let bin = dir.join("bin");
         assert!(is_gui_path_beside(&bin.join("OpenWalkieTalkie.exe"), &bin));
-        assert!(is_gui_path_beside(&bin.join("openwalkietalkie-app.exe"), &bin));
-        assert!(is_gui_path_beside(&bin.join("OPENWALKIETALKIE.EXE"), &bin), "case-blind");
-        assert!(!is_gui_path_beside(&dir.join("OpenWalkieTalkie.exe"), &bin), "another folder");
-        assert!(!is_gui_path_beside(&bin.join("powershell.exe"), &bin), "another program");
+        assert!(is_gui_path_beside(
+            &bin.join("openwalkietalkie-app.exe"),
+            &bin
+        ));
+        assert!(
+            is_gui_path_beside(&bin.join("OPENWALKIETALKIE.EXE"), &bin),
+            "case-blind"
+        );
+        assert!(
+            !is_gui_path_beside(&dir.join("OpenWalkieTalkie.exe"), &bin),
+            "another folder"
+        );
+        assert!(
+            !is_gui_path_beside(&bin.join("powershell.exe"), &bin),
+            "another program"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -661,7 +687,11 @@ mod tests {
         assert!(!ancestry_capped_within(me, ANCESTRY_MAX_HOPS));
         assert!(ancestry_chain(me).is_empty());
         let verdict = verifier().verify(me);
-        assert_eq!(verdict, PeerVerdict::default(), "untrusted, uncapped, no exe");
+        assert_eq!(
+            verdict,
+            PeerVerdict::default(),
+            "untrusted, uncapped, no exe"
+        );
     }
 
     /// Set on the fixture half of `a_grandchild_of_a_process_named_node_is_

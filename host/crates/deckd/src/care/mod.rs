@@ -200,9 +200,7 @@ impl Call {
             Call::SupportFile(export::Target::Desktop) => {
                 export::support_file(context, &export::desktop(&homes()?.home), now)
             }
-            Call::SupportFile(export::Target::Dir(dir)) => {
-                export::support_file(context, &dir, now)
-            }
+            Call::SupportFile(export::Target::Dir(dir)) => export::support_file(context, &dir, now),
             Call::CacheClear(cache) => footprint::clear(context, cache),
         }
     }
@@ -271,7 +269,10 @@ mod tests {
     fn the_params_are_read_first_and_the_two_that_write_refuse_nothing() {
         for method in ["care.checks", "care.footprint"] {
             assert!(Call::parse(method, json!({})).is_ok(), "{method}");
-            assert!(Call::parse(method, serde_json::Value::Null).is_ok(), "{method}");
+            assert!(
+                Call::parse(method, serde_json::Value::Null).is_ok(),
+                "{method}"
+            );
             let error = Call::parse(method, json!({"detect": true})).unwrap_err();
             assert_eq!(error.code, ApiError::INVALID_PARAMS, "{method}");
         }
@@ -283,7 +284,11 @@ mod tests {
             Call::parse("care.support_file", json!({"to": "desktop"})),
             Ok(Call::SupportFile(export::Target::Desktop))
         );
-        let support = if cfg!(windows) { r"C:\tmp\support" } else { "/tmp/support" };
+        let support = if cfg!(windows) {
+            r"C:\tmp\support"
+        } else {
+            "/tmp/support"
+        };
         assert_eq!(
             Call::parse("care.support_file", json!({ "to": support })),
             Ok(Call::SupportFile(export::Target::Dir(support.into())))

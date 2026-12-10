@@ -75,12 +75,16 @@ fn transcript_messages(bytes: &[u8], session: &str) -> Vec<(MessageMeta, String)
         let content = &v["message"]["content"];
         let mut text = text_blocks(content);
         let images = crate::chat_images::blocks(content);
-        if text.trim().is_empty() && images.is_empty() && crate::chat_images::has_images(content) { text = "[Image preview unavailable]".into(); }
+        if text.trim().is_empty() && images.is_empty() && crate::chat_images::has_images(content) {
+            text = "[Image preview unavailable]".into();
+        }
         if !text.trim().is_empty() || !images.is_empty() {
             let streaming = role == ChatRole::Assistant && v["message"]["stop_reason"].is_null();
             upsert(
                 &mut messages,
-                MessageMeta { summary: None, images,
+                MessageMeta {
+                    summary: None,
+                    images,
                     activity: None,
                     runs: None,
                     plan: None,
@@ -101,7 +105,9 @@ fn transcript_messages(bytes: &[u8], session: &str) -> Vec<(MessageMeta, String)
                     let input = deck_model::sanitize::cut(&block["input"].to_string(), 2048);
                     upsert(
                         &mut messages,
-                        MessageMeta { summary: None, images: Vec::new(),
+                        MessageMeta {
+                            summary: None,
+                            images: Vec::new(),
                             activity: Some(deck_model::workflow::ActivityStatus::Running),
                             runs: None,
                             plan: (name == "TodoWrite")
@@ -145,7 +151,9 @@ fn transcript_messages(bytes: &[u8], session: &str) -> Vec<(MessageMeta, String)
                     );
                     upsert(
                         &mut messages,
-                        MessageMeta { summary: None, images,
+                        MessageMeta {
+                            summary: None,
+                            images,
                             activity: Some(deck_model::workflow::ActivityStatus::provider(
                                 Some(status),
                                 false,
@@ -209,7 +217,11 @@ fn permitted_path(path: &str, session: &str) -> Option<PathBuf> {
     }
     let root = std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
-        .or_else(|| crate::integrations::home_dir().ok().map(|h| h.join(".claude")))?
+        .or_else(|| {
+            crate::integrations::home_dir()
+                .ok()
+                .map(|h| h.join(".claude"))
+        })?
         .join("projects")
         .canonicalize()
         .ok()?;
@@ -276,13 +288,26 @@ pub(crate) async fn observe(
                 .get("tool_input")
                 .map(Value::to_string)
                 .unwrap_or_default();
-            let response = (!live).then(|| payload.get("tool_response").or_else(|| payload.get("error"))).flatten();
+            let response = (!live)
+                .then(|| {
+                    payload
+                        .get("tool_response")
+                        .or_else(|| payload.get("error"))
+                })
+                .flatten();
             let image_content = response.map(|v| if v.is_array() { v } else { &v["content"] });
-            let images = image_content.map(crate::chat_images::blocks).unwrap_or_default();
-            let result = response.map(|v| {
-                if v.is_array() || v["content"].is_array() { text_blocks(if v.is_array() { v } else { &v["content"] }) }
-                else { v.to_string() }
-            }).unwrap_or_default();
+            let images = image_content
+                .map(crate::chat_images::blocks)
+                .unwrap_or_default();
+            let result = response
+                .map(|v| {
+                    if v.is_array() || v["content"].is_array() {
+                        text_blocks(if v.is_array() { v } else { &v["content"] })
+                    } else {
+                        v.to_string()
+                    }
+                })
+                .unwrap_or_default();
             let details = format!(
                 "{}\n```\n\n{}",
                 deck_model::sanitize::cut(&input, 2048),
@@ -291,7 +316,9 @@ pub(crate) async fn observe(
             let req = ReplySet {
                 agent: agent.clone(),
                 text: format!("**{name} · {status}**\n\n```json\n{details}"),
-                message: Some(MessageMeta { summary: None, images,
+                message: Some(MessageMeta {
+                    summary: None,
+                    images,
                     activity: Some(deck_model::workflow::ActivityStatus::provider(
                         Some(status),
                         live,
@@ -392,10 +419,8 @@ pub(crate) fn open(api: &Api, reader: &Reader) {
         if watching(&api.adapters, id) {
             continue;
         }
-        let Some((cli_session, path)) = api
-            .adapters
-            .transcript(id)
-            .or_else(|| transcript_of(agent))
+        let Some((cli_session, path)) =
+            api.adapters.transcript(id).or_else(|| transcript_of(agent))
         else {
             continue;
         };
@@ -528,7 +553,10 @@ fn start_watch(
                     return;
                 };
                 let session = session_name.clone();
-                updates = tokio::task::spawn_blocking(move || transcript_messages(&bytes, &session)).await.unwrap_or_default();
+                updates =
+                    tokio::task::spawn_blocking(move || transcript_messages(&bytes, &session))
+                        .await
+                        .unwrap_or_default();
             }
             if poll == 0 {
                 let mut tracker = workflows.take().unwrap();
@@ -555,7 +583,9 @@ fn start_watch(
                             .join("\n")
                     };
                     updates.push((
-                        MessageMeta { summary: None, images: Vec::new(),
+                        MessageMeta {
+                            summary: None,
+                            images: Vec::new(),
                             id: "workflow:runs".into(),
                             role: ChatRole::Tool,
                             streaming: false,
@@ -788,18 +818,33 @@ mod tests {
             Batch::Each(vec![message("a", "A")])
         );
         let both = vec![message("a", "A"), message("b", "B")];
-        assert_eq!(batch(true, false, both.clone(), &none), Batch::Replace(both));
-        assert_eq!(batch(true, false, Vec::new(), &none), Batch::Nothing, "nothing to replace with yet");
-        let previous: BTreeMap<String, (MessageMeta, String)> = [message("a", "A"), message("b", "B")]
-            .into_iter()
-            .map(|m| (m.0.id.clone(), m))
-            .collect();
-        let read = vec![message("a", "A"), message("b", "B, more"), message("c", "C")];
+        assert_eq!(
+            batch(true, false, both.clone(), &none),
+            Batch::Replace(both)
+        );
+        assert_eq!(
+            batch(true, false, Vec::new(), &none),
+            Batch::Nothing,
+            "nothing to replace with yet"
+        );
+        let previous: BTreeMap<String, (MessageMeta, String)> =
+            [message("a", "A"), message("b", "B")]
+                .into_iter()
+                .map(|m| (m.0.id.clone(), m))
+                .collect();
+        let read = vec![
+            message("a", "A"),
+            message("b", "B, more"),
+            message("c", "C"),
+        ];
         assert_eq!(
             batch(true, true, read, &previous),
             Batch::Each(vec![message("b", "B, more"), message("c", "C")])
         );
-        assert_eq!(batch(true, true, vec![message("a", "A")], &previous), Batch::Nothing);
+        assert_eq!(
+            batch(true, true, vec![message("a", "A")], &previous),
+            Batch::Nothing
+        );
     }
 
     /// A tool row as a hook carries it, with no transcript to follow.
@@ -821,11 +866,18 @@ mod tests {
             .set_reader(Reader::only([AgentId("ag_2".into())].into()));
         let started = std::time::Instant::now();
         observe(&adapters, &core, SessionId(1), &agent, &tool_hook()).await;
-        assert!(started.elapsed() < Duration::from_millis(100), "nothing waited on the core");
+        assert!(
+            started.elapsed() < Duration::from_millis(100),
+            "nothing waited on the core"
+        );
         assert!(rx.try_recv().is_err(), "no tool row");
-        assert!(adapters.transcripts.lock().unwrap().is_empty(), "no watcher");
+        assert!(
+            adapters.transcripts.lock().unwrap().is_empty(),
+            "no watcher"
+        );
 
-        core.adapters().set_reader(Reader::only([agent.clone()].into()));
+        core.adapters()
+            .set_reader(Reader::only([agent.clone()].into()));
         let posting = {
             let (adapters, core, agent) = (adapters.clone(), core.clone(), agent.clone());
             tokio::spawn(async move {
@@ -871,16 +923,33 @@ mod tests {
         };
         std::fs::write(
             &path,
-            format!("{}\n{}\n", line("u1", "user", "Run it."), line("a1", "assistant", "Ran it.")),
+            format!(
+                "{}\n{}\n",
+                line("u1", "user", "Run it."),
+                line("a1", "assistant", "Ran it.")
+            ),
         )
         .unwrap();
         let adapters = Adapters::default();
         let (core, rx) = CoreHandle::detached();
         let agent = AgentId("ag_1".into());
-        core.adapters().set_reader(Reader::only([agent.clone()].into()));
-        start_watch(&adapters, &core, SessionId(1), &agent, "s", path.clone(), Some(true));
-        let crate::core::CoreMsg::ChatReplace { session, agent: replaced, messages, reply } =
-            next(&rx).await
+        core.adapters()
+            .set_reader(Reader::only([agent.clone()].into()));
+        start_watch(
+            &adapters,
+            &core,
+            SessionId(1),
+            &agent,
+            "s",
+            path.clone(),
+            Some(true),
+        );
+        let crate::core::CoreMsg::ChatReplace {
+            session,
+            agent: replaced,
+            messages,
+            reply,
+        } = next(&rx).await
         else {
             panic!("one replacement");
         };
@@ -889,23 +958,39 @@ mod tests {
         assert_eq!(ids, ["u1", "a1"]);
         let _ = reply.send(Ok(serde_json::json!({"rev": 1})));
 
-        let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
-        std::io::Write::write_all(&mut file, format!("{}\n", line("u2", "user", "Again.")).as_bytes()).unwrap();
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        std::io::Write::write_all(
+            &mut file,
+            format!("{}\n", line("u2", "user", "Again.")).as_bytes(),
+        )
+        .unwrap();
         let crate::core::CoreMsg::Api { req, reply, .. } = next(&rx).await else {
             panic!("one message");
         };
-        assert!(matches!(*req, Request::Reply(ref r) if r.message.as_ref().is_some_and(|m| m.id == "u2")));
+        assert!(
+            matches!(*req, Request::Reply(ref r) if r.message.as_ref().is_some_and(|m| m.id == "u2"))
+        );
         let _ = reply.send(Ok(serde_json::json!({"rev": 2})));
 
         let handle = adapters.transcripts.lock().unwrap()[&agent].handle.clone();
         core.adapters().set_reader(Reader::only(Default::default()));
-        std::io::Write::write_all(&mut file, format!("{}\n", line("a2", "assistant", "Not read.")).as_bytes()).unwrap();
+        std::io::Write::write_all(
+            &mut file,
+            format!("{}\n", line("a2", "assistant", "Not read.")).as_bytes(),
+        )
+        .unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         while !handle.is_finished() {
             assert!(std::time::Instant::now() < deadline, "the watcher ends");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        assert!(rx.try_recv().is_err(), "nothing read after the deck stopped");
+        assert!(
+            rx.try_recv().is_err(),
+            "nothing read after the deck stopped"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -915,10 +1000,12 @@ mod tests {
         let user = serde_json::json!({"type":"user","sessionId":"s","uuid":"u","message":{"content":[image.clone()]}});
         let tool = serde_json::json!({"type":"user","sessionId":"s","uuid":"t","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":[image]}]}});
         let messages = transcript_messages(format!("{user}\n{tool}\n").as_bytes(), "s");
-        assert_eq!(messages.len(),2);
+        assert_eq!(messages.len(), 2);
         assert_eq!(messages[0].0.role, ChatRole::User);
         assert_eq!(messages[1].0.role, ChatRole::Tool);
-        assert!(messages.iter().all(|(m,t)| m.images.len() == 1 && !t.contains("base64")));
+        assert!(messages
+            .iter()
+            .all(|(m, t)| m.images.len() == 1 && !t.contains("base64")));
     }
 
     #[test]

@@ -227,19 +227,57 @@ pub fn wrap_rich_reply(text: &str, size: u8) -> (DocFont, Vec<String>) {
 
 /// One bounded row regardless of how much output the tool has produced.
 pub fn tool_header(text: &str, size: u8, index: u8, expanded: bool, streaming: bool) -> String {
-    let first = text.lines().find(|s| !s.trim().is_empty()).unwrap_or("Tool");
-    let name = first.split('·').next().unwrap_or(first).trim_matches(|c: char| c == '*' || c == '#' || c == '`' || c.is_whitespace());
-    let mut name: String = name.chars().filter(|c| !c.is_control() && *c != rich::ESC).take(64).collect();
-    if name.is_empty() { name.push_str("Tool"); }
-    let status_text = first.split_once('·').map_or("", |(_, status)| status).to_ascii_lowercase();
+    let first = text
+        .lines()
+        .find(|s| !s.trim().is_empty())
+        .unwrap_or("Tool");
+    let name = first
+        .split('·')
+        .next()
+        .unwrap_or(first)
+        .trim_matches(|c: char| c == '*' || c == '#' || c == '`' || c.is_whitespace());
+    let mut name: String = name
+        .chars()
+        .filter(|c| !c.is_control() && *c != rich::ESC)
+        .take(64)
+        .collect();
+    if name.is_empty() {
+        name.push_str("Tool");
+    }
+    let status_text = first
+        .split_once('·')
+        .map_or("", |(_, status)| status)
+        .to_ascii_lowercase();
     let failed = status_text.contains("failed") || status_text.contains("error");
-    let status = if streaming { "running" } else if failed { "failed" } else if status_text.contains("stopped") { "stopped" } else { "done" };
-    let base = match size { 0 => Font::Row, 1 => Font::Text, _ => Font::Reading };
+    let status = if streaming {
+        "running"
+    } else if failed {
+        "failed"
+    } else if status_text.contains("stopped") {
+        "stopped"
+    } else {
+        "done"
+    };
+    let base = match size {
+        0 => Font::Row,
+        1 => Font::Text,
+        _ => Font::Reading,
+    };
     let mut clipped = false;
     loop {
-        let row = format!("{}0{index:02x}{name}{} · {status}", if expanded { 'T' } else { 't' }, if clipped { "…" } else { "" });
-        if row.len() <= deck_proto::caps().doc_line && rich::measure(base, &row) <= lane_width(DocKind::Reply) { return row; }
-        if name.pop().is_none() { return format!("t0{index:02x}Tool"); }
+        let row = format!(
+            "{}0{index:02x}{name}{} · {status}",
+            if expanded { 'T' } else { 't' },
+            if clipped { "…" } else { "" }
+        );
+        if row.len() <= deck_proto::caps().doc_line
+            && rich::measure(base, &row) <= lane_width(DocKind::Reply)
+        {
+            return row;
+        }
+        if name.pop().is_none() {
+            return format!("t0{index:02x}Tool");
+        }
         clipped = true;
     }
 }
@@ -249,12 +287,23 @@ pub fn activity_row(verb: &str, target: &str, size: u8) -> String {
     let mut glyphs = Vec::new();
     push(&mut glyphs, verb, LINK);
     push(&mut glyphs, " ", 0);
-    push(&mut glyphs, &target.chars().map(|c| if c.is_whitespace() { ' ' } else { c }).take(120).collect::<String>(), 0);
+    push(
+        &mut glyphs,
+        &target
+            .chars()
+            .map(|c| if c.is_whitespace() { ' ' } else { c })
+            .take(120)
+            .collect::<String>(),
+        0,
+    );
     bounded_row('p', 1, glyphs, size)
 }
 
 pub fn tool_disclosure(size: u8, index: u8, expanded: bool, count: usize) -> String {
-    let label = format!("{} details · {count}", if expanded { "Hide" } else { "Show" });
+    let label = format!(
+        "{} details · {count}",
+        if expanded { "Hide" } else { "Show" }
+    );
     disclosure(&label, size, index, expanded)
 }
 
@@ -263,21 +312,38 @@ pub fn disclosure(label: &str, size: u8, index: u8, expanded: bool) -> String {
     let mut glyphs = Vec::new();
     push(&mut glyphs, label, 0);
     let mut row = bounded_row('p', 2, glyphs, size);
-    row.replace_range(..2, &format!("{}0{index:02x}", if expanded { 'T' } else { 't' }));
+    row.replace_range(
+        ..2,
+        &format!("{}0{index:02x}", if expanded { 'T' } else { 't' }),
+    );
     // The disclosure's extra index bytes count against the wire limit.
-    while row.len() > deck_proto::caps().doc_line { row.pop(); }
+    while row.len() > deck_proto::caps().doc_line {
+        row.pop();
+    }
     row
 }
 
 fn bounded_row(kind: char, indent: u8, mut glyphs: Vec<Glyph>, size: u8) -> String {
-    let base = match size { 0 => Font::Row, 1 => Font::Text, _ => Font::Reading };
+    let base = match size {
+        0 => Font::Row,
+        1 => Font::Text,
+        _ => Font::Reading,
+    };
     let mut clipped = false;
     loop {
         let mut visible = glyphs.clone();
-        if clipped { visible.push(('…', 0)); }
+        if clipped {
+            visible.push(('…', 0));
+        }
         let row = encode(kind, indent, &visible);
-        if row.len() <= deck_proto::caps().doc_line && rich::measure(base, &row) <= lane_width(DocKind::Reply) { return row; }
-        if glyphs.pop().is_none() { return format!("{kind}{indent}"); }
+        if row.len() <= deck_proto::caps().doc_line
+            && rich::measure(base, &row) <= lane_width(DocKind::Reply)
+        {
+            return row;
+        }
+        if glyphs.pop().is_none() {
+            return format!("{kind}{indent}");
+        }
         clipped = true;
     }
 }
@@ -289,7 +355,11 @@ mod tests {
     #[test]
     fn workflow_disclosures_fit_every_reading_size() {
         for size in 0..=2 {
-            let base = match size { 0 => Font::Row, 1 => Font::Text, _ => Font::Reading };
+            let base = match size {
+                0 => Font::Row,
+                1 => Font::Text,
+                _ => Font::Reading,
+            };
             for (index, label) in [(64, "Compact plan · 64 steps"), (65, "Recent tools · 64")] {
                 let row = disclosure(label, size, index, true);
                 assert_eq!(rich::tool(&row), Some((index, true)));
@@ -302,10 +372,23 @@ mod tests {
     fn tool_headers_stay_one_row_with_unicode_and_long_names() {
         for size in 0..=2 {
             for open in [false, true] {
-                let row = tool_header(&format!("**{} · completed**\n\nprivate output", "日本語-tool ".repeat(20)), size, 63, open, false);
+                let row = tool_header(
+                    &format!(
+                        "**{} · completed**\n\nprivate output",
+                        "日本語-tool ".repeat(20)
+                    ),
+                    size,
+                    63,
+                    open,
+                    false,
+                );
                 assert_eq!(rich::tool(&row), Some((63, open)));
                 assert!(row.len() <= deck_proto::caps().doc_line);
-                let base = match size { 0 => Font::Row, 1 => Font::Text, _ => Font::Reading };
+                let base = match size {
+                    0 => Font::Row,
+                    1 => Font::Text,
+                    _ => Font::Reading,
+                };
                 assert!(rich::measure(base, &row) <= lane_width(DocKind::Reply));
                 assert!(row.ends_with(" · done"));
                 assert!(!row.contains("private output"));
@@ -341,15 +424,27 @@ mod tests {
     #[test]
     fn colored_code_and_activity_rows_fit_every_size_and_keep_token_styles() {
         for size in 0..=2 {
-            let (font, lines) = wrap_rich_reply("```rust\nlet value = \"こんにちは\"; // comment\nprintln!(\"{}\", 42);\n```", size);
+            let (font, lines) = wrap_rich_reply(
+                "```rust\nlet value = \"こんにちは\"; // comment\nprintln!(\"{}\", 42);\n```",
+                size,
+            );
             let mut styles = Vec::new();
             for line in &lines {
                 assert!(line.len() <= deck_proto::caps().doc_line);
                 assert!(rich::measure(crate::face(font), line) <= lane_width(DocKind::Reply));
-                if line.starts_with('c') { rich::runs(&line[2..], |flags, _| styles.push(flags & rich::SYNTAX_MASK)); }
+                if line.starts_with('c') {
+                    rich::runs(&line[2..], |flags, _| {
+                        styles.push(flags & rich::SYNTAX_MASK)
+                    });
+                }
             }
-            for style in [rich::KEYWORD, rich::STRING, rich::NUMBER, rich::COMMENT] { assert!(styles.contains(&style)); }
-            for line in [activity_row("Read", &"日本語.rs".repeat(50), size), tool_disclosure(size, 63, false, 64)] {
+            for style in [rich::KEYWORD, rich::STRING, rich::NUMBER, rich::COMMENT] {
+                assert!(styles.contains(&style));
+            }
+            for line in [
+                activity_row("Read", &"日本語.rs".repeat(50), size),
+                tool_disclosure(size, 63, false, 64),
+            ] {
                 assert!(line.len() <= deck_proto::caps().doc_line);
                 assert!(rich::measure(crate::face(font), &line) <= lane_width(DocKind::Reply));
             }

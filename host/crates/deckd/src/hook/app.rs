@@ -152,7 +152,10 @@ pub fn from_process(walk: &walk::Walk) -> Option<String> {
     let procs = walk::MacProcs;
     let windowed = crate::winwin::windowed_pids();
     let below = walk.cli_pid.unwrap_or_else(std::process::id);
-    let mut cur = procs.get_any(below).map(|proc| proc.ppid).filter(|&ppid| ppid > 0)?;
+    let mut cur = procs
+        .get_any(below)
+        .map(|proc| proc.ppid)
+        .filter(|&ppid| ppid > 0)?;
     for _ in 0..MAX_APP_HOPS {
         let proc = procs.get_any(cur)?;
         if windowed.contains(&proc.pid) {

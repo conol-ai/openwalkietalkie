@@ -29,9 +29,9 @@ mod orientation;
 mod display;
 
 mod deck;
-mod ui;
 mod rich;
 mod syntax;
+mod ui;
 pub use rich::{activity_row, disclosure, tool_disclosure, tool_header, wrap_rich_reply};
 pub use ui::rich::tool as tool_entry;
 
@@ -182,7 +182,15 @@ mod tests {
     /// another.
     #[test]
     fn the_two_docfonts_agree() {
-        for font in [DocFont::Title, DocFont::Name, DocFont::Row, DocFont::Text, DocFont::RichRow, DocFont::RichText, DocFont::RichTitle] {
+        for font in [
+            DocFont::Title,
+            DocFont::Name,
+            DocFont::Row,
+            DocFont::Text,
+            DocFont::RichRow,
+            DocFont::RichText,
+            DocFont::RichTitle,
+        ] {
             assert_eq!(wire_font(fw_font(font)), font);
         }
         // And the size ramp is the firmware's, read not copied.
@@ -279,7 +287,8 @@ mod tests {
 
     #[test]
     fn chinese_replies_preserve_characters_and_fit_the_device_at_every_size() {
-        let text = "中文字体已经更新，简体和繁體都可以正常顯示。请检查设备上的消息和标点！".repeat(4);
+        let text =
+            "中文字体已经更新，简体和繁體都可以正常顯示。请检查设备上的消息和标点！".repeat(4);
         for size in 0..=2 {
             let (font, lines) = wrap_reply(&text, size);
             assert_eq!(lines.concat(), text);
@@ -290,7 +299,9 @@ mod tests {
         }
         let (font, lines) = wrap_question(&text);
         assert_eq!(lines.concat(), text);
-        assert!(lines.iter().all(|line| ui::font::measure(face(font), line) <= question_width()));
+        assert!(lines
+            .iter()
+            .all(|line| ui::font::measure(face(font), line) <= question_width()));
     }
 
     #[test]

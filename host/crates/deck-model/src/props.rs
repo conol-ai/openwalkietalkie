@@ -19,7 +19,9 @@ fn update(id: &AgentId, state: AgentState) -> Request {
         title_source: None,
         since: None,
         name: None,
-        meta: None, task: None, subagents: None,
+        meta: None,
+        task: None,
+        subagents: None,
     })
 }
 

@@ -1393,7 +1393,11 @@ mod tests {
     /// would wait out the card's minute and install nothing.
     #[test]
     fn firmware_too_old_to_confirm_installs_on_the_apps_confirmation() {
-        for fw in ["0.9.0-openwalkietalkie", "0.13.0", "0.13.9-openwalkietalkie"] {
+        for fw in [
+            "0.9.0-openwalkietalkie",
+            "0.13.0",
+            "0.13.9-openwalkietalkie",
+        ] {
             let (mut c, ops, _lines, _debug, dir) = detached_core("care-install-old-firmware");
             let started = checked(&mut c, firmware::testkit::deck());
             let t0 = Instant::now();
@@ -1408,7 +1412,10 @@ mod tests {
             );
             assert!(card_sent(&ops).is_none(), "{fw}: no card went to the deck");
             assert!(installer(&c).is_none(), "{fw}: no agent asks");
-            assert!(c.store.snapshot().voice.speaking.is_none(), "{fw}: nothing read out");
+            assert!(
+                c.store.snapshot().voice.speaking.is_none(),
+                "{fw}: nothing read out"
+            );
             std::fs::remove_dir_all(dir).unwrap();
         }
     }
@@ -1571,7 +1578,10 @@ mod tests {
             let refused = install(&mut c, t0).unwrap_err();
             assert_eq!(refused.code, ApiError::INVALID, "{how}");
             assert_eq!(refused.data["why"], firmware::WAIT_FOR_LINK, "{how}");
-            assert!(started.lock().unwrap().is_empty(), "{how}: nothing installed");
+            assert!(
+                started.lock().unwrap().is_empty(),
+                "{how}: nothing installed"
+            );
             assert!(card_sent(&ops).is_none(), "{how}: no card");
             assert!(installer(&c).is_none(), "{how}");
             let status = firmware_status(&mut c, t0);
@@ -1584,7 +1594,10 @@ mod tests {
             let reply = install(&mut c, t1).unwrap();
             assert_eq!(reply["phase"], "confirming", "{how}, linked: {reply}");
             assert!(card_sent(&ops).is_some(), "{how}, linked: the card went");
-            assert!(started.lock().unwrap().is_empty(), "{how}: not before the press");
+            assert!(
+                started.lock().unwrap().is_empty(),
+                "{how}: not before the press"
+            );
             std::fs::remove_dir_all(dir).unwrap();
         }
     }

@@ -80,7 +80,9 @@ pub fn permission_update(id: &AgentId) -> AgentUpdate {
         title_source: Some(TitleSource::Prompt),
         since: None,
         name: None,
-        meta: None, task: None, subagents: None,
+        meta: None,
+        task: None,
+        subagents: None,
     }
 }
 
@@ -252,7 +254,15 @@ pub fn roster() -> Vec<HostLine> {
             Some(120),
         ),
         reply(3, "Building the native image for both boards."),
-        agent(4, Kind::Gemini, "research", "openmicro", AgentState::Idle, "Idle", None),
+        agent(
+            4,
+            Kind::Gemini,
+            "research",
+            "openmicro",
+            AgentState::Idle,
+            "Idle",
+            None,
+        ),
         agent(
             5,
             Kind::Claude,
@@ -413,8 +423,7 @@ impl Script {
             kind: self.kind,
             name: self.name.clone(),
             key: Some(format!("demo:{}", self.name)),
-            cwd: (!self.project.is_empty())
-                .then(|| format!("{PROJECT_ROOT}/{}", self.project)),
+            cwd: (!self.project.is_empty()).then(|| format!("{PROJECT_ROOT}/{}", self.project)),
             pid: None,
             pid_kind: None,
             terminal: None,
@@ -441,7 +450,9 @@ impl Script {
             title_source: Some(TitleSource::Api),
             since: Some(Ts::from_millis(now.millis().saturating_sub(age_ms))),
             name: None,
-            meta: None, task: None, subagents: None,
+            meta: None,
+            task: None,
+            subagents: None,
         }
     }
 
@@ -587,7 +598,9 @@ fn working(id: &AgentId, title: &str) -> Request {
         title_source: Some(TitleSource::Api),
         since: None,
         name: None,
-        meta: None, task: None, subagents: None,
+        meta: None,
+        task: None,
+        subagents: None,
     })
 }
 

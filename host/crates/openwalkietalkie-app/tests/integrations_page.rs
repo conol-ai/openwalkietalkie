@@ -16,9 +16,8 @@ use deck_model::{Tone, Ts};
 use openwalkietalkie_app::i18n;
 use openwalkietalkie_app::integrations::{
     age_words, app_icon, apps, apps_paused_after, bot_line, bot_prompt, bot_refusal, change_word,
-    channels_stale, count_words,
-    handoff_words, others_line, receipt_line, toggle_action, tools, total_words, Control, Facts,
-    Line, NextStep, State, Toggle,
+    channels_stale, count_words, handoff_words, others_line, receipt_line, toggle_action, tools,
+    total_words, Control, Facts, Line, NextStep, State, Toggle,
 };
 use openwalkietalkie_app::present::{
     self, finish_command, finished, test_line, Leftover, TestMark,
@@ -103,7 +102,13 @@ fn the_board_reads_as_the_board_draws_it() {
         if cfg!(windows) {
             vec!["claude", "claude_channels", "codex", "grokbot"]
         } else {
-            vec!["claude", "claude_channels", "codex", "codex-desktop", "grokbot"]
+            vec![
+                "claude",
+                "claude_channels",
+                "codex",
+                "codex-desktop",
+                "grokbot",
+            ]
         }
     );
 
@@ -152,18 +157,21 @@ fn the_board_reads_as_the_board_draws_it() {
     assert_eq!(codex.control, Control::Switch(Toggle::Codex, true));
 
     if let Some(desktop) = rows.iter().find(|line| line.id == "codex-desktop") {
-    assert_eq!((desktop.icon, desktop.wide), (ic::MONITOR, true));
-    assert_eq!(
-        desktop.sub,
-        "Open \u{201c}Codex with OpenWalkieTalkie\u{201d} instead of Codex.\nIt is in the \
+        assert_eq!((desktop.icon, desktop.wide), (ic::MONITOR, true));
+        assert_eq!(
+            desktop.sub,
+            "Open \u{201c}Codex with OpenWalkieTalkie\u{201d} instead of Codex.\nIt is in the \
          Applications folder of your home folder."
-    );
-    assert_eq!(desktop.state, state("Not set up", Tone::Gray));
-    assert_eq!(desktop.control, Control::SetUp("codex-desktop"));
+        );
+        assert_eq!(desktop.state, state("Not set up", Tone::Gray));
+        assert_eq!(desktop.control, Control::SetUp("codex-desktop"));
     }
 
     let grokbot = row(&rows, "grokbot");
-    assert_eq!((grokbot.name.as_str(), grokbot.icon), ("Grok Bot", ic::GROK));
+    assert_eq!(
+        (grokbot.name.as_str(), grokbot.icon),
+        ("Grok Bot", ic::GROK)
+    );
     assert_eq!(grokbot.sub, "Through each bot's webhook.\nBots: Research");
     assert_eq!(grokbot.count.as_deref(), Some("1 bot"));
     assert_eq!(grokbot.handoff.as_deref(), Some("Not yet"));
@@ -352,7 +360,10 @@ fn one_switch_pauses_every_source_and_the_older_hooks_switch_pauses_claude_code(
     assert_eq!(rows[2].state, state("Paused", Tone::Gray));
     // The installer's word stands: there is nothing to pause.
     if cfg!(not(windows)) {
-        assert_eq!(row(&rows, "codex-desktop").state, state("Not set up", Tone::Gray));
+        assert_eq!(
+            row(&rows, "codex-desktop").state,
+            state("Not set up", Tone::Gray)
+        );
     }
     for app in apps(&facts, NOW, EN) {
         assert_eq!(app.state, state("Paused", Tone::Gray), "{}", app.name);
@@ -425,7 +436,13 @@ fn the_count_is_what_holds_a_place_on_the_deck_with_every_session_as_its_hint() 
     // count says so, and its hint how many are waiting to come back.
     let mut facts = board();
     config(&mut facts).paused = Some(true);
-    for source in facts.sources.as_mut().expect("the sources").sources.iter_mut() {
+    for source in facts
+        .sources
+        .as_mut()
+        .expect("the sources")
+        .sources
+        .iter_mut()
+    {
         source.on_deck = 0;
     }
     let rows = tools(&facts, NOW, EN);
@@ -462,7 +479,10 @@ fn a_connected_apps_chats_are_heard_on_this_mac_while_the_voice_pages_switch_is_
     config(&mut facts).stt_companion = Some(false);
     assert!(!facts.companion());
     let rows = apps(&facts, NOW, EN);
-    assert_eq!(row(&rows, "app:Conol").sub, EN.text("Sessions. Its chats are\nheard on this Mac."));
+    assert_eq!(
+        row(&rows, "app:Conol").sub,
+        EN.text("Sessions. Its chats are\nheard on this Mac.")
+    );
     // An app that does not transcribe its chats says what it does either way.
     assert_eq!(
         row(&rows, "app:Omarchy remote").sub,
@@ -470,7 +490,11 @@ fn a_connected_apps_chats_are_heard_on_this_mac_while_the_voice_pages_switch_is_
     );
     assert_eq!(
         apps(&facts, NOW, ZH)[0].sub,
-        if cfg!(windows) { "会话。聊天语音\n在此 PC 上识别。" } else { "会话。聊天语音\n在此 Mac 上识别。" }
+        if cfg!(windows) {
+            "会话。聊天语音\n在此 PC 上识别。"
+        } else {
+            "会话。聊天语音\n在此 Mac 上识别。"
+        }
     );
     // A service with no such switch: the app's cloud hears them, as there.
     config(&mut facts).stt_companion = None;
@@ -514,8 +538,10 @@ fn leftover_codex_hooks_are_said_on_the_codex_row_with_where_they_are_removed() 
     for status in ["outdated", "modified", "untrusted", "paused", "teleported"] {
         assert_eq!(
             row(&tools(&with_codex(status), NOW, EN), "codex").sub,
-            EN.text("Through Codex itself.\nLeftover hooks are still on this Mac: remove them in \
-             Footprint."),
+            EN.text(
+                "Through Codex itself.\nLeftover hooks are still on this Mac: remove them in \
+             Footprint."
+            ),
             "{status}"
         );
     }
@@ -525,10 +551,14 @@ fn leftover_codex_hooks_are_said_on_the_codex_row_with_where_they_are_removed() 
         "Through Codex itself.\nNothing is installed."
     );
     // Footprint by the name its page carries in each language.
-    assert!(row(&tools(&facts, NOW, ZH), "codex").sub.contains("“安装内容”"));
-    assert!(row(&tools(&facts, NOW, Language::TraditionalChinese), "codex")
+    assert!(row(&tools(&facts, NOW, ZH), "codex")
         .sub
-        .contains("「安裝內容」"));
+        .contains("“安装内容”"));
+    assert!(
+        row(&tools(&facts, NOW, Language::TraditionalChinese), "codex")
+            .sub
+            .contains("「安裝內容」")
+    );
     assert!(row(&tools(&facts, NOW, Language::Japanese), "codex")
         .sub
         .contains("「インストール内容」"));
@@ -599,7 +629,11 @@ fn ages_are_whole_and_never_is_a_dash_and_each_hand_off_has_its_words() {
         (Language::TraditionalChinese, "切至其應用程式"),
         (Language::Japanese, "アプリを前面へ"),
     ] {
-        assert_eq!(handoff_words(&Handoff::App, language), words, "{language:?}");
+        assert_eq!(
+            handoff_words(&Handoff::App, language),
+            words,
+            "{language:?}"
+        );
     }
     // What a source never said stays empty, and a source not yet read has
     // no figures at all.
@@ -1073,10 +1107,12 @@ fn the_board_in_chinese_uses_the_sheets_words() {
         state("重启 2 个会话", Tone::Amber)
     );
     assert_eq!(row(&rows, "codex").count.as_deref(), Some("2 个对话"));
-    if cfg!(not(windows)) { assert_eq!(
-        row(&rows, "codex-desktop").state,
-        state("未设置", Tone::Gray)
-    ); }
+    if cfg!(not(windows)) {
+        assert_eq!(
+            row(&rows, "codex-desktop").state,
+            state("未设置", Tone::Gray)
+        );
+    }
     let apps = apps(&facts, NOW, ZH);
     assert_eq!(apps[0].sub, "会话。聊天语音\n由 Conol 云端识别。");
     assert_eq!(apps[0].handoff.as_deref(), Some("自行处理"));
@@ -1089,7 +1125,12 @@ fn the_board_in_chinese_uses_the_sheets_words() {
 fn the_grok_bot_row_and_dialog_say_what_holds_a_bot_back() {
     i18n::install();
     let mut facts = board();
-    let row = |facts: &Facts| tools(facts, NOW, EN).into_iter().find(|line| line.id == "grokbot").unwrap();
+    let row = |facts: &Facts| {
+        tools(facts, NOW, EN)
+            .into_iter()
+            .find(|line| line.id == "grokbot")
+            .unwrap()
+    };
     // A bot with no key: every order to it would be refused.
     facts.grokbot.as_mut().unwrap().bots[0].has_key = false;
     assert_eq!(row(&facts).state, state("A key is missing", Tone::Amber));
@@ -1106,7 +1147,10 @@ fn the_grok_bot_row_and_dialog_say_what_holds_a_bot_back() {
     source(&mut facts, "grokbot").state = Some(SourceState::Setup);
     let line = row(&facts);
     assert_eq!(line.state, state("Not set up", Tone::Gray));
-    assert_eq!(line.sub, "Through each bot's webhook.\nNo bot is set up yet.");
+    assert_eq!(
+        line.sub,
+        "Through each bot's webhook.\nNo bot is set up yet."
+    );
     // The switch writes its own key.
     let written = toggle_action(&Toggle::GrokBot, false, facts.config.as_ref().unwrap());
     assert_eq!(
@@ -1117,8 +1161,16 @@ fn the_grok_bot_row_and_dialog_say_what_holds_a_bot_back() {
         }
     );
     // A service with no Grok Bot has no row.
-    facts.sources.as_mut().unwrap().sources.retain(|s| s.id != "grokbot");
-    assert_eq!(tools(&facts, NOW, EN).len(), if cfg!(windows) { 3 } else { 4 });
+    facts
+        .sources
+        .as_mut()
+        .unwrap()
+        .sources
+        .retain(|s| s.id != "grokbot");
+    assert_eq!(
+        tools(&facts, NOW, EN).len(),
+        if cfg!(windows) { 3 } else { 4 }
+    );
 
     let bot = care::Bot {
         id: "research".into(),
@@ -1131,9 +1183,19 @@ fn the_grok_bot_row_and_dialog_say_what_holds_a_bot_back() {
         last_ok: Some(false),
         routine: None,
     };
-    assert_eq!(bot_line(&bot, EN), "api.cursor.com \u{b7} Key kept \u{b7} Last call: HTTP 401");
     assert_eq!(
-        bot_line(&care::Bot { has_key: false, last_ok: None, ..bot.clone() }, ZH),
+        bot_line(&bot, EN),
+        "api.cursor.com \u{b7} Key kept \u{b7} Last call: HTTP 401"
+    );
+    assert_eq!(
+        bot_line(
+            &care::Bot {
+                has_key: false,
+                last_ok: None,
+                ..bot.clone()
+            },
+            ZH
+        ),
         "api.cursor.com \u{b7} 无密钥 \u{b7} 尚未调用"
     );
     assert_eq!(
@@ -1163,18 +1225,30 @@ fn the_grok_bot_prompt_follows_the_name_typed() {
     assert_eq!(bot_prompt("  ", Some(&status), None), None);
     let travel = bot_prompt(" Travel Desk ", Some(&status), None).unwrap();
     assert!(
-        travel.starts_with("Please make a routine named \"OpenWalkieTalkie\" with a webhook trigger"),
+        travel
+            .starts_with("Please make a routine named \"OpenWalkieTalkie\" with a webhook trigger"),
         "{travel}"
     );
-    assert!(travel.contains("addressed to you (Travel Desk)"), "{travel}");
+    assert!(
+        travel.contains("addressed to you (Travel Desk)"),
+        "{travel}"
+    );
     assert!(travel.contains(
         "'/Applications/OpenWalkieTalkie.app/Contents/MacOS/deckd' grokbot say --bot 'travel-desk'"
     ));
     let research = bot_prompt("RESEARCH", Some(&status), None).unwrap();
-    assert!(research.contains("addressed to you (Research)") && research.contains("--bot 'research'"));
+    assert!(
+        research.contains("addressed to you (Research)") && research.contains("--bot 'research'")
+    );
     // Before the service has answered: the deckd beside this app.
-    let beside = bot_prompt("Travel Desk", None, Some("/Apps/OWT.app/Contents/MacOS/deckd".into()));
-    assert!(beside.unwrap().contains("'/Apps/OWT.app/Contents/MacOS/deckd' grokbot say"));
+    let beside = bot_prompt(
+        "Travel Desk",
+        None,
+        Some("/Apps/OWT.app/Contents/MacOS/deckd".into()),
+    );
+    assert!(beside
+        .unwrap()
+        .contains("'/Apps/OWT.app/Contents/MacOS/deckd' grokbot say"));
     assert_eq!(bot_prompt("Travel Desk", None, None), None);
     // A service on a directory of its own says how its bots reach it.
     let own = care::GrokBot::parse(&json!({
@@ -1183,7 +1257,9 @@ fn the_grok_bot_prompt_follows_the_name_typed() {
         "bots": []
     }));
     let prompt = bot_prompt("Travel Desk", Some(&own), None).unwrap();
-    assert!(prompt.contains("'/opt/owt/deckd' --data-dir '/srv/owt' grokbot say --bot 'travel-desk'"));
+    assert!(
+        prompt.contains("'/opt/owt/deckd' --data-dir '/srv/owt' grokbot say --bot 'travel-desk'")
+    );
 }
 
 #[test]
@@ -1256,9 +1332,14 @@ fn a_fresh_services_own_replies_offer_set_up_and_show_the_two_switched_off_as_of
     assert_eq!(facts.stale_helpers(), 0);
     let rows = tools(&facts, NOW, EN);
     let ids: Vec<&str> = rows.iter().map(|line| line.id.as_str()).collect();
-    assert_eq!(ids, if cfg!(windows) { vec!["claude", "claude_channels", "codex"] } else {
-        vec!["claude", "claude_channels", "codex", "codex-desktop"]
-    });
+    assert_eq!(
+        ids,
+        if cfg!(windows) {
+            vec!["claude", "claude_channels", "codex"]
+        } else {
+            vec!["claude", "claude_channels", "codex", "codex-desktop"]
+        }
+    );
     // Claude Code: the plugin is not on this Mac, so it is set up from
     // here; its hooks are counted by the service all the same.
     let claude = row(&rows, "claude");
@@ -1269,11 +1350,7 @@ fn a_fresh_services_own_replies_offer_set_up_and_show_the_two_switched_off_as_of
             claude.age.as_deref(),
             claude.handoff.as_deref()
         ),
-        (
-            Some("0 sessions"),
-            Some("\u{2014}"),
-            Some("Raises its app")
-        ),
+        (Some("0 sessions"), Some("\u{2014}"), Some("Raises its app")),
         "the service raises a Claude Code session's own app"
     );
     assert_eq!(claude.total, None);
@@ -1312,8 +1389,8 @@ fn a_fresh_services_own_replies_offer_set_up_and_show_the_two_switched_off_as_of
     assert_eq!(others_line(&facts, EN), None, "no session under no row");
     // Codex Desktop: its launcher is not written.
     if let Some(desktop) = rows.iter().find(|line| line.id == "codex-desktop") {
-    assert_eq!(desktop.state, state("Not set up", Tone::Gray));
-    assert_eq!(desktop.control, Control::SetUp("codex-desktop"));
+        assert_eq!(desktop.state, state("Not set up", Tone::Gray));
+        assert_eq!(desktop.control, Control::SetUp("codex-desktop"));
     }
     assert!(apps(&facts, NOW, EN).is_empty(), "no app has connected");
     // The test question: no line before the first; then the one a question

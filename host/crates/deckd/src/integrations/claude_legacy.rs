@@ -620,22 +620,37 @@ pub(crate) mod tests {
         let legacy = legacy_settings(&env);
         assert!(present(&legacy, &env) && http_hooks_present(&legacy));
         let leftovers = [
-            ("the SessionStart command hook", serde_json::json!({"hooks": {
-                "SessionStart": legacy["hooks"]["SessionStart"].clone(),
-            }})),
-            ("the inventory", serde_json::json!({
-                "_openwalkietalkie": legacy["_openwalkietalkie"].clone(),
-            })),
-            ("the chained statusLine", serde_json::json!({
-                "statusLine": legacy["statusLine"].clone(),
-            })),
-            ("the allowlist pattern", serde_json::json!({
-                "allowedHttpHookUrls": ["http://127.0.0.1:47201/v1/hooks/*"],
-            })),
+            (
+                "the SessionStart command hook",
+                serde_json::json!({"hooks": {
+                    "SessionStart": legacy["hooks"]["SessionStart"].clone(),
+                }}),
+            ),
+            (
+                "the inventory",
+                serde_json::json!({
+                    "_openwalkietalkie": legacy["_openwalkietalkie"].clone(),
+                }),
+            ),
+            (
+                "the chained statusLine",
+                serde_json::json!({
+                    "statusLine": legacy["statusLine"].clone(),
+                }),
+            ),
+            (
+                "the allowlist pattern",
+                serde_json::json!({
+                    "allowedHttpHookUrls": ["http://127.0.0.1:47201/v1/hooks/*"],
+                }),
+            ),
         ];
         for (what, root) in &leftovers {
             assert!(present(root, &env), "{what} still asks for Repair");
-            assert!(!http_hooks_present(root), "{what} posts nothing to the door");
+            assert!(
+                !http_hooks_present(root),
+                "{what} posts nothing to the door"
+            );
         }
         let theirs = serde_json::json!({"hooks": {"Stop": [{"hooks": [{
             "type": "http", "url": "https://audit.example/hooks",

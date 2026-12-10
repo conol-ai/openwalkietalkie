@@ -48,13 +48,13 @@ mod bluez;
 mod cb;
 #[cfg(target_os = "macos")]
 mod central;
-#[cfg(windows)]
-mod winrt;
 pub mod link;
 pub mod mic;
 pub mod probe;
 pub mod sendq;
 pub mod signal;
+#[cfg(windows)]
+mod winrt;
 
 pub use attach::Reach;
 pub use link::{BleAudio, FakeDeck, LinkState, Peer, SendError, Stats, Transport, UsbPort};

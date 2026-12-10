@@ -432,17 +432,23 @@ mod tests {
 
     #[test]
     fn public_activity_previews_still_require_content_scope() {
-        let e = event(EventKind::ReplySet, serde_json::json!({
-            "agent":"ag_1", "text":"Running a command", "message":{
-                "id":"activity:1", "role":"tool", "activity":"running",
-                "summary":{"label":"Running a command", "detail":"private-project/build.sh"}
-            }
-        }));
+        let e = event(
+            EventKind::ReplySet,
+            serde_json::json!({
+                "agent":"ag_1", "text":"Running a command", "message":{
+                    "id":"activity:1", "role":"tool", "activity":"running",
+                    "summary":{"label":"Running a command", "detail":"private-project/build.sh"}
+                }
+            }),
+        );
         let r = redact_event(&e, OBSERVER, false).unwrap();
         assert!(r.data["message"]["summary"].is_null());
         assert_eq!(r.data["message"]["activity"], "running");
         assert_eq!(redact_event(&e, OBSERVER, true).unwrap(), e);
-        assert_eq!(redact_event(&e, &[Scope::ObserveContent], false).unwrap(), e);
+        assert_eq!(
+            redact_event(&e, &[Scope::ObserveContent], false).unwrap(),
+            e
+        );
     }
 
     #[test]

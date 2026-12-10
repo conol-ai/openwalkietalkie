@@ -141,7 +141,11 @@ mod tests {
     fn the_target_is_the_desktop_or_an_absolute_directory() {
         assert_eq!(Target::parse("desktop"), Ok(Target::Desktop));
         // An absolute directory as this platform writes one.
-        let documents = if cfg!(windows) { r"C:\Users\you\Documents" } else { "/Users/you/Documents" };
+        let documents = if cfg!(windows) {
+            r"C:\Users\you\Documents"
+        } else {
+            "/Users/you/Documents"
+        };
         assert_eq!(Target::parse(documents), Ok(Target::Dir(documents.into())));
         for to in ["", "Desktop", "~/Desktop", "out"] {
             assert_eq!(

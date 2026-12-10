@@ -569,7 +569,10 @@ mod tests {
                 spec.name
             );
         }
-        assert_eq!(method("image.get").unwrap().scope, Some(Scope::ObserveContent));
+        assert_eq!(
+            method("image.get").unwrap().scope,
+            Some(Scope::ObserveContent)
+        );
         assert_eq!(method("session.ping").unwrap().scope, None);
         assert_eq!(method("op.answer").unwrap().scope, Some(Scope::Operate));
         assert_eq!(method("device.flood").unwrap().scope, Some(Scope::Admin));
@@ -728,7 +731,11 @@ mod tests {
                 json!({}),
             )
             .await;
-            assert_eq!(reply.result.unwrap_err().code, ApiError::FORBIDDEN, "{name}");
+            assert_eq!(
+                reply.result.unwrap_err().code,
+                ApiError::FORBIDDEN,
+                "{name}"
+            );
         }
         assert!(rx.try_recv().is_err(), "nothing reached the core");
 
@@ -778,11 +785,18 @@ mod tests {
             assert_eq!(method(name).unwrap().scope, Some(Scope::Admin), "{name}");
             assert!(!crate::care::pooled(name), "{name}");
             let reply = dispatch(&ctx(daemon.api.core.clone(), &others), name, json!({})).await;
-            assert_eq!(reply.result.unwrap_err().code, ApiError::FORBIDDEN, "{name}");
+            assert_eq!(
+                reply.result.unwrap_err().code,
+                ApiError::FORBIDDEN,
+                "{name}"
+            );
         }
         let admin = ctx(daemon.api.core.clone(), &[Scope::Admin]);
         let status = dispatch(&admin, "care.test.status", json!({})).await;
-        assert_eq!(status.result.unwrap(), json!({"question": null, "voice": null}));
+        assert_eq!(
+            status.result.unwrap(),
+            json!({"question": null, "voice": null})
+        );
         let sent = dispatch(&admin, "care.test.question", json!({})).await;
         assert_eq!(sent.result.unwrap(), json!({"state": "no_deck"}));
         let status = dispatch(&admin, "care.test.status", Value::Null).await;
@@ -840,7 +854,11 @@ mod tests {
         let err = r.result.unwrap_err();
         assert_eq!(err.code, ApiError::FORBIDDEN);
         assert_eq!(err.data["need"], "operate");
-        let r = rt.block_on(dispatch(&ctx(core.clone(), &[Scope::Observe]), "image.get", serde_json::json!({"image":"anything"})));
+        let r = rt.block_on(dispatch(
+            &ctx(core.clone(), &[Scope::Observe]),
+            "image.get",
+            serde_json::json!({"image":"anything"}),
+        ));
         assert_eq!(r.result.unwrap_err().code, ApiError::FORBIDDEN);
         let r = rt.block_on(dispatch(
             &ctx(core.clone(), &[Scope::Agent]),
