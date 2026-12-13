@@ -55,6 +55,39 @@ mouth. These are wall gauges only. Verify full seating, retention, both
 orientations and strain relief with the actual soldered assembly and cables.
 Check corner clearance and wall strength before adopting a case revision.
 
+### Can the existing R1.78 opening stay?
+
+Measure the **outside of the metal receptacle**, at every section through
+the wall. The shape to bound is the installed receptacle including seams
+and folded edges. A section at the mating face alone does not establish
+clearance through the wall. If the measured contour fits inside the stated
+9.09 × 3.36 rectangle with equal circular corners, these are the required
+bounding radii, rounded **up** to the next 0.001 mm.
+
+| Seat Y | Shift on each axis | Tangency | For 0.05 wall gap |
+| --- | ---: | ---: | ---: |
+| 8.2398 | 0 | 0.581 | 0.704 |
+| 8.2398 | 0.10 | 0.928 | 1.053 |
+| 8.2750 | 0 | 0.636 | 0.759 |
+| 8.2750 | 0.10 | 0.981 | 1.105 |
+
+The 0.05 wall gap is a comparison target. The measurement uncertainty,
+production clearance and installation offsets must be assessed separately.
+Recompute with the measured width, height and corner positions if they
+differ. A single caliper radius or a circular arc fitted only near its
+midpoint cannot bound an irregular edge. Check the contour of all four
+corners. Keep the original opening if actual clearance is adequate.
+
+With parallel axes let `gx` and `gy` be the margins to the nearer straight
+sides, `R` the opening radius and `r` the outer metal radius. For a target
+gap `c`, shrink the opening by `c`. If either margin is smaller than `c`,
+the side already fails. Otherwise put `a = gx − c`, `b = gy − c`. The
+limiting corner is tangent when
+`R − c − r = a + b + sqrt(2ab)`. The larger root puts the contact on
+the quarter-circle. The script checks both sides of each threshold using
+solid gauges at ±0.02 mm against the unmodified case. These gauge volumes
+are separate from the finite-length guard intersection above.
+
 ## J2 · four-contact Hirose to encoder J1
 
 The [r6 concept](../../rev-a/pcb-release-bodyv6.13-20260923-r6/assembly-notes/cable-concept.json)

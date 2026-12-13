@@ -154,8 +154,10 @@ def move(s, *tx):
     return BRepBuilderAPI_Transform(s, t, True).Shape()
 
 
-def aperture(r):
-    hole = box(-4.82, 4.415, 46.4, 4.82, 8.675, 47.6)
+def wall_gauge(x0, y0, x1, y1, r):
+    """Uniform through-wall profile for a corner sensitivity check."""
+    require(0 < r < min(x1 - x0, y1 - y0) / 2, "invalid gauge radius")
+    hole = box(x0, y0, 46.4, x1, y1, 47.6)
     mk = BRepFilletAPI_MakeFillet(hole)
     seen = set()
     for e in walk(hole, TopAbs_EDGE):
@@ -166,6 +168,76 @@ def aperture(r):
     mk.Build()
     require(len(seen) == 4 and mk.IsDone(), "fillet")
     return mk.Shape()
+
+
+def aperture(r):
+    return wall_gauge(-4.82, 4.415, 4.82, 8.675, r)
+
+
+def wall_clearance(gx, gy, r_window, r_shell):
+    """Minimum signed support gap for parallel rounded rectangles.
+
+    The nearest straight side limits the gap if the shell is well rounded.
+    Otherwise one or both deficits are positive and the tighter corner
+    is the vector sum of the two deficits. A negative result signals an
+    overlap, not a Euclidean distance between disjoint bodies.
+    """
+    d = r_window - r_shell
+    if d <= min(gx, gy):
+        return min(gx, gy)
+    return d - math.hypot(max(0.0, d - gx), max(0.0, d - gy))
+
+
+def corner_study(case, seat, shift):
+    """Which measured shell profiles could retain the uncut R1.78 opening?
+
+    Probe ±0.02 mm either side of each analytic threshold with OCCT. Use
+    gauges all the way through the wall, not the actual shell length or an
+    assertion that HRO makes a circular corner of the inferred radius.
+    """
+    window = 1.78
+    gx = 4.82 - 4.545 - shift
+    gy = 8.675 - seat - shift
+    require(gy <= seat - 3.36 - 4.415 + shift, "the other vertical margin is smaller")
+    probes = []
+    for goal in (0.0, 0.05):
+        # Erode the window by goal. The larger root of the tangent-circle
+        # equation lies in the quadrant containing the relevant corner.
+        a, b = gx - goal, gy - goal
+        require(min(a, b) > 0, "side too close for the requested margin")
+        minimum = window - goal - (a + b + math.sqrt(2 * a * b))
+        require(
+            abs(wall_clearance(gx, gy, window, minimum) - goal) < 1e-10,
+            "radius threshold",
+        )
+        tests = []
+        for delta in (-0.02, 0.02):
+            radius = minimum + delta
+            tool = wall_gauge(
+                -4.545 + shift, seat - 3.36 + shift, 4.545 + shift, seat + shift, radius
+            )
+            calc = wall_clearance(gx, gy, window, radius)
+            dist = separation(tool, case)
+            conflict = overlap(tool, case)
+            if calc < 0:
+                require(conflict > 1e-8 and dist < TOL, "expected corner clash")
+            else:
+                require(
+                    conflict < TOL and abs(dist - calc) < TOL, "check corner distance"
+                )
+            require((calc > goal) == (delta > 0), "wrong side of threshold")
+            tests.append(
+                dict(
+                    radius=radius,
+                    predicted_signed_gap=calc,
+                    solid_distance=dist,
+                    common_mm3=conflict,
+                )
+            )
+        probes.append(
+            dict(requested_gap=goal, min_metal_corner_radius=minimum, checks=tests)
+        )
+    return dict(shift_xy=shift, side_margins=[gx, gy], probes=probes)
 
 
 def usb(asm, dest):
@@ -204,7 +276,7 @@ def usb(asm, dest):
         def gap(r, d, seat=seat):
             gx = 4.82 - 4.545 - d
             gy = min(8.675 - seat, seat - 3.36 - 4.415) - d
-            return min(gx, gy, r - math.hypot(max(0, r - gx), max(0, r - gy)))
+            return wall_clearance(gx, gy, r, 0.0)
 
         require(
             abs(distance - gap(RADIUS, 0)) < TOL, "analytic and solid gaps disagree"
@@ -234,6 +306,9 @@ def usb(asm, dest):
                 study_gap_xy_0_10=gap(RADIUS, 0.1),
                 alternate_R0_90_gap_xy_0_10=gap(0.9, 0.1),
                 plug_guard_gaps_original_study=plug_gaps,
+                uncut_window_studies=[
+                    corner_study(fixed, seat, d) for d in (0.0, 0.10)
+                ],
             )
         )
     # Board dimensions read in KiCad native v, independent of seating.
