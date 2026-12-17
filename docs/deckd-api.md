@@ -134,6 +134,7 @@ answers out of band. `params` links the type the request carries.
 | `hooks.gemini` | `hooks:ingest` | core | — (not in the `Request` enum) |
 | `hooks.codex_notify` | `hooks:ingest` | core | — (not in the `Request` enum) |
 | `hooks.claude_statusline` | `hooks:ingest` | core | — (not in the `Request` enum) |
+| `hooks.workbuddy` | `hooks:ingest` | core | — (not in the `Request` enum) |
 
 ## Events
 
