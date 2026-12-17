@@ -100,7 +100,7 @@ fn the_board_reads_as_the_board_draws_it() {
     assert_eq!(
         ids,
         if cfg!(windows) {
-            vec!["claude", "claude_channels", "codex", "grokbot"]
+            vec!["claude", "claude_channels", "codex", "grokbot", "t3"]
         } else {
             vec![
                 "claude",
@@ -108,6 +108,7 @@ fn the_board_reads_as_the_board_draws_it() {
                 "codex",
                 "codex-desktop",
                 "grokbot",
+                "t3",
             ]
         }
     );
@@ -168,6 +169,16 @@ fn the_board_reads_as_the_board_draws_it() {
     }
 
     let grokbot = row(&rows, "grokbot");
+    let t3 = row(&rows, "t3");
+    assert_eq!(t3.name, "T3 Code");
+    assert_eq!(t3.control, Control::None);
+    assert!(!t3.bots && !t3.connect);
+    let mut online = board();
+    source(&mut online, "t3").state = Some(SourceState::Connected);
+    assert_eq!(
+        row(&tools(&online, NOW, EN), "t3").state,
+        state("Connected", Tone::Green)
+    );
     assert_eq!(
         (grokbot.name.as_str(), grokbot.icon),
         ("Grok Bot", ic::GROK)
@@ -1169,7 +1180,7 @@ fn the_grok_bot_row_and_dialog_say_what_holds_a_bot_back() {
         .retain(|s| s.id != "grokbot");
     assert_eq!(
         tools(&facts, NOW, EN).len(),
-        if cfg!(windows) { 3 } else { 4 }
+        if cfg!(windows) { 4 } else { 5 }
     );
 
     let bot = care::Bot {
@@ -1276,8 +1287,8 @@ fn every_row_the_page_adds_is_the_only_row_of_its_key() {
     // this Mac, two for leftover Codex hooks, two for the sessions no row
     // counts); the Local API page's Advanced, held here; and Grok Bot's 36:
     // its row's states and lines, the dialog's words and its four steps, and
-    // what Grok Bot says to a call.
-    assert_eq!(i18n::integrations::STRINGS.len(), 81);
+    // what Grok Bot says to a call; plus the T3 Code row.
+    assert_eq!(i18n::integrations::STRINGS.len(), 82);
     assert!(!i18n::integrations::STRINGS
         .iter()
         .any(|row| row.0 == "Focuses its tab"));
@@ -1290,7 +1301,7 @@ fn every_word_the_page_says_has_a_row() {
     // Pinned, so a lookup the scanner stopped seeing fails here rather than
     // passing as a page with less to translate. Grok Bot's row and dialog
     // added 37, its four steps and Copy Prompt among them.
-    assert_eq!(i18n::literals(source).len(), 128);
+    assert_eq!(i18n::literals(source).len(), 130);
 }
 
 /// A fresh test service's own replies (`deck-gui-core`'s recorded fixtures,

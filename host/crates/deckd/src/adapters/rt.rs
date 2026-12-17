@@ -257,6 +257,8 @@ pub struct Adapters {
     /// now: set once its handshake is done, cleared when the connection
     /// ends. The Codex row of `sources.list` reads it (`care::sources`).
     codex_connected: AtomicBool,
+    /// True after T3 Code answers a roster poll, including an empty roster.
+    t3_connected: AtomicBool,
     /// What the settle window did with Claude's permission asks, counted by
     /// the hook door and taken into the delivery record by the core
     /// (`crate::deliveries`).
@@ -375,6 +377,16 @@ impl Adapters {
     #[must_use]
     pub fn codex_connected(&self) -> bool {
         self.codex_connected.load(Ordering::Relaxed)
+    }
+
+    /// Publish roster availability, not a guarantee of voice delivery.
+    pub fn set_t3_connected(&self, connected: bool) {
+        self.t3_connected.store(connected, Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn t3_connected(&self) -> bool {
+        self.t3_connected.load(Ordering::Relaxed)
     }
 
     /// What the collectors may do now (`crate::dormancy`).

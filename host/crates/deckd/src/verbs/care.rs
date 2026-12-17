@@ -1225,9 +1225,13 @@ mod tests {
         );
         assert_eq!(
             lines[5],
+            "t3 (T3 Code): on, waiting; 0 of 0 threads on the deck; last event never"
+        );
+        assert_eq!(
+            lines[6],
             "app:Conol: on, connected; 7 of 7 chats on the deck; last event 2026-11-11T10:01:48.000Z"
         );
-        assert_eq!(lines.len(), 7);
+        assert_eq!(lines.len(), 8);
         let paused = json!({"paused": true, "sources": [], "other": 2});
         assert_eq!(
             sources_text(&paused),

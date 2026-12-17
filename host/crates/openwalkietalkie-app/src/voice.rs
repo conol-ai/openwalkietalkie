@@ -74,6 +74,9 @@ const ADD_KEY_WIDTH: f32 = 420.;
 pub mod keys {
     /// `apple` or `whisper`.
     pub const STT_ENGINE: &str = "voice.stt.engine";
+    /// Use Hex for deck presses, retaining the chosen local engine as backup.
+    #[cfg(target_os = "macos")]
+    pub const STT_HEX: &str = "voice.stt.hex";
     /// `auto`, or the language code Whisper is pinned to.
     pub const STT_LANGUAGE: &str = "voice.stt.language";
     /// The locale Apple's recogniser hears.
@@ -451,6 +454,12 @@ pub fn signal_path(
     tts_status: Option<&TtsStatus>,
 ) -> Vec<(Route, Vec<Stop>)> {
     let hears = match recognises(stt, stt_status) {
+        _ if cfg!(target_os = "macos")
+            && stt.hex
+            && stt_status.is_some_and(|s| s.hex_installed) =>
+        {
+            Stop::OnMac("Hex")
+        }
         Some(Recogniser::Whisper) => Stop::OnMac("Whisper"),
         // Nothing stands in for Whisper on Windows until its model is whole.
         Some(Recogniser::Apple) if cfg!(windows) => Stop::Other(String::new()),
@@ -1659,6 +1668,34 @@ impl Shell {
             )
             .title(self.tr(here("Whisper, on this Mac", "Whisper, on this PC")));
         let whisper = self.model_row(whisper, Model::Whisper, dim, p, cx);
+        #[cfg(target_os = "macos")]
+        let hex = {
+            let on = config.is_some_and(|config| config.hex);
+            let installed = self.voice.whisper.as_ref().is_some_and(|s| s.hex_installed);
+            let backup = match self.voice.recognises() {
+                Some(Recogniser::Whisper) => "Whisper",
+                _ => "Apple",
+            };
+            let note = if installed {
+                self.fmt(
+                    "Orukeet detects languages locally on release. Backup: {0}.",
+                    &[backup],
+                )
+            } else {
+                self.fmt("Install Hex in Applications. Backup: {0}.", &[backup])
+            };
+            Row::new()
+                .lead(ui::bare(div()))
+                .title(self.tr("Use Hex for the walkie"))
+                .sub_el(ui::para(note))
+                .right(
+                    Switch::new("voice-hex", on)
+                        .disabled(!enabled || (!installed && !on))
+                        .on_toggle(cx.listener(|this, on: &bool, window, cx| {
+                            this.set_hex(*on, window, cx);
+                        })),
+                )
+        };
         let companion = config.is_some_and(|config| config.companion);
         let conol_sub = self.tr(here(
             "Audio of those presses goes to Conol's service.\nOff keeps all recognition on this Mac.",
@@ -1699,7 +1736,7 @@ impl Shell {
             self.language(),
         )
         .is_some();
-        ui::Group::new("voice-recognition", Layout::Column)
+        let card = ui::Group::new("voice-recognition", Layout::Column)
             .card(p)
             .selected(at)
             .members(members)
@@ -1716,8 +1753,10 @@ impl Shell {
                                 .child(ui::para(notice)),
                         ),
                 )
-            })
-            .after(conol)
+            });
+        #[cfg(target_os = "macos")]
+        let card = card.after(hex);
+        card.after(conol)
     }
 
     /// Apple's voice, Kokoro with its voice's state and the cloud voice with

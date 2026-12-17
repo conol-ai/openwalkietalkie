@@ -494,6 +494,16 @@ impl Shell {
         self.write_voice(action, keys::STT_LANGUAGE, |_, _, _| {}, window, cx);
     }
 
+    /// Keep Apple/Whisper and its model intact when trying Hex.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn set_hex(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let action = UiAction::ConfigSet {
+            key: keys::STT_HEX.into(),
+            value: ConfigValue::Bool(on),
+        };
+        self.write_voice(action, keys::STT_HEX, |_, _, _| {}, window, cx);
+    }
+
     /// The Conol switch: `voice.stt.companion`.
     pub(crate) fn set_companion(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         let action = UiAction::ConfigSet {

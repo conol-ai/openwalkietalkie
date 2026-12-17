@@ -52,6 +52,8 @@ pub enum Source {
     Codex,
     /// Grok Bot: the Grok Bot module's internal session (`crate::grokbot`).
     GrokBot,
+    /// T3 Code's roster, regardless of each thread's provider.
+    T3,
     /// A Gemini or MCP adapter: counted, never named.
     Other,
     /// A connected app, by the name it is listed and paused under.
@@ -69,6 +71,7 @@ impl Source {
             }
             (SessionKind::Internal, Principal::Adapter(AdapterKind::Codex)) => Some(Source::Codex),
             (SessionKind::Internal, Principal::Adapter(AdapterKind::Grok)) => Some(Source::GrokBot),
+            (SessionKind::Internal, Principal::Adapter(AdapterKind::T3)) => Some(Source::T3),
             (SessionKind::Internal, Principal::Adapter(AdapterKind::Gemini | AdapterKind::Mcp)) => {
                 Some(Source::Other)
             }
@@ -86,6 +89,7 @@ impl Source {
             Source::Claude => "claude",
             Source::Codex => "codex",
             Source::GrokBot => "grokbot",
+            Source::T3 => "t3",
             Source::Other => "other",
             Source::App(_) => "app",
         }
@@ -102,7 +106,7 @@ impl Source {
                 // connection instead, and its documented "off leaves Codex
                 // to the hooks alone" still holds. Grok Bot's
                 // (`[grokbot] enabled`) takes its bots off the deck.
-                Source::Codex | Source::GrokBot | Source::Other => false,
+                Source::Codex | Source::GrokBot | Source::T3 | Source::Other => false,
             }
     }
 }
@@ -165,6 +169,8 @@ pub struct Around<'a> {
     pub channels_on: bool,
     /// Whether `crate::codexd` is connected to Codex's daemon now.
     pub codex_connected: bool,
+    /// A successful poll of the local T3 server, even if it has no threads.
+    pub t3_connected: bool,
 }
 
 /// What the core keeps about the sources between calls.
@@ -279,7 +285,7 @@ impl Ledger {
             .retain(|source, _| !matches!(source, Source::App(_)) || known.contains(source));
     }
 
-    /// `sources.list`: `{paused, sources, other}`, the three tools first and
+    /// `sources.list`: `{paused, sources, other}`, the built-in tools first and
     /// then the connected apps by name.
     pub fn list(
         &mut self,
@@ -310,8 +316,21 @@ impl Ledger {
         let mut rows = vec![
             self.claude_row(config, tally.get(&Source::Claude)),
             channels_row(around, channels_on_deck),
-            self.codex_row(config, around, tally.get(&Source::Codex)),
+            self.thread_row(
+                &Source::Codex,
+                "Codex CLI",
+                config.codex.daemon,
+                around.codex_connected,
+                tally.get(&Source::Codex),
+            ),
             self.grokbot_row(config, tally.get(&Source::GrokBot)),
+            self.thread_row(
+                &Source::T3,
+                "T3 Code",
+                config.t3.enabled,
+                around.t3_connected,
+                tally.get(&Source::T3),
+            ),
         ];
         rows.extend(self.app_rows(sessions, config, &tally));
         serde_json::json!({
@@ -348,25 +367,32 @@ impl Ledger {
         }
     }
 
-    fn codex_row(&self, config: &Config, around: &Around<'_>, tally: Option<&Tally>) -> Row {
+    fn thread_row(
+        &self,
+        source: &Source,
+        name: &str,
+        enabled: bool,
+        connected: bool,
+        tally: Option<&Tally>,
+    ) -> Row {
         let (on_deck, sessions) = Tally::counts(tally);
-        let state = if !config.codex.daemon {
+        let state = if !enabled {
             "off"
-        } else if around.codex_connected {
+        } else if connected {
             "connected"
         } else {
             "waiting"
         };
         Row {
-            id: "codex".into(),
+            id: source.word().into(),
             kind: "tool",
-            name: "Codex CLI".into(),
-            enabled: config.codex.daemon,
+            name: name.into(),
+            enabled,
             state: Some(state),
             on_deck,
             sessions,
             unit: "threads",
-            last_event_at: self.last_event(&Source::Codex),
+            last_event_at: self.last_event(source),
             // An app-server thread has no terminal this daemon knows of.
             handoff: Some("none"),
             hooks: None,
@@ -525,7 +551,7 @@ impl Tally {
 /// does not apply, so a client reads one shape for every kind of source.
 #[derive(Debug, Serialize)]
 struct Row {
-    /// `claude`, `claude_channels`, `codex`, `grokbot`, or `app:<name>`.
+    /// `claude`, `claude_channels`, `codex`, `grokbot`, `t3`, or `app:<name>`.
     id: String,
     /// `tool`, `channel` or `app`.
     kind: &'static str,
@@ -679,14 +705,14 @@ mod tests {
     /// opts in (a new install's plugin has no helper), Grok Bot on with no
     /// bot set up yet.
     #[test]
-    fn an_empty_daemon_lists_the_four_tools_and_nothing_else() {
+    fn an_empty_daemon_lists_the_five_tools_and_nothing_else() {
         let (mut c, _ops, _lines, _debug, dir) = detached_core("sources-empty");
         let reply = list(&mut c, Instant::now());
         assert_eq!(reply["paused"], false);
         assert_eq!(reply["other"], 0);
         assert_eq!(
             ids(&reply),
-            ["claude", "claude_channels", "codex", "grokbot"]
+            ["claude", "claude_channels", "codex", "grokbot", "t3"]
         );
         let claude = row(&reply, "claude");
         assert_eq!(
@@ -732,10 +758,13 @@ mod tests {
         agent(&mut c, claude, "web", Kind::Claude, t1);
         let codex = adapter(&mut c, AdapterKind::Codex, t0);
         agent(&mut c, codex, "thread", Kind::Codex, t0);
+        let t3 = adapter(&mut c, AdapterKind::T3, t0);
+        agent(&mut c, t3, "remote", Kind::Claude, t0);
         let gemini = adapter(&mut c, AdapterKind::Gemini, t0);
         agent(&mut c, gemini, "gem", Kind::Other, t0);
         let reply = list(&mut c, t1);
         let row_of = |id| row(&reply, id).clone();
+        assert_eq!(row_of("t3")["sessions"], json!(1));
         let claude = row_of("claude");
         assert_eq!(
             (&claude["sessions"], &claude["on_deck"]),
@@ -755,7 +784,7 @@ mod tests {
         assert_eq!(reply["other"], 1, "the Gemini agent, under no row");
         assert_eq!(
             ids(&reply),
-            ["claude", "claude_channels", "codex", "grokbot"],
+            ["claude", "claude_channels", "codex", "grokbot", "t3"],
             "{reply}"
         );
         std::fs::remove_dir_all(dir).unwrap();
@@ -873,6 +902,7 @@ mod tests {
                 "claude_channels",
                 "codex",
                 "grokbot",
+                "t3",
                 "app:Acme",
                 "app:Conol",
                 "app:Omarchy remote"
@@ -926,7 +956,7 @@ mod tests {
         let reply = list(&mut c, t0);
         assert_eq!(
             ids(&reply),
-            ["claude", "claude_channels", "codex", "grokbot"],
+            ["claude", "claude_channels", "codex", "grokbot", "t3"],
             "{reply}"
         );
         assert_eq!(
@@ -949,6 +979,7 @@ mod tests {
                 "claude_channels",
                 "codex",
                 "grokbot",
+                "t3",
                 "app:uid:501"
             ]
         );

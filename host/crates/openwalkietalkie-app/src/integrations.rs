@@ -444,8 +444,7 @@ pub fn card_state(line: &Line) -> Option<&State> {
 }
 
 /// The Agent tools card's rows, in the board's order: Claude Code, Claude
-/// Channels, Codex CLI, Codex Desktop, then Grok Bot from a service that
-/// lists it.
+/// Channels, Codex CLI, Codex Desktop, then Grok Bot and T3 Code when listed.
 pub fn tools(facts: &Facts, now: Ts, language: Language) -> Vec<Line> {
     let mut lines = vec![
         claude_line(facts, now, language),
@@ -458,6 +457,32 @@ pub fn tools(facts: &Facts, now: Ts, language: Language) -> Vec<Line> {
     }
     if facts.source(Source::GROKBOT).is_some() {
         lines.push(grokbot_line(facts, now, language));
+    }
+    if let Some(source) = facts.source(Source::T3) {
+        let figures = figures(Some(source), now, language);
+        let state = held(source.enabled, facts.all_paused(), language).or_else(|| {
+            source
+                .state
+                .as_ref()
+                .map(|state| source_state(state, language.text("Waiting"), language))
+        });
+        lines.push(Line {
+            id: source.id.clone(),
+            name: "T3 Code".into(),
+            icon: ic::TERMINAL,
+            sub: language
+                .text("Open threads via the\nlocal T3 Code server.")
+                .to_string(),
+            wide: false,
+            count: figures.count,
+            total: figures.total,
+            age: figures.age,
+            handoff: figures.handoff,
+            state,
+            control: Control::None,
+            connect: false,
+            bots: false,
+        });
     }
     lines
 }

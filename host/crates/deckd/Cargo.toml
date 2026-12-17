@@ -48,6 +48,8 @@ color_quant = "=1.1.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = { workspace = true }
+# Private, automatically removed WAV files for the local Hex CLI.
+tempfile = "=3.27.0"
 # Week 4: the voice pipeline (HOST-CONTRACT-W4 §3 B11). Gated exactly like
 # `security-framework` above — CoreAudio, AVFoundation and Speech.framework
 # exist on no other platform, and the workspace still has to `cargo check` on

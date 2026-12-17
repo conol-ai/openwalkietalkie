@@ -499,12 +499,19 @@ impl Agent {
         }
     }
 
-    /// The project the session runs in: `project_label` of its cwd. State,
-    /// not content — it is what the roster is grouped by on every surface.
+    /// Roster project, even for an agent with no local working directory.
     #[must_use]
     pub fn project(&self) -> Option<String> {
         if let Some(profile) = &self.companion {
             return Some(profile.group_label.clone());
+        }
+        if self.owner.principal == Principal::Adapter(crate::AdapterKind::T3) {
+            if let Some(label) = self.meta["t3_project_label"].as_str() {
+                let label = label.trim();
+                if !label.is_empty() && !label.chars().any(char::is_control) {
+                    return Some(crate::sanitize::cut(label, 24));
+                }
+            }
         }
         // Legacy registrations retain the Conol brand grouping.
         if self.kind == Kind::Conol {
