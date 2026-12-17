@@ -192,6 +192,7 @@ impl Facts {
             Toggle::ClaudeChannels => config.claude_channels,
             Toggle::Codex => config.codex_daemon,
             Toggle::GrokBot => config.grokbot,
+            Toggle::WorkBuddy => config.workbuddy,
             Toggle::App(name) => Some(!config.apps_paused.iter().any(|paused| paused == name)),
         }
     }
@@ -240,6 +241,8 @@ pub enum Toggle {
     Codex,
     /// `grokbot.enabled`.
     GrokBot,
+    /// `sources.workbuddy`.
+    WorkBuddy,
     /// The app's name in `sources.apps_paused`.
     App(String),
 }
@@ -444,8 +447,8 @@ pub fn card_state(line: &Line) -> Option<&State> {
 }
 
 /// The Agent tools card's rows, in the board's order: Claude Code, Claude
-/// Channels, Codex CLI, Codex Desktop, then Grok Bot from a service that
-/// lists it.
+/// Channels, Codex CLI, Codex Desktop, then Grok Bot and WorkBuddy from a
+/// service that lists them.
 pub fn tools(facts: &Facts, now: Ts, language: Language) -> Vec<Line> {
     let mut lines = vec![
         claude_line(facts, now, language),
@@ -459,7 +462,53 @@ pub fn tools(facts: &Facts, now: Ts, language: Language) -> Vec<Line> {
     if facts.source(Source::GROKBOT).is_some() {
         lines.push(grokbot_line(facts, now, language));
     }
+    if facts.source(Source::WORKBUDDY).is_some() {
+        lines.push(workbuddy_line(facts, now, language));
+    }
     lines
+}
+
+/// WorkBuddy: the hooks' state from the installer, its sessions from the
+/// service, and its switch. Report-only, so nothing brings a session
+/// forward. Off by its own switch; paused by the pause of everything, or by
+/// the older `hooks.enabled = false`, which stops its hooks.
+fn workbuddy_line(facts: &Facts, now: Ts, language: Language) -> Line {
+    const TARGET: &str = "workbuddy";
+    let source = facts.source(Source::WORKBUDDY);
+    let switch = facts.switch(&Toggle::WorkBuddy);
+    let on = switch.unwrap_or(true) && source.is_none_or(|source| source.enabled);
+    let figures = figures(source, now, language);
+    let control = Control::switch(Toggle::WorkBuddy, switch);
+    let paused = facts.all_paused() || facts.hooks_off();
+    let (state, control) = match facts.report(TARGET).map(|report| &report.status) {
+        None => (None, control),
+        Some(status) => match installer(TARGET, status, language) {
+            Some((state, trouble)) => (Some(state), trouble),
+            None => (
+                Some(held(on, paused, language).unwrap_or_else(|| State::connected(language))),
+                control,
+            ),
+        },
+    };
+    let sub = source
+        .and_then(|source| source.hooks)
+        .map(|hooks| language.format("Status only: {0} hooks.", &[&hooks.to_string()]))
+        .unwrap_or_default();
+    Line {
+        id: Source::WORKBUDDY.into(),
+        name: "WorkBuddy".into(),
+        icon: ic::TERMINAL,
+        sub,
+        wide: false,
+        count: figures.count,
+        total: figures.total,
+        age: figures.age,
+        handoff: figures.handoff,
+        state,
+        control,
+        connect: false,
+        bots: false,
+    }
 }
 
 /// Grok Bot: its bots through their routines' webhooks, its switch, and
@@ -787,6 +836,7 @@ pub fn toggle_action(toggle: &Toggle, on: bool, config: &SourcesConfig) -> UiAct
         Toggle::ClaudeChannels => (keys::CLAUDE_CHANNELS, ConfigValue::Bool(on)),
         Toggle::Codex => (keys::CODEX_DAEMON, ConfigValue::Bool(on)),
         Toggle::GrokBot => (keys::GROKBOT, ConfigValue::Bool(on)),
+        Toggle::WorkBuddy => (keys::WORKBUDDY, ConfigValue::Bool(on)),
         Toggle::App(name) => (
             keys::APPS_PAUSED,
             ConfigValue::List(apps_paused_after(&config.apps_paused, name, on)),

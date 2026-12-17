@@ -57,6 +57,14 @@ pub const STRINGS: &[Entry] = &[
         "外掛：{0} 個掛鉤。",
         "プラグイン: フック {0} 個。",
     ),
+    // WorkBuddy's row: its hooks report a session's state and answer
+    // nothing.
+    (
+        "Status only: {0} hooks.",
+        "仅显示状态：{0} 个钩子。",
+        "僅顯示狀態：{0} 個掛鉤。",
+        "状態の表示のみ: フック {0} 個。",
+    ),
     ("1 session", "1 个会话", "1 個工作階段", "1 セッション"),
     ("{0} sessions", "{0} 个会话", "{0} 個工作階段", "{0} セッション"),
     ("1 thread", "1 个对话", "1 個對話", "1 スレッド"),
