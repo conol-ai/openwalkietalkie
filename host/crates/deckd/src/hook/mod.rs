@@ -1,4 +1,4 @@
-//! `deckd hook <claude|codex|codex-notify|claude-statusline|gemini>`
+//! `deckd hook <claude|codex|codex-notify|claude-statusline|gemini|workbuddy>`
 //! (contract §4, B11): the tiny process a CLI runs for every hook event.
 //!
 //! It is not `ctl`. `ctl`'s conventions are actively wrong here:
@@ -61,6 +61,9 @@ pub enum Which {
     /// Claude's `statusLine`, which is a config object and not a hook: it
     /// chains the user's own previous command.
     ClaudeStatusline,
+    /// WorkBuddy, whose bundled runtime speaks Claude Code's hook events
+    /// (`crate::adapters::workbuddy`). Report-only: every answer is `{}`.
+    WorkBuddy,
 }
 
 impl Which {
@@ -73,6 +76,7 @@ impl Which {
             "gemini" => Some(Which::Gemini),
             "codex-notify" => Some(Which::CodexNotify),
             "claude-statusline" => Some(Which::ClaudeStatusline),
+            "workbuddy" => Some(Which::WorkBuddy),
             _ => None,
         }
     }
@@ -86,6 +90,7 @@ impl Which {
             Which::Gemini => "hooks.gemini",
             Which::CodexNotify => "hooks.codex_notify",
             Which::ClaudeStatusline => "hooks.claude_statusline",
+            Which::WorkBuddy => "hooks.workbuddy",
         }
     }
 
@@ -221,7 +226,7 @@ impl Body {
     /// The payload as JSON, or `None` when there is nothing to send.
     fn json(&self) -> Option<serde_json::Value> {
         match self {
-            Body::Stdin(b) => serde_json::from_slice(b).ok(),
+            Body::Stdin(b) => serde_json::from_slice(without_bom(b)).ok(),
             Body::Argv(s) => serde_json::from_str(s).ok(),
             Body::Oversize(_) | Body::Unreadable => None,
         }
@@ -235,6 +240,14 @@ impl Body {
             _ => "payload is not JSON",
         }
     }
+}
+
+/// `bytes` without a leading UTF-8 byte order mark. Windows PowerShell 5.1
+/// puts one ahead of a JSON string it pipes to a hook, which is how a
+/// WorkBuddy hook run through it arrives; JSON itself allows none, so the
+/// payload would otherwise be dropped as "not JSON".
+fn without_bom(bytes: &[u8]) -> &[u8] {
+    bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes)
 }
 
 /// Read at most `STDIN_MAX` bytes; one byte more and the body is refused.
@@ -443,6 +456,7 @@ mod tests {
             ("gemini", "hooks.gemini"),
             ("codex-notify", "hooks.codex_notify"),
             ("claude-statusline", "hooks.claude_statusline"),
+            ("workbuddy", "hooks.workbuddy"),
         ];
         for (word, method) in table {
             let which = Which::parse(word).unwrap_or_else(|| panic!("{word}"));

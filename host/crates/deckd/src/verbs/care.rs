@@ -628,23 +628,25 @@ pub enum SourceId {
     Claude,
     ClaudeChannels,
     Codex,
+    WorkBuddy,
     /// A connected app, by the name it is listed under.
     App(String),
 }
 
 impl SourceId {
-    /// `claude`, `claude_channels`, `codex` or `app:<name>`; anything else is
+    /// `claude`, `claude_channels`, `codex`, `workbuddy` or `app:<name>`; anything else is
     /// refused before the service is asked.
     pub fn parse(id: &str) -> Result<SourceId, String> {
         match id {
             "claude" => Ok(SourceId::Claude),
             "claude_channels" => Ok(SourceId::ClaudeChannels),
             "codex" => Ok(SourceId::Codex),
+            "workbuddy" => Ok(SourceId::WorkBuddy),
             other => match other.strip_prefix("app:") {
                 Some(name) if !name.trim().is_empty() => Ok(SourceId::App(name.to_string())),
                 _ => Err(format!(
-                    "{id} is not a source: claude, claude_channels, codex, or app:<name> (`deckd \
-                     care sources` lists them)"
+                    "{id} is not a source: claude, claude_channels, codex, workbuddy, or \
+                     app:<name> (`deckd care sources` lists them)"
                 )),
             },
         }
@@ -657,6 +659,7 @@ impl SourceId {
             SourceId::Claude => "sources.claude",
             SourceId::ClaudeChannels => "sources.claude_channels",
             SourceId::Codex => "codex.daemon",
+            SourceId::WorkBuddy => "sources.workbuddy",
             SourceId::App(_) => "sources.apps_paused",
         }
     }
@@ -1225,9 +1228,14 @@ mod tests {
         );
         assert_eq!(
             lines[5],
+            "workbuddy (WorkBuddy): on; 1 of 1 sessions on the deck; last event \
+             2026-11-11T10:00:40.000Z"
+        );
+        assert_eq!(
+            lines[6],
             "app:Conol: on, connected; 7 of 7 chats on the deck; last event 2026-11-11T10:01:48.000Z"
         );
-        assert_eq!(lines.len(), 7);
+        assert_eq!(lines.len(), 8);
         let paused = json!({"paused": true, "sources": [], "other": 2});
         assert_eq!(
             sources_text(&paused),
@@ -1293,6 +1301,10 @@ mod tests {
             source_patch(&SourceId::parse("codex").unwrap(), false, &none),
             json!({"patch": {"codex.daemon": false}})
         );
+        assert_eq!(
+            source_patch(&SourceId::parse("workbuddy").unwrap(), false, &none),
+            json!({"patch": {"sources.workbuddy": false}})
+        );
         let omarchy = vec!["Omarchy".to_string()];
         let conol = SourceId::parse("app:Conol").unwrap();
         assert_eq!(conol, SourceId::App("Conol".into()));
@@ -1315,8 +1327,8 @@ mod tests {
         assert_eq!(
             ran.result,
             Err(
-                "kimi is not a source: claude, claude_channels, codex, or app:<name> (`deckd care \
-                 sources` lists them)"
+                "kimi is not a source: claude, claude_channels, codex, workbuddy, or app:<name> \
+                 (`deckd care sources` lists them)"
                     .into()
             )
         );

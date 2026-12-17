@@ -289,6 +289,7 @@ pub fn quiet(adapters: &crate::adapters::Adapters) {
     }
     adapters.forget_transcripts(|_| false);
     adapters.claude.reset();
+    adapters.workbuddy.reset();
 }
 
 #[cfg(test)]

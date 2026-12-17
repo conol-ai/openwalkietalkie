@@ -62,6 +62,21 @@
       "does": null
     },
     {
+      "id": "workbuddy",
+      "kind": "tool",
+      "name": "WorkBuddy",
+      "enabled": true,
+      "state": null,
+      "on_deck": 1,
+      "sessions": 1,
+      "unit": "sessions",
+      "last_event_at": "2026-11-11T10:00:40.000Z",
+      "handoff": "none",
+      "hooks": 12,
+      "stale": null,
+      "does": null
+    },
+    {
       "id": "app:Conol",
       "kind": "app",
       "name": "Conol",

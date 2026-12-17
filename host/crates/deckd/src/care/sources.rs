@@ -9,6 +9,8 @@
 //!   every agent the hooks and the roster seed register.
 //! - **Codex**: the Codex adapter's internal session, shared by the
 //!   app-server client (`crate::codexd`) and the hooks fallback.
+//! - **WorkBuddy**: the WorkBuddy adapter's internal session, which owns
+//!   every agent its hooks register.
 //! - **A connected app**: a session a client opened on a door, by the
 //!   `client.name` it gave, or by its principal when it gave none, so that
 //!   an unnamed client is one app and not one per connection.
@@ -52,6 +54,8 @@ pub enum Source {
     Codex,
     /// Grok Bot: the Grok Bot module's internal session (`crate::grokbot`).
     GrokBot,
+    /// WorkBuddy: the WorkBuddy adapter's internal session.
+    WorkBuddy,
     /// A Gemini or MCP adapter: counted, never named.
     Other,
     /// A connected app, by the name it is listed and paused under.
@@ -69,6 +73,9 @@ impl Source {
             }
             (SessionKind::Internal, Principal::Adapter(AdapterKind::Codex)) => Some(Source::Codex),
             (SessionKind::Internal, Principal::Adapter(AdapterKind::Grok)) => Some(Source::GrokBot),
+            (SessionKind::Internal, Principal::Adapter(AdapterKind::WorkBuddy)) => {
+                Some(Source::WorkBuddy)
+            }
             (SessionKind::Internal, Principal::Adapter(AdapterKind::Gemini | AdapterKind::Mcp)) => {
                 Some(Source::Other)
             }
@@ -86,6 +93,7 @@ impl Source {
             Source::Claude => "claude",
             Source::Codex => "codex",
             Source::GrokBot => "grokbot",
+            Source::WorkBuddy => "workbuddy",
             Source::Other => "other",
             Source::App(_) => "app",
         }
@@ -97,6 +105,7 @@ impl Source {
         switches.paused
             || match self {
                 Source::Claude => !switches.claude,
+                Source::WorkBuddy => !switches.workbuddy,
                 Source::App(name) => switches.app_paused(name),
                 // The Codex switch (`[codex] daemon`) ends the app-server
                 // connection instead, and its documented "off leaves Codex
@@ -312,6 +321,7 @@ impl Ledger {
             channels_row(around, channels_on_deck),
             self.codex_row(config, around, tally.get(&Source::Codex)),
             self.grokbot_row(config, tally.get(&Source::GrokBot)),
+            self.workbuddy_row(config, tally.get(&Source::WorkBuddy)),
         ];
         rows.extend(self.app_rows(sessions, config, &tally));
         serde_json::json!({
@@ -398,6 +408,29 @@ impl Ledger {
             last_event_at: self.last_event(&Source::GrokBot),
             handoff: Some("none"),
             hooks: None,
+            stale: None,
+            does: None,
+        }
+    }
+
+    /// WorkBuddy: its switch and its sessions. Like Claude Code's, its
+    /// state is its installer's (`integrations.status`): this daemon cannot
+    /// tell hooks that are not written from a WorkBuddy that is not running.
+    fn workbuddy_row(&self, config: &Config, tally: Option<&Tally>) -> Row {
+        let (on_deck, sessions) = Tally::counts(tally);
+        Row {
+            id: "workbuddy".into(),
+            kind: "tool",
+            name: "WorkBuddy".into(),
+            enabled: config.sources.workbuddy,
+            state: None,
+            on_deck,
+            sessions,
+            unit: "sessions",
+            last_event_at: self.last_event(&Source::WorkBuddy),
+            // Report-only: nothing brings a WorkBuddy session forward yet.
+            handoff: Some("none"),
+            hooks: Some(crate::integrations::workbuddy::EVENTS.len()),
             stale: None,
             does: None,
         }
@@ -525,7 +558,8 @@ impl Tally {
 /// does not apply, so a client reads one shape for every kind of source.
 #[derive(Debug, Serialize)]
 struct Row {
-    /// `claude`, `claude_channels`, `codex`, `grokbot`, or `app:<name>`.
+    /// `claude`, `claude_channels`, `codex`, `grokbot`, `workbuddy`, or
+    /// `app:<name>`.
     id: String,
     /// `tool`, `channel` or `app`.
     kind: &'static str,
@@ -535,7 +569,8 @@ struct Row {
     enabled: bool,
     /// `connected`, `waiting` or `off` (Grok Bot: `ready`, `setup` — no
     /// bot set up yet — or `off`); `null` for Claude Code, whose state is
-    /// its installer's (`integrations.status`).
+    /// its installer's (`integrations.status`), and for WorkBuddy, whose is
+    /// too.
     state: Option<&'static str>,
     /// Its agents that hold a deck slot.
     on_deck: usize,
@@ -550,7 +585,7 @@ struct Row {
     /// `self` (the app does it itself). `terminal` (focused its Ghostty
     /// tab) is what a 0.13 service said and this one never does.
     handoff: Option<&'static str>,
-    /// The hook events the plugin installs (Claude Code only).
+    /// The hook events the installer writes (Claude Code and WorkBuddy).
     hooks: Option<usize>,
     /// Helpers refused for running another `deckd` than this one, such as
     /// the one before an update (Claude Channels only).
@@ -674,7 +709,7 @@ mod tests {
         c.store.snapshot().agents[id].slot
     }
 
-    /// A freshly started daemon lists the four tools, nothing counted, and
+    /// A freshly started daemon lists the five tools, nothing counted, and
     /// no app: Claude Code and Codex on, Claude Channels off until the owner
     /// opts in (a new install's plugin has no helper), Grok Bot on with no
     /// bot set up yet.
@@ -686,7 +721,7 @@ mod tests {
         assert_eq!(reply["other"], 0);
         assert_eq!(
             ids(&reply),
-            ["claude", "claude_channels", "codex", "grokbot"]
+            ["claude", "claude_channels", "codex", "grokbot", "workbuddy"]
         );
         let claude = row(&reply, "claude");
         assert_eq!(
@@ -755,7 +790,7 @@ mod tests {
         assert_eq!(reply["other"], 1, "the Gemini agent, under no row");
         assert_eq!(
             ids(&reply),
-            ["claude", "claude_channels", "codex", "grokbot"],
+            ["claude", "claude_channels", "codex", "grokbot", "workbuddy"],
             "{reply}"
         );
         std::fs::remove_dir_all(dir).unwrap();
@@ -873,6 +908,7 @@ mod tests {
                 "claude_channels",
                 "codex",
                 "grokbot",
+                "workbuddy",
                 "app:Acme",
                 "app:Conol",
                 "app:Omarchy remote"
@@ -926,7 +962,7 @@ mod tests {
         let reply = list(&mut c, t0);
         assert_eq!(
             ids(&reply),
-            ["claude", "claude_channels", "codex", "grokbot"],
+            ["claude", "claude_channels", "codex", "grokbot", "workbuddy"],
             "{reply}"
         );
         assert_eq!(
@@ -949,6 +985,7 @@ mod tests {
                 "claude_channels",
                 "codex",
                 "grokbot",
+                "workbuddy",
                 "app:uid:501"
             ]
         );
@@ -1230,6 +1267,43 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// A WorkBuddy session is counted on its own row, never under Claude
+    /// Code or "other", and its switch takes it off the deck alone.
+    #[test]
+    fn a_workbuddy_session_has_its_own_row_and_its_own_switch() {
+        let (mut c, _ops, _lines, _debug, dir) = detached_core("sources-workbuddy");
+        let t0 = Instant::now();
+        let claude = adapter(&mut c, AdapterKind::Claude, t0);
+        let api = agent(&mut c, claude, "api", Kind::Claude, t0);
+        let workbuddy = adapter(&mut c, AdapterKind::WorkBuddy, t0);
+        let site = agent(&mut c, workbuddy, "site", Kind::Other, t0);
+        let reply = list(&mut c, t0);
+        assert_eq!(reply["other"], 0, "{reply}");
+        assert_eq!(
+            row(&reply, "workbuddy"),
+            &json!({
+                "id": "workbuddy", "kind": "tool", "name": "WorkBuddy", "enabled": true,
+                "state": null, "on_deck": 1, "sessions": 1, "unit": "sessions",
+                "last_event_at": c.store.ts(t0), "handoff": "none", "hooks": 12,
+                "stale": null, "does": null,
+            })
+        );
+        assert_eq!(row(&reply, "claude")["sessions"], 1);
+
+        reconfigure(&mut c, t0, |config| config.sources.workbuddy = false);
+        assert_eq!(slot(&c, &site), None);
+        assert!(slot(&c, &api).is_some(), "Claude Code is not WorkBuddy's");
+        let off = row(&list(&mut c, t0), "workbuddy").clone();
+        assert_eq!(
+            (&off["enabled"], &off["sessions"], &off["on_deck"]),
+            (&json!(false), &json!(1), &json!(0)),
+            "kept, off the deck"
+        );
+        reconfigure(&mut c, t0, |config| config.sources.workbuddy = true);
+        assert!(slot(&c, &site).is_some());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// R3: a pause written through `config.set` is in force when the call
     /// answers, with no reload and no watcher in between. `config.get` and
     /// `sources.list` say paused at once, the app's agent has left the deck
@@ -1365,6 +1439,8 @@ mod tests {
         agent(&mut c, codex, "thread", Kind::Codex, t0);
         let grok = adapter(&mut c, AdapterKind::Grok, t0);
         agent(&mut c, grok, "research", Kind::Grok, t0);
+        let workbuddy = adapter(&mut c, AdapterKind::WorkBuddy, t0);
+        agent(&mut c, workbuddy, "site", Kind::Other, t0);
         let conol = app(&mut c, "Conol", &[Scope::Agent, Scope::Observe], t0);
         agent(&mut c, conol, "chat", Kind::Conol, t0);
         let omarchy = app(

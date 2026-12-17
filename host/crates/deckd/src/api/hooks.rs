@@ -1,5 +1,6 @@
 //! The hook ingestion methods (`hooks.claude`, `hooks.codex`,
-//! `hooks.gemini`, `hooks.codex_notify`, `hooks.claude_statusline`), design
+//! `hooks.gemini`, `hooks.codex_notify`, `hooks.claude_statusline`,
+//! `hooks.workbuddy`), design
 //! §5 / §4.11. Both doors reach this one place: `deckd hook` calls them as
 //! JSON-RPC methods over the UDS, and `POST /v1/hooks/{cli}` hands the same
 //! payload to [`ingest`] after its own bearer and scope check.
@@ -91,6 +92,9 @@ fn adapter_of<'a>(adapters: &'a Adapters, cli: &str) -> Option<&'a dyn Adapter> 
         // reads it, for the session's name; its `rate_limits` go to the
         // Usage face in [`ingest`] before the adapter sees it.
         "claude" | "claude_statusline" => Some(&adapters.claude),
+        // Report-only (`adapters::workbuddy`): it never returns a held plan,
+        // so none of the hold path below is reached for it.
+        "workbuddy" => Some(&adapters.workbuddy),
         _ => None,
     }
 }
@@ -115,7 +119,7 @@ fn adapter_of<'a>(adapters: &'a Adapters, cli: &str) -> Option<&'a dyn Adapter> 
 pub fn answers(cli: &str) -> bool {
     matches!(
         cli,
-        "claude" | "claude_statusline" | "codex" | "codex_notify"
+        "claude" | "claude_statusline" | "codex" | "codex_notify" | "workbuddy"
     )
 }
 
@@ -357,6 +361,7 @@ fn canonical(cli: &str) -> Option<&'static str> {
         // the same one (C17).
         "codex_notify" => Some("codex_notify"),
         "gemini" => Some("gemini"),
+        "workbuddy" => Some("workbuddy"),
         _ => None,
     }
 }
@@ -510,7 +515,9 @@ async fn run(
             Err(e) => refused(cli, method, &e),
         }
     }
-    if let Some(id) = &agent {
+    // The transcript watcher reads Claude Code's own transcripts and posts
+    // as the Claude adapter: no other CLI's session is its to follow.
+    if let Some(id) = agent.as_ref().filter(|_| cli != "workbuddy") {
         crate::chat::observe(adapters, core, session, id, payload).await;
     }
     agent
