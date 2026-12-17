@@ -163,6 +163,7 @@ fn the_sources_list_reads_into_one_row_per_source_with_counts_and_never_a_sessio
             "claude_channels",
             "codex",
             "grokbot",
+            "t3",
             "app:Conol",
             "app:Omarchy remote"
         ]

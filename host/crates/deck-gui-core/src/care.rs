@@ -144,6 +144,7 @@ impl Source {
     pub const CLAUDE_CHANNELS: &'static str = "claude_channels";
     pub const CODEX: &'static str = "codex";
     pub const GROKBOT: &'static str = "grokbot";
+    pub const T3: &'static str = "t3";
     /// The prefix of a connected app's id.
     pub const APP_PREFIX: &'static str = "app:";
 

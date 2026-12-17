@@ -55,6 +55,28 @@ fn stt(engine: &str, language: &str, locale: &str, companion: bool) -> SttConfig
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn hex_changes_only_the_deck_route_and_keeps_the_chosen_recogniser() {
+    let mut config = SttConfig::parse(&json!({"voice": {"stt.engine": "apple",
+        "stt.companion": true, "stt.hex": true}}));
+    let available = SttStatus::parse(&json!({"hex_installed":true}));
+    let routes = signal_path(&config, Some(&available), &TtsConfig::default(), None);
+    assert_eq!(routes[0].1[1], Stop::OnMac("Hex"));
+    assert_eq!(
+        signal_path(&config, None, &TtsConfig::default(), None)[0].1[1],
+        Stop::OnMac("Apple")
+    );
+    assert_eq!(routes[1].1[1], Stop::ConolCloud);
+    assert_eq!(recogniser(&config), Some(Recogniser::Apple));
+    config.hex = false;
+    assert_eq!(
+        signal_path(&config, None, &TtsConfig::default(), None)[0].1[1],
+        Stop::OnMac("Apple")
+    );
+    assert!(!SttConfig::parse(&json!({"voice": {}})).hex);
+}
+
 /// The Whisper model on this Mac, loaded.
 fn whisper_here() -> SttStatus {
     SttStatus {
@@ -1175,7 +1197,8 @@ fn every_row_the_page_adds_is_the_only_row_of_its_key() {
     // the key is kept); then the Speech Recognition request's three (Asking…,
     // the turned-off line, and the dialog-is-open note); then the Mac
     // Microphone row's three (its title, its note, and its turned-off line).
-    assert_eq!(i18n::voice::STRINGS.len(), 81);
+    // Hex adds a switch, a local-language note and a missing-app notice.
+    assert_eq!(i18n::voice::STRINGS.len(), 84);
 }
 
 /// The words the page says on Windows only (`voice::here`'s second form,
@@ -1266,7 +1289,8 @@ fn every_word_the_page_says_has_a_row() {
     // 129 includes the recognition guidance, network label, actions and removal notices.
     // 128: the notice's own "Download Whisper model" button went; the
     // Whisper row's Download · size / Retry is the one action.
-    assert_eq!(i18n::literals(source).len(), 128);
+    // 131: Hex's switch and the two possible notes.
+    assert_eq!(i18n::literals(source).len(), 131);
 }
 
 /// A fresh test service's own replies (`deck-gui-core`'s recorded fixtures,

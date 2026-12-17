@@ -2510,6 +2510,36 @@ mod tests {
     }
 
     #[test]
+    fn t3_project_pages_use_labels_without_remote_working_directories() {
+        let mut sim = Sim::new();
+        let principal = Principal::Adapter(crate::AdapterKind::T3);
+        for label in ["Atlas", "Beacon", ""] {
+            let mut r = register("T3 thread", Some(label));
+            r.kind = crate::Kind::Codex;
+            r.cwd = None;
+            r.meta = Some(serde_json::json!({"t3_project_label": label}));
+            sim.api(principal.clone(), SessionId(1), Request::AgentRegister(r))
+                .unwrap();
+        }
+        // A caller outside the T3 adapter doesn't get to spoof this field.
+        let mut r = register("Other tool", Some("unrelated"));
+        r.meta = Some(serde_json::json!({"t3_project_label": "spoofed"}));
+        sim.api(UID, SessionId(2), Request::AgentRegister(r))
+            .unwrap();
+        let mut groups: Vec<_> = sim
+            .store
+            .project()
+            .into_iter()
+            .filter_map(|op| match op {
+                DeviceOp::Put(Key::AgentState(_), HostLine::Agent { project, .. }) => project,
+                _ => None,
+            })
+            .collect();
+        groups.sort();
+        assert_eq!(groups, ["", "", "Atlas", "Beacon"]);
+    }
+
+    #[test]
     fn focus_methods_push_focus_without_ack_and_mark_the_source() {
         let mut sim = Sim::new();
         let id = sim.register(UID, SessionId(1), "bot", None);

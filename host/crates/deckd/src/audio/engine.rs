@@ -751,7 +751,7 @@ impl Engine {
         });
 
         // 3. the recogniser, which does not gate any of the above.
-        self.start_stt(locale, contextual, companion, &opened);
+        self.start_stt(locale, contextual, companion, input);
     }
 
     fn start_stt(
@@ -759,7 +759,7 @@ impl Engine {
         locale: &str,
         contextual: Vec<String>,
         companion: Option<deck_model::AgentId>,
-        opened: &CaptureOpened,
+        input: VoiceInput,
     ) {
         // A transcribing companion's press: the local recogniser is tee'd,
         // never replaced — it shows the partials and is the fallback.
@@ -800,7 +800,11 @@ impl Engine {
             contextual,
             allow_server: self.allow_server,
         };
-        match engine.start(&req) {
+        let session = match input {
+            VoiceInput::Deck => engine.start_deck(&req),
+            VoiceInput::Mac => engine.start(&req),
+        };
+        match session {
             Ok(session) => {
                 self.session_events = Some(session.events());
                 self.session = Some(session);
@@ -810,7 +814,6 @@ impl Engine {
                 message: Some(e.to_string()),
             }),
         }
-        let _ = opened;
     }
 
     /// §7.4's `Finalizing` / `Aborting`.

@@ -15,6 +15,10 @@ use crate::download::{part_path, Finish, Job};
 
 /// The engine's name in `[voice.stt] engine` and `voice.engines`.
 pub const ENGINE: &str = "whisper";
+
+/// The fixed, local-only CLI used by both discovery and PTT release.
+#[cfg(target_os = "macos")]
+pub(crate) const HEX_CLI: &str = "/Applications/Hex.app/Contents/MacOS/hex";
 /// The model `[voice.stt] model` means when empty: the best trade of
 /// accuracy and speed on Apple silicon, multilingual.
 pub const DEFAULT_MODEL: &str = "large-v3-turbo";
@@ -119,6 +123,8 @@ pub fn present(dir: &Path, name: &str) -> bool {
 pub struct Settings {
     /// `[voice.stt] engine == "whisper"`.
     pub enabled: bool,
+    /// Use the installed Hex app before the configured local engine.
+    pub hex: bool,
     pub model: String,
     /// `"auto"` lets the model detect the language per utterance; else an
     /// ISO 639-1 code (`en`, `zh`), or empty to follow `[voice.stt]
@@ -146,6 +152,7 @@ impl Settings {
             // Windows has no recogniser of its own to choose instead: Whisper
             // is the one, whatever the word (the default is macOS's "apple").
             enabled: stt.engine == ENGINE || cfg!(windows),
+            hex: cfg!(target_os = "macos") && stt.hex,
             model: model_name(&stt.model).to_string(),
             language: stt.language.trim().to_ascii_lowercase(),
             threads: stt.threads,

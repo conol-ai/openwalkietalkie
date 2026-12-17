@@ -17,6 +17,9 @@ pub enum AdapterKind {
     /// Grok Bot, through deckd's `grokbot` module: its routines' webhooks
     /// and the commands the bots run on this Mac.
     Grok,
+    /// T3 Code, through deckd's `t3` module: every open thread of the
+    /// T3 Code server on this machine, whatever harness runs it.
+    T3,
 }
 
 /// `"device"`, `"uid:501"`, `"token:hooks"`, `"adapter:claude"`.
@@ -53,6 +56,7 @@ impl fmt::Display for Principal {
                     AdapterKind::Mcp => "mcp",
                     AdapterKind::Virtual => "virtual",
                     AdapterKind::Grok => "grok",
+                    AdapterKind::T3 => "t3",
                 }
             ),
         }
@@ -80,6 +84,7 @@ impl std::str::FromStr for Principal {
                 "mcp" => Ok(Principal::Adapter(AdapterKind::Mcp)),
                 "virtual" => Ok(Principal::Adapter(AdapterKind::Virtual)),
                 "grok" => Ok(Principal::Adapter(AdapterKind::Grok)),
+                "t3" => Ok(Principal::Adapter(AdapterKind::T3)),
                 _ => Err(()),
             };
         }

@@ -222,6 +222,8 @@ pub const MANAGED: &[&str] = &[
     // its agents: the switch that sends that audio off the machine.
     "voice.stt.companion",
     "voice.stt.engine",
+    #[cfg(target_os = "macos")]
+    "voice.stt.hex",
     "voice.stt.language",
     "voice.stt.locale",
     "voice.stt.model",
@@ -1363,8 +1365,17 @@ impl Core {
             .iter()
             .map(|m| serde_json::json!({"name": m.name, "bytes": m.bytes, "about": m.about}))
             .collect();
+        #[cfg(target_os = "macos")]
+        let hex_installed = {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::metadata(crate::stt::HEX_CLI)
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        };
+        #[cfg(not(target_os = "macos"))]
+        let hex_installed = false;
         Reply::ok(serde_json::json!({
             "engine": config.voice.stt.engine,
+            "hex_installed": hex_installed,
             "active": settings.enabled && present,
             "model": settings.model,
             "path": path.display().to_string(),
@@ -2441,6 +2452,7 @@ pub fn config_json(c: &Config) -> serde_json::Value {
             "commands": c.voice.commands,
             "announce_questions": c.voice.announce_questions,
             "stt.engine": c.voice.stt.engine,
+            "stt.hex": c.voice.stt.hex,
             "stt.locale": c.voice.stt.locale,
             "stt.allow_server": c.voice.stt.allow_server,
             "stt.model": c.voice.stt.model,

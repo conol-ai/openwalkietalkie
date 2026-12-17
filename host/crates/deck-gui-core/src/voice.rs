@@ -174,6 +174,8 @@ pub struct SttConfig {
     /// presses addressed to its agents, which sends that audio off this
     /// machine. False when the service does not say.
     pub companion: bool,
+    /// Try local Hex for deck presses before Apple or Whisper.
+    pub hex: bool,
     pub allow_server: bool,
 }
 
@@ -182,6 +184,10 @@ impl SttConfig {
         let voice = result.get("voice").unwrap_or(&Value::Null);
         SttConfig {
             engine: text(voice.get("stt.engine")).unwrap_or_default(),
+            hex: voice
+                .get("stt.hex")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             allow_server: voice
                 .get("stt.allow_server")
                 .and_then(Value::as_bool)
@@ -221,6 +227,8 @@ pub struct Download {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SttStatus {
     pub engine: String,
+    /// The standalone Hex command is installed, not an assertion that its model is ready.
+    pub hex_installed: bool,
     /// The local model answers the next press: selected and on disk.
     pub active: bool,
     pub model: String,
@@ -250,6 +258,10 @@ impl SttStatus {
             });
         SttStatus {
             engine: text(result.get("engine")).unwrap_or_default(),
+            hex_installed: result
+                .get("hex_installed")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             active: result
                 .get("active")
                 .and_then(Value::as_bool)

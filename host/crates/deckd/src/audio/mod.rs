@@ -58,6 +58,8 @@ pub mod coreaudio;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod engine;
 pub mod failure;
+#[cfg(target_os = "macos")]
+mod hex;
 #[cfg(any(target_os = "macos", windows))]
 pub mod kokoro;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]

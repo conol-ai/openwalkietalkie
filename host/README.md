@@ -127,6 +127,29 @@ build was compiled with.
   (those that need a Unix socket, `fork` or a shell-script fake are
   Unix-only).
 
+## Hex for walkie dictation (macOS, optional)
+
+In **Voice → Recognition**, turn on **Use Hex for the walkie** (or set
+`hex = true` under `[voice.stt]`). Install Hex in Applications and have its
+local Orukeet model ready. Releasing PTT sends the decoded deck audio to
+`/Applications/Hex.app/Contents/MacOS/hex transcribe` as a private temporary
+WAV. The model is explicitly Orukeet, regardless of the model selected in
+Hex. It detects the language itself; no live partials, dictation shortcut,
+pasting, or Hex history. The WAV is removed when the command returns or
+times out.
+
+If Hex is missing, fails, or exceeds eight seconds, the same recording
+goes to the selected Apple/Whisper recogniser in **offline-only** mode.
+Only one final can reach the original destination. Turning the switch off
+immediately restores normal recognition on the next press. The Mac mic and
+a companion's own transcription route are unchanged. Test with **Test
+Voice** before trying it in a real agent thread.
+
+On macOS, updating an ad hoc local build can require re-registering its
+background helper under **Service → Start at login**. macOS can still
+reject locally signed builds; a valid ad hoc signature does not guarantee
+background launch. Distribution signing and notarization are unchanged.
+
 ## Voice over BLE
 
 Current Rev A firmware carries the deck's microphone and speaker over its
@@ -689,6 +712,52 @@ so in its own `limits` instead of passing the guess off as a check.
 reading them from `codex app-server`'s `hooks/list` (deckd cannot compute
 them), but it is deliberately not the default: it skips a review that exists
 so a user knows what runs outside their sandbox.
+
+## T3 Code
+
+Start T3 Code locally. **Integrations → T3 Code** reports whether the local
+server answered the latest roster poll and how many threads are on the deck.
+It does not indicate permission to send. The deck shows open, non-snoozed
+top-level threads across projects, newest first (default 12, maximum 32).
+Local orders use the T3 CLI. Answer permissions in T3 itself.
+
+To include remote threads, check `t3 environment list` on this computer.
+Only reachable T3 agent links appear, not every machine shown in a desktop
+account. In the host's `config.toml`, set:
+
+```toml
+[t3]
+linked_environments = true
+# Optional. Use only environment IDs you intend to address by voice.
+send_to = []
+```
+
+Linked threads are read-only by default. To send to a linked thread:
+
+1. Put that environment's ID in `send_to`, and make sure its link in T3
+   permits sending at the thread's current mode.
+2. Authorize a separate local T3 MCP client in T3 and put its credential
+   in `<deckd data directory>/t3-linked-token` (a private, regular file;
+   mode 0600 on Unix). Never put the credential in `config.toml`, logs,
+   or shell history.
+
+The local MCP client grant and the peer's link permission are independent.
+A local CLI token can still be limited to **Supervised** even with the
+`orchestration:operate` scope. If a link or client is limited to
+Supervised, use that mode in T3; narrower links can also restrict the client
+to threads it started. For a Full Access thread, T3 currently requires its
+OAuth **Full Access** grant for the local MCP client and a peer link
+that permits that mode. This grant also
+permits settings and source-control writes in T3. The walkie's allowlist
+only limits what deckd sends; it does not narrow the credential itself.
+Keep read-only mode if you do not need to send. To turn sending off, remove
+the token file and revoke that client in T3. The adapter does not issue
+or renew credentials. See T3's [outside agents](https://t3.codes/docs/outside-agents)
+and [remote access](https://t3.codes/docs/remote-access) docs for the two grants.
+
+The local server forwards linked requests. Remote orders queue a new turn,
+not an answer to a permission request. If the link expires or becomes
+read-only, an order cannot fall back to a local thread with the same ID.
 
 ## Grok Bot
 

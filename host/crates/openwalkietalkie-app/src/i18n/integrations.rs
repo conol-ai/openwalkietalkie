@@ -21,6 +21,7 @@
 use deck_gui_core::i18n::Entry;
 
 pub const STRINGS: &[Entry] = &[
+    ("Open threads via the\nlocal T3 Code server.", "本地 T3 Code 服务器的\n开放会话。", "本機 T3 Code 伺服器的\n開放對話。", "ローカル T3 Code サーバーの\n開いているスレッド。"),
     // The page's head, and the line under it.
     (
         "What puts sessions on the deck, and whether each one is arriving.",

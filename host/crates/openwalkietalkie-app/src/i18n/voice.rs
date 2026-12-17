@@ -167,6 +167,24 @@ pub const STRINGS: &[Entry] = &[
         "内蔵。一度に 1 言語のみ。",
     ),
     (
+        "Use Hex for the walkie",
+        "对讲机使用 Hex",
+        "對講機使用 Hex",
+        "トランシーバーに Hex を使用",
+    ),
+    (
+        "Orukeet detects languages locally on release. Backup: {0}.",
+        "松开按键后，Orukeet 在本机自动检测语言。备用：{0}。",
+        "放開按鍵後，Orukeet 在本機自動偵測語言。備用：{0}。",
+        "ボタンを離すと Orukeet がこの Mac で言語を自動検出します。予備：{0}。",
+    ),
+    (
+        "Install Hex in Applications. Backup: {0}.",
+        "请在“应用程序”中安装 Hex。备用：{0}。",
+        "請在「應用程式」中安裝 Hex。備用：{0}。",
+        "「アプリケーション」に Hex をインストールしてください。予備：{0}。",
+    ),
+    (
         "Whisper, on this Mac",
         "Whisper（在此 Mac 上）",
         "Whisper（在此 Mac 上）",
