@@ -112,16 +112,17 @@ fn the_board_reads_as_the_board_draws_it() {
             ]
         }
     );
-    // WorkBuddy: status only, with its own switch; the installer has not
+    // WorkBuddy: status only, a press raises it, with its own switch; the
+    // installer has not
     // been asked about it on this board, so the row draws no state.
     let workbuddy = row(&rows, "workbuddy");
     assert_eq!(
         (workbuddy.name.as_str(), workbuddy.icon),
-        ("WorkBuddy", ic::TERMINAL)
+        ("WorkBuddy", ic::WORKBUDDY)
     );
     assert_eq!(workbuddy.sub, "Status only: 12 hooks.");
     assert_eq!(workbuddy.count.as_deref(), Some("1 session"));
-    assert_eq!(workbuddy.handoff.as_deref(), Some("Not yet"));
+    assert_eq!(workbuddy.handoff.as_deref(), Some("Raises its app"));
     assert_eq!(workbuddy.state, None);
     assert_eq!(workbuddy.control, Control::Switch(Toggle::WorkBuddy, true));
     assert!(!workbuddy.bots && !workbuddy.connect);

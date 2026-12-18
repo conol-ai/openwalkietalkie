@@ -469,8 +469,8 @@ pub fn tools(facts: &Facts, now: Ts, language: Language) -> Vec<Line> {
 }
 
 /// WorkBuddy: the hooks' state from the installer, its sessions from the
-/// service, and its switch. Report-only, so nothing brings a session
-/// forward. Off by its own switch; paused by the pause of everything, or by
+/// service, and its switch. Its hooks only show status; a press on a
+/// session's `Open app` card brings WorkBuddy forward. Off by its own switch; paused by the pause of everything, or by
 /// the older `hooks.enabled = false`, which stops its hooks.
 fn workbuddy_line(facts: &Facts, now: Ts, language: Language) -> Line {
     const TARGET: &str = "workbuddy";
@@ -497,7 +497,7 @@ fn workbuddy_line(facts: &Facts, now: Ts, language: Language) -> Line {
     Line {
         id: Source::WORKBUDDY.into(),
         name: "WorkBuddy".into(),
-        icon: ic::TERMINAL,
+        icon: ic::WORKBUDDY,
         sub,
         wide: false,
         count: figures.count,
@@ -1109,6 +1109,11 @@ impl IntegrationsPane {
     /// The Claude Code plugin's installer status, once read.
     pub(crate) fn claude_status(&self) -> Option<Status> {
         self.status_of(Source::CLAUDE)
+    }
+
+    /// The WorkBuddy hooks' installer status, once read.
+    pub(crate) fn workbuddy_status(&self) -> Option<Status> {
+        self.status_of(Source::WORKBUDDY)
     }
 
     /// Whether every source is paused, once `config.get` has said.
