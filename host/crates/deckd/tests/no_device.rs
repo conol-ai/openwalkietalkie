@@ -368,7 +368,8 @@ fn a_no_device_daemon_measures_and_clears_in_its_own_dirs() {
             "prefs",
             "logs",
             "codex_desktop",
-            "keychain"
+            "keychain",
+            "workbuddy_hooks"
         ]
     );
     let item = |id: &str| items.iter().find(|i| i["id"] == id).unwrap();
