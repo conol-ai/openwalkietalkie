@@ -495,6 +495,8 @@ pub struct Adapters {
     pub settle: settle::Settle,
     /// WorkBuddy: report-only, on the same plan layer as Claude.
     pub workbuddy: workbuddy::WorkBuddy,
+    /// The WorkBuddy transcripts being followed (`crate::workbuddy_chat`).
+    pub(crate) workbuddy_transcripts: crate::workbuddy_chat::Watches,
 }
 
 impl Default for Adapters {
@@ -520,6 +522,7 @@ impl Adapters {
             claude: claude::Claude::default(),
             settle: settle::Settle::default(),
             workbuddy: workbuddy::WorkBuddy::default(),
+            workbuddy_transcripts: Default::default(),
         }
     }
 

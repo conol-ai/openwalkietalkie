@@ -387,6 +387,82 @@ impl WorkBuddy {
         (!text.trim().is_empty()).then_some((text, source))
     }
 
+    /// What `AskUserQuestion` asks, from its input: one line for the card
+    /// (the first question and its options, numbered) and the whole of it
+    /// for the reader (every question, each option with its description).
+    fn question(payload: &HookPayload) -> Option<(String, String)> {
+        let questions = payload.get("tool_input")?.get("questions")?.as_array()?;
+        let mut line = None;
+        let mut full = String::new();
+        let total = questions.len();
+        for (n, question) in questions.iter().enumerate() {
+            let Some(ask) = question["question"].as_str().map(str::trim) else {
+                continue;
+            };
+            if ask.is_empty() {
+                continue;
+            }
+            let options: Vec<(&str, &str)> = question["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|option| {
+                    let label = option["label"].as_str()?.trim();
+                    (!label.is_empty())
+                        .then(|| (label, option["description"].as_str().unwrap_or("").trim()))
+                })
+                .collect();
+            if line.is_none() {
+                let numbered: Vec<String> = options
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (label, _))| format!("{}) {label}", i + 1))
+                    .collect();
+                let count = if total > 1 {
+                    format!("(1/{total}) ")
+                } else {
+                    String::new()
+                };
+                line = Some(sanitize::text(&format!(
+                    "{count}{ask} {}",
+                    numbered.join(" ")
+                )));
+            }
+            if !full.is_empty() {
+                full.push_str("\n\n");
+            }
+            match question["header"].as_str().map(str::trim) {
+                Some(header) if !header.is_empty() && total > 1 => {
+                    full.push_str(&format!("**{}. {header}**: {ask}", n + 1));
+                }
+                Some(header) if !header.is_empty() => {
+                    full.push_str(&format!("**{header}**: {ask}"));
+                }
+                _ => full.push_str(ask),
+            }
+            for (i, (label, description)) in options.iter().enumerate() {
+                if description.is_empty() {
+                    full.push_str(&format!("\n{}. {label}", i + 1));
+                } else {
+                    full.push_str(&format!("\n{}. {label}: {description}", i + 1));
+                }
+            }
+        }
+        let line = line.filter(|line| !line.trim().is_empty())?;
+        // Cleaned a line at a time: the reader keeps the list a list.
+        let full: Vec<String> = full.lines().map(sanitize::clean).collect();
+        Some((
+            line,
+            sanitize::cut(
+                &full.join(
+                    "
+",
+                ),
+                TOOL_RESULT_SHOWN,
+            ),
+        ))
+    }
+
     /// The card a question puts on the deck: informational, with the one
     /// choice that brings WorkBuddy forward to the session, where the
     /// dialog itself is. It answers nothing.
@@ -396,7 +472,10 @@ impl WorkBuddy {
                 Self::title(payload).map(|(text, _)| text),
                 OriginKind::Permission,
             ),
-            "PreToolUse" => (None, OriginKind::Question),
+            "PreToolUse" => (
+                Self::question(payload).map(|(line, _)| line),
+                OriginKind::Question,
+            ),
             "Elicitation" => (
                 payload.str("message").map(sanitize::text),
                 OriginKind::Elicitation,
@@ -642,6 +721,35 @@ impl Adapter for WorkBuddy {
             plan.extend(self.sweep(now));
             return nothing(plan);
         }
+        // What the model said, read from the transcript: a message of the
+        // conversation and nothing else. Only this daemon's own reader may
+        // say so, and only for a session its hooks have reported.
+        if event == crate::workbuddy_chat::SAID {
+            let (true, Some(id), Some(text)) = (
+                crate::workbuddy_chat::synthetic(payload),
+                payload.str("message_id"),
+                payload.str("text"),
+            ) else {
+                return nothing(plan);
+            };
+            let known = self.memo.lock().is_ok_and(|memo| {
+                memo.touched.contains_key(session_id) && !memo.ended.contains_key(session_id)
+            });
+            let text = sanitize::clean(text);
+            if !known || text.trim().is_empty() {
+                return nothing(plan);
+            }
+            plan.push(Request::AgentRegister(Self::register(
+                payload, ctx, session_id,
+            )));
+            plan.push(Self::message(
+                format!("wb-say:{id}"),
+                ChatRole::Assistant,
+                None,
+                text,
+            ));
+            return Ingest::Report(plan);
+        }
         let Some((state, progress)) = state_of(payload) else {
             return nothing(plan);
         };
@@ -707,7 +815,9 @@ impl Adapter for WorkBuddy {
         // is the bare reply below.
         match event {
             "UserPromptSubmit" => plan.extend(Self::prompt_message(payload, session_id, seq)),
-            "PostToolUse" | "PostToolUseFailure" => {
+            // The transcript's word that a question was answered is not a
+            // tool call's row: the hook that follows carries the answer.
+            "PostToolUse" | "PostToolUseFailure" if !crate::workbuddy_chat::synthetic(payload) => {
                 plan.extend(Self::tool_message(payload, session_id, seq));
             }
             _ => {}
@@ -729,6 +839,15 @@ impl Adapter for WorkBuddy {
             }));
         }
         if ask {
+            // The question whole, options and all, for the reader; the
+            // card has one line of it.
+            if let Some((_, full)) = Self::question(payload) {
+                let id = match payload.str("tool_use_id") {
+                    Some(call) => format!("wb-ask:{call}"),
+                    None => format!("wb-ask:{session_id}:{seq}"),
+                };
+                plan.push(Self::message(id, ChatRole::Assistant, None, full));
+            }
             plan.push(Request::CardSet(Self::focus_card(payload)));
         }
         Ingest::Report(plan)
@@ -1058,6 +1177,150 @@ mod tests {
             clears(&back).is_empty(),
             "nothing of the ended session is kept"
         );
+    }
+
+    /// What the transcript reader hands over: a question the hooks never
+    /// announced goes up with its words and options, what the model said
+    /// is a message, and neither can be sent in by anyone else.
+    #[test]
+    fn the_transcript_reader_reports_a_question_and_what_was_said() {
+        use crate::workbuddy_chat::{payload_of, Item, MARK, SAID};
+        let adapter = WorkBuddy::default();
+        let now = Instant::now();
+        let texts = |plan: &[Request]| -> Vec<(String, ChatRole, String)> {
+            plan.iter()
+                .filter_map(|req| match req {
+                    Request::Reply(reply) => reply
+                        .message
+                        .as_ref()
+                        .map(|m| (m.id.clone(), m.role, reply.text.clone())),
+                    _ => None,
+                })
+                .collect()
+        };
+        let card_of = |plan: &[Request]| -> Option<CardSet> {
+            plan.iter().find_map(|req| match req {
+                Request::CardSet(card) => Some(card.clone()),
+                _ => None,
+            })
+        };
+        let said = |id: &str, text: &str| {
+            payload(payload_of(
+                &Item::Said {
+                    id: id.into(),
+                    text: text.into(),
+                },
+                "w",
+                Some("C:/x/demo"),
+            ))
+        };
+        // A session no hook has reported is not made by the reader.
+        assert!(plan(&adapter, &said("a0", "early"), now).is_none());
+        plan(&adapter, &event("UserPromptSubmit", "w"), now).unwrap();
+        let spoke = plan(&adapter, &said("a1", "I'll look that up."), now).unwrap();
+        assert_eq!(
+            texts(&spoke),
+            vec![(
+                "wb-say:a1".to_string(),
+                ChatRole::Assistant,
+                "I'll look that up.".to_string()
+            )]
+        );
+        assert!(
+            !spoke.iter().any(|r| matches!(r, Request::AgentUpdate(_))),
+            "what was said changes no state"
+        );
+        // The same words from a hook, or without the reader's mark: nothing.
+        let mut forged = payload_of(
+            &Item::Said {
+                id: "a2".into(),
+                text: "forged".into(),
+            },
+            "w",
+            None,
+        );
+        forged.as_object_mut().unwrap().remove(MARK);
+        assert_eq!(forged["hook_event_name"], SAID);
+        assert!(plan(&adapter, &payload(forged), now).is_none());
+        // The question, as the transcript has it.
+        let input = serde_json::json!({"questions": [
+            {"question": "Which topic?", "header": "Topic", "multiSelect": false,
+             "options": [{"label": "Rust", "description": "systems"}, {"label": "Go"}]},
+            {"question": "How long?", "header": "Length",
+             "options": [{"label": "Short"}, {"label": "Long"}]},
+        ]});
+        let ask = payload(payload_of(
+            &Item::Asked {
+                call: "c1".into(),
+                input: input.clone(),
+            },
+            "w",
+            None,
+        ));
+        let asked = plan(&adapter, &ask, now).unwrap();
+        assert_eq!(update(&asked).state, Some(AgentState::Question));
+        let card = card_of(&asked).expect("a card");
+        assert_eq!(card.text, "(1/2) Which topic? 1) Rust 2) Go");
+        assert_eq!(card.origin.kind, OriginKind::Question);
+        assert_eq!(
+            texts(&asked),
+            vec![(
+                "wb-ask:c1".to_string(),
+                ChatRole::Assistant,
+                "**1. Topic**: Which topic?\n1. Rust: systems\n2. Go\n\n\
+                 **2. Length**: How long?\n1. Short\n2. Long"
+                    .to_string()
+            )]
+        );
+        adapter.carded(&ask, &card, CardId(3));
+        // WorkBuddy's own late hook for the same question adds nothing.
+        let hook = payload(serde_json::json!({
+            "hook_event_name": "PreToolUse", "session_id": "w",
+            "tool_name": "AskUserQuestion", "tool_input": input, "tool_use_id": "c1",
+        }));
+        let again = plan(&adapter, &hook, now).unwrap();
+        assert!(card_of(&again).is_none() && texts(&again).is_empty());
+        // Answered: working again, the card off, and no tool row of the
+        // reader's making.
+        let answered = plan(
+            &adapter,
+            &payload(payload_of(
+                &Item::Answered {
+                    call: "c1".into(),
+                    input: serde_json::json!({}),
+                },
+                "w",
+                None,
+            )),
+            now,
+        )
+        .unwrap();
+        assert_eq!(update(&answered).state, Some(AgentState::Working));
+        assert!(texts(&answered).is_empty());
+        assert!(answered
+            .iter()
+            .any(|r| matches!(r, Request::CardClear(c) if c.card == CardId(3))));
+        // One question alone has no count, and an ended session takes
+        // nothing more from its transcript.
+        let one = serde_json::json!({"questions": [{"question": "Go on?",
+            "options": [{"label": "Yes"}, {"label": "No"}]}]});
+        let single = plan(
+            &adapter,
+            &payload(payload_of(
+                &Item::Asked {
+                    call: "c2".into(),
+                    input: one,
+                },
+                "w",
+                None,
+            )),
+            now,
+        )
+        .unwrap();
+        assert_eq!(card_of(&single).unwrap().text, "Go on? 1) Yes 2) No");
+        assert_eq!(texts(&single)[0].2, "Go on?\n1. Yes\n2. No");
+        plan(&adapter, &event("SessionEnd", "w"), now);
+        assert!(plan(&adapter, &said("a3", "late"), now).is_none());
     }
 
     /// The app a press raises: WorkBuddy's own program on Windows, what the

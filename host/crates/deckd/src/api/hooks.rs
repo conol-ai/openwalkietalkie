@@ -169,7 +169,18 @@ pub async fn dispatch(ctx: &ConnCtx, method: &str, params: serde_json::Value) ->
     if !answers(cli) {
         return Reply::err(no_adapter(method, cli));
     }
-    ingest(&ctx.adapters, &ctx.core, cli, params).await
+    ingest(&ctx.adapters, &ctx.core, cli, from_outside(params)).await
+}
+
+/// A hook call that came in by a door, without the mark only this daemon's
+/// own transcript reader may put on a payload (`crate::workbuddy_chat`): a
+/// client that sent it would be speaking as the reader.
+#[must_use]
+pub fn from_outside(mut params: serde_json::Value) -> serde_json::Value {
+    if let Some(payload) = params.get_mut("payload").and_then(|p| p.as_object_mut()) {
+        payload.remove(crate::workbuddy_chat::MARK);
+    }
+    params
 }
 
 /// The one handler both doors reach.
@@ -275,6 +286,11 @@ pub async fn ingest(
                     ),
                 })
                 .await;
+        }
+    }
+    if cli == "workbuddy" && event == "SessionEnd" {
+        if let Some(session) = payload.str("session_id") {
+            crate::workbuddy_chat::forget(adapters, session);
         }
     }
     let Some(adapter) = adapter_of(adapters, cli) else {
@@ -403,6 +419,11 @@ fn defer(
         // racing would land them in either.
         let _order = adapters.order().await;
         run(&adapters, &core, cli, &payload, plan, inbox).await;
+        // What WorkBuddy's hooks do not say is read from its transcript,
+        // from the first hook of a session on.
+        if cli == "workbuddy" {
+            crate::workbuddy_chat::observe(&adapters, &core, &payload);
+        }
     });
 }
 
