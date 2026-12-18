@@ -29,7 +29,11 @@
 pub mod errors;
 pub mod fakes;
 pub mod keys;
+#[cfg(target_os = "macos")]
+pub mod mactype;
 pub mod raise;
+#[cfg(target_os = "linux")]
+pub mod xdo;
 
 pub use errors::DesktopError;
 pub use raise::{Outcome, Raiser};
@@ -231,12 +235,24 @@ impl Desktop {
                     self.type_settle,
                 );
                 tracing::info!(agent = %agent.0, ok = result.is_ok(), "desktop: an order typed into its app");
-                vec![FromDesktop::Order {
+                let denied =
+                    matches!(&result, Err(DesktopError::Typing(why)) if *why == raise::NO_ACCESS);
+                let mut out = vec![FromDesktop::Order {
                     agent,
                     text,
                     order,
                     result,
-                }]
+                }];
+                if denied {
+                    // As with a refused keystroke: the refusal is the
+                    // moment to ask, and the core is told the grant is
+                    // missing so the apps can say so.
+                    let _ = self.ask_accessibility();
+                    if self.learned_accessibility(false) {
+                        out.push(FromDesktop::Accessibility { granted: false });
+                    }
+                }
+                out
             }
             DesktopJob::Keystroke { keys } => {
                 let learned = match (self.press)(&keys) {
@@ -567,6 +583,28 @@ mod tests {
             answered("hello", Err(DesktopError::Typing("no_route")))
         );
         assert!(fake.raised().is_empty() && fake.opened().is_empty());
+        // A desktop that may not type (macOS without the Accessibility
+        // grant) says so by name before it brings anything forward, and
+        // the core is told the grant is missing, once.
+        let fake = Arc::new(
+            FakeRaiser::new()
+                .with_running(app)
+                .typing()
+                .not_ready(raise::NO_ACCESS),
+        );
+        let mut desktop = desktop_over(&fake);
+        let refused = || FromDesktop::Order {
+            agent: agent(),
+            text: "hello".into(),
+            order: Some("or_7".into()),
+            result: Err(DesktopError::Typing("accessibility_denied")),
+        };
+        assert_eq!(
+            desktop.on_job(job("hello")),
+            [refused(), FromDesktop::Accessibility { granted: false }]
+        );
+        assert_eq!(desktop.on_job(job("hello")), [refused()]);
+        assert!(fake.raised().is_empty() && fake.opened().is_empty() && fake.typed().is_empty());
         // An order that is nothing but white space is not typed.
         let fake = Arc::new(FakeRaiser::new().with_running(app).typing());
         assert_eq!(

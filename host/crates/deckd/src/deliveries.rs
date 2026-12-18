@@ -179,6 +179,7 @@ const FAILURE_REASONS: &[&str] = &[
     "no_app",
     "app_not_running",
     "raise_refused",
+    "accessibility_denied",
 ];
 /// `order.dispatched{via}`.
 const ROUTES: &[&str] = &["push", "poll", "inject"];

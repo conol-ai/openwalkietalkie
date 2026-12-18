@@ -14,6 +14,7 @@ pub struct FakeRaiser {
     link_refusal: Option<String>,
     opened: Mutex<Vec<String>>,
     typing: bool,
+    not_ready: Option<&'static str>,
     typed: Mutex<Vec<(String, String)>>,
 }
 
@@ -45,6 +46,13 @@ impl FakeRaiser {
     }
 
     /// What `type_into` was asked to type, as `(app, line)`, in order.
+    /// A desktop that types but may not right now, for `why`.
+    #[must_use]
+    pub fn not_ready(mut self, why: &'static str) -> FakeRaiser {
+        self.not_ready = Some(why);
+        self
+    }
+
     #[must_use]
     pub fn typed(&self) -> Vec<(String, String)> {
         self.typed.lock().map(|t| t.clone()).unwrap_or_default()
@@ -97,6 +105,13 @@ impl Raiser for FakeRaiser {
 
     fn types(&self) -> bool {
         self.typing
+    }
+
+    fn type_ready(&self) -> Result<(), &'static str> {
+        match self.not_ready {
+            Some(why) => Err(why),
+            None => Ok(()),
+        }
     }
 
     fn type_into(&self, app: &str, line: &str) -> Result<(), String> {

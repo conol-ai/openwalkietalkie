@@ -113,6 +113,10 @@ pub const ID_IN_NAME: usize = super::claude::ID_IN_NAME;
 /// WorkBuddy's program on Windows, by the name its windows are found under:
 /// `WorkBuddy.exe` is the launcher, which owns none (measured on 5.13.2).
 pub const WINDOWS_APP: &str = "WorkBuddy-app.exe";
+/// WorkBuddy on Linux, as a desktop entry id: its windows are the ones
+/// whose class has `workbuddy` in it (`crate::desktop::raise`). Not
+/// measured on a Linux WorkBuddy.
+pub const LINUX_APP: &str = "WorkBuddy.desktop";
 /// What an `Open app` card says when the event carries no words of its own.
 pub const ATTENTION: &str = "WorkBuddy needs your attention";
 /// The tools whose `PreToolUse` is a question to the operator.
@@ -287,22 +291,26 @@ impl WorkBuddy {
     /// bundle identifier every process WorkBuddy starts inherits; none
     /// found is none known, and the press then says so on the deck.
     #[must_use]
-    pub fn app_of(helper: Option<&str>, windows: bool) -> Option<String> {
-        if windows {
-            Some(WINDOWS_APP.to_string())
-        } else {
-            helper.map(str::to_string)
+    pub fn app_of(helper: Option<&str>, os: &str) -> Option<String> {
+        match os {
+            "windows" => Some(WINDOWS_APP.to_string()),
+            // The helper's walk knows no app on Linux: WorkBuddy is named
+            // by its desktop entry, which stands for its windows' class.
+            "linux" => Some(LINUX_APP.to_string()),
+            _ => helper.map(str::to_string),
         }
     }
 
     /// Whether a WorkBuddy session takes an order from the deck. WorkBuddy
     /// has no way in but its own input box (its local servers want the
     /// app's own token, and no link of its carries a message), so an order
-    /// is typed there (`crate::desktop::raise::type_order`), and that is
-    /// built for Windows only: elsewhere the session says it takes none.
+    /// is typed there (`crate::desktop::raise::type_order`), where this
+    /// platform's desktop can type (`crate::desktop::raise::can_type`):
+    /// Windows, macOS, and Linux with an X display and `xdotool`. Elsewhere
+    /// the session says it takes none.
     #[must_use]
-    pub fn order_cap(windows: bool) -> OrderCap {
-        if windows {
+    pub fn order_cap(types: bool) -> OrderCap {
+        if types {
             OrderCap::Inject
         } else {
             OrderCap::None
@@ -324,7 +332,7 @@ impl WorkBuddy {
             // session that is still open.
             pid: None,
             pid_kind: None,
-            terminal: Self::app_of(ctx.app.as_deref(), cfg!(windows)).map(|app| Terminal {
+            terminal: Self::app_of(ctx.app.as_deref(), std::env::consts::OS).map(|app| Terminal {
                 app: Some(app),
                 ..Terminal::default()
             }),
@@ -336,7 +344,7 @@ impl WorkBuddy {
             // ([`Self::order_cap`]).
             caps: Caps {
                 answer: AnswerCap::None,
-                order: Self::order_cap(cfg!(windows)),
+                order: Self::order_cap(crate::desktop::raise::can_type()),
                 focus: true,
                 transcribe: Default::default(),
             },
@@ -1052,7 +1060,10 @@ mod tests {
         assert_eq!(register.cwd.as_deref(), Some("/Users/me/code/web-console"));
         assert_eq!((register.pid, register.pid_kind), (None, None));
         assert_eq!(register.caps.answer, AnswerCap::None);
-        assert_eq!(register.caps.order, WorkBuddy::order_cap(cfg!(windows)));
+        assert_eq!(
+            register.caps.order,
+            WorkBuddy::order_cap(crate::desktop::raise::can_type())
+        );
         assert_eq!(WorkBuddy::order_cap(true), OrderCap::Inject);
         assert_eq!(WorkBuddy::order_cap(false), OrderCap::None);
         assert!(register.caps.focus, "a press brings WorkBuddy forward");
@@ -1328,18 +1339,26 @@ mod tests {
     #[test]
     fn the_app_to_bring_forward_is_workbuddys_own() {
         assert_eq!(
-            WorkBuddy::app_of(Some("bash.exe"), true).as_deref(),
+            WorkBuddy::app_of(Some("bash.exe"), "windows").as_deref(),
             Some("WorkBuddy-app.exe")
         );
         assert_eq!(
-            WorkBuddy::app_of(None, true).as_deref(),
+            WorkBuddy::app_of(None, "windows").as_deref(),
             Some("WorkBuddy-app.exe")
         );
         assert_eq!(
-            WorkBuddy::app_of(Some("com.example.workbuddy"), false).as_deref(),
+            WorkBuddy::app_of(Some("com.example.workbuddy"), "macos").as_deref(),
             Some("com.example.workbuddy")
         );
-        assert_eq!(WorkBuddy::app_of(None, false), None);
+        assert_eq!(WorkBuddy::app_of(None, "macos"), None);
+        assert_eq!(
+            WorkBuddy::app_of(Some("com.example.workbuddy"), "linux").as_deref(),
+            Some("WorkBuddy.desktop")
+        );
+        assert!(
+            crate::hook::app::valid_bundle_id(LINUX_APP),
+            "the core keeps it"
+        );
         let adapter = WorkBuddy::default();
         let ctx = HookCtx {
             app: Some("com.example.workbuddy".into()),
@@ -1356,6 +1375,8 @@ mod tests {
             app.as_deref(),
             Some(if cfg!(windows) {
                 "WorkBuddy-app.exe"
+            } else if cfg!(target_os = "linux") {
+                "WorkBuddy.desktop"
             } else {
                 "com.example.workbuddy"
             })

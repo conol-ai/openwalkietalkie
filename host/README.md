@@ -708,10 +708,15 @@ deck the way hooks do, with one difference: **the deck only shows them**.
   one not heard from for an hour goes.
 - Every hook is answered `{}` within its two-second timeout. The deck never
   allows or denies anything for WorkBuddy, which keeps its own dialogs.
-- On Windows a spoken order reaches WorkBuddy by being typed: the session is
-  opened, WorkBuddy comes to the front, and the order is typed into its
-  input box and sent. WorkBuddy must be running, and your keyboard focus
-  moves to it. On macOS and Linux a WorkBuddy session takes no orders yet.
+- A spoken order reaches WorkBuddy by being typed: the session is opened,
+  WorkBuddy comes to the front, its input box is clicked, and the order is
+  put in and sent. WorkBuddy must be running, and your pointer and keyboard
+  focus move to it for a moment. Measured on Windows. On macOS it needs the
+  Accessibility grant (System Settings > Privacy & Security >
+  Accessibility): without it the deck says so and nothing is typed. On
+  Linux it needs an X session with `xdotool` (and `xclip`, to paste rather
+  than type); without `xdotool` a WorkBuddy session takes no orders. The
+  macOS and Linux routes are built but have not been run on a real machine.
 - A question puts one `Open app` card on the deck. A press brings WorkBuddy
   forward on the session that asked, through its own link
   (`workbuddy://chat/<session id>`), and by raising the app when the link

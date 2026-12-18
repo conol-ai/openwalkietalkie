@@ -41,6 +41,12 @@ pub trait Raiser: Send + Sync + std::fmt::Debug {
     fn types(&self) -> bool {
         false
     }
+    /// Whether an order can be typed right now, or the `order.failed` word
+    /// for why not. Asked before the app is brought forward: an order that
+    /// cannot be typed must not take the foreground first.
+    fn type_ready(&self) -> Result<(), &'static str> {
+        Ok(())
+    }
     /// Type `line` into `app`'s window and send it, for an app whose only
     /// way in is its own input box. Only while a window of `app` is the one
     /// in front: text typed anywhere else is text in the wrong place.
@@ -212,6 +218,7 @@ pub fn type_order(
     if line.is_empty() {
         return Err(Typing("empty"));
     }
+    raiser.type_ready().map_err(Typing)?;
     match hand_off_to(raiser, app, link) {
         Outcome::Raised => {}
         Outcome::NotRunning => return Err(Typing("app_not_running")),
@@ -220,8 +227,80 @@ pub fn type_order(
     std::thread::sleep(settle);
     raiser.type_into(app, &line).map_err(|why| {
         tracing::debug!(app, why, "an order was not typed");
-        Typing("raise_refused")
+        if why == NO_ACCESS {
+            Typing(NO_ACCESS)
+        } else {
+            Typing("raise_refused")
+        }
     })
+}
+
+/// The `order.failed` word for an order macOS would not let this process
+/// type: the Accessibility grant is missing (System Settings > Privacy &
+/// Security > Accessibility).
+pub const NO_ACCESS: &str = "accessibility_denied";
+
+/// How far above a chat window's bottom edge its input box is clicked.
+pub const COMPOSER_FROM_BOTTOM: i32 = 100;
+
+/// Where the input box of a chat app's window is, given the window's edges,
+/// for a click that puts the keyboard in it: a little above the bottom
+/// edge, left of the middle.
+///
+/// Measured on WorkBuddy 5.13.1 for Windows, whose box sits 35 to 165 px
+/// above the bottom of the conversation pane at 100% scale and spans most
+/// of that pane. 45% across stays inside it with the task list shown or
+/// hidden and with the results panel open on the right, which the middle
+/// does not. A window too short to have a box that far up is clicked a
+/// sixth of its height from the bottom instead. The same app is the same
+/// page on macOS and Linux, where this is the place clicked too, unmeasured.
+#[must_use]
+pub fn composer_at(left: i32, top: i32, right: i32, bottom: i32) -> (i32, i32) {
+    let width = right.saturating_sub(left).max(0);
+    let height = bottom.saturating_sub(top).max(0);
+    let up = COMPOSER_FROM_BOTTOM.min(height / 6);
+    (left + width * 45 / 100, bottom - up)
+}
+
+/// Whether this platform's desktop can type an order into an app at all:
+/// always on Windows and macOS (where a missing Accessibility grant is a
+/// refusal with its own word, at the time), on Linux only with an X
+/// display and `xdotool`, and nowhere else.
+#[must_use]
+pub fn can_type() -> bool {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        true
+    }
+    #[cfg(target_os = "linux")]
+    {
+        super::xdo::available()
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    {
+        false
+    }
+}
+
+/// The window class a Linux app id stands for: the id without its
+/// `.desktop` (`WorkBuddy.desktop` is every window whose class has
+/// `workbuddy` in it), and only a plain word, since it becomes an argument
+/// and a pattern of another program.
+#[cfg(any(target_os = "linux", test))]
+fn window_class(app: &str) -> Option<String> {
+    let class = app
+        .strip_suffix(".desktop")
+        .unwrap_or(app)
+        .to_ascii_lowercase();
+    let plain = (1..=64).contains(&class.len())
+        && class
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphanumeric())
+        && class
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    plain.then_some(class)
 }
 
 /// LaunchServices first, then AppKit.
@@ -286,6 +365,43 @@ impl Raiser for MacRaiser {
             return Err("not a session link".into());
         }
         run_open(&[link])
+    }
+
+    fn types(&self) -> bool {
+        true
+    }
+
+    /// macOS takes posted clicks and keys only from a process with the
+    /// Accessibility grant.
+    fn type_ready(&self) -> Result<(), &'static str> {
+        if super::keys::trusted(false) == Some(true) {
+            Ok(())
+        } else {
+            Err(NO_ACCESS)
+        }
+    }
+
+    /// Only while `app` is the active one: click its input box, type the
+    /// line as characters and press Return.
+    fn type_into(&self, app: &str, line: &str) -> Result<(), String> {
+        let active = || Self::instances(app, |live| live.iter().any(|i| i.isActive()));
+        if super::keys::trusted(false) != Some(true) {
+            return Err(NO_ACCESS.into());
+        }
+        if !active() {
+            return Err("another app is in front".into());
+        }
+        let (left, top, right, bottom) = super::mactype::front_window()
+            .ok_or_else(|| "no window of the app is shown".to_string())?;
+        let (x, y) = composer_at(left, top, right, bottom);
+        super::mactype::click(x, y)?;
+        std::thread::sleep(Duration::from_millis(200));
+        if !active() {
+            return Err("another app took the front".into());
+        }
+        super::mactype::type_line(line)?;
+        std::thread::sleep(Duration::from_millis(120));
+        super::keys::press("enter").map_err(|e| e.to_string())
     }
 
     fn name(&self) -> &'static str {
@@ -398,6 +514,59 @@ impl Raiser for WinRaiser {
     }
 }
 
+/// Linux (X11): the app is a desktop entry id, its windows are the ones
+/// whose class matches it ([`window_class`]), and everything is done with
+/// the desktop's own tools (`super::xdo`). Without them nothing is running
+/// as far as this can tell, and nothing is typed. Never launches anything.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Default)]
+pub struct LinuxRaiser;
+
+#[cfg(target_os = "linux")]
+impl Raiser for LinuxRaiser {
+    fn running(&self, app: &str) -> bool {
+        super::xdo::available()
+            && window_class(app).is_some_and(|class| !super::xdo::windows(&class).is_empty())
+    }
+
+    fn raise(&self, app: &str) -> Result<(), String> {
+        let class = window_class(app).ok_or_else(|| "not an app id".to_string())?;
+        super::xdo::raise(&class)
+    }
+
+    fn open(&self, link: &str) -> Result<(), String> {
+        if !valid_link(link) {
+            return Err("not a session link".into());
+        }
+        super::xdo::open(link)
+    }
+
+    fn types(&self) -> bool {
+        super::xdo::available()
+    }
+
+    /// Only while a window of `app` is the active one: click its input
+    /// box, put the line in and press Return.
+    fn type_into(&self, app: &str, line: &str) -> Result<(), String> {
+        let class = window_class(app).ok_or_else(|| "not an app id".to_string())?;
+        let window =
+            super::xdo::in_front(&class).ok_or_else(|| "another window is in front".to_string())?;
+        let (left, top, right, bottom) = super::xdo::geometry(&window)
+            .ok_or_else(|| "the window has no place on the screen".to_string())?;
+        let (x, y) = composer_at(left, top, right, bottom);
+        super::xdo::click(x, y)?;
+        std::thread::sleep(Duration::from_millis(200));
+        if super::xdo::in_front(&class).is_none() {
+            return Err("another window took the front".into());
+        }
+        super::xdo::type_line(line)
+    }
+
+    fn name(&self) -> &'static str {
+        "x11"
+    }
+}
+
 /// No app is ever raised where there is no desktop to raise it on.
 #[derive(Debug, Default)]
 pub struct NoRaiser;
@@ -427,7 +596,11 @@ pub fn default_raiser() -> Arc<dyn Raiser> {
     {
         Arc::new(WinRaiser)
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(target_os = "linux")]
+    {
+        Arc::new(LinuxRaiser)
+    }
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
     {
         Arc::new(NoRaiser)
     }
@@ -483,6 +656,32 @@ mod tests {
     }
 
     /// Off macOS nothing is ever running, so nothing is ever raised.
+    /// The click that puts the keyboard in a chat window's input box is in
+    /// the same place of the window on every platform, and a Linux app id
+    /// names a window class only when it is a plain word.
+    #[test]
+    fn the_input_box_and_the_window_class_are_found_the_same_way_everywhere() {
+        // The Windows measurement (`crate::winwin`): 980 by 1150 at (940, 0).
+        assert_eq!(composer_at(940, 0, 1920, 1150), (1381, 1050));
+        // A macOS window below the menu bar, a short one, and one with no size.
+        assert_eq!(composer_at(0, 25, 1440, 900), (648, 800));
+        assert_eq!(composer_at(100, 100, 500, 400), (280, 350));
+        assert_eq!(composer_at(10, 10, 10, 10), (10, 10));
+        assert_eq!(composer_at(-1200, 300, -200, 1000), (-750, 900));
+        assert_eq!(
+            window_class("WorkBuddy.desktop").as_deref(),
+            Some("workbuddy")
+        );
+        assert_eq!(window_class("code").as_deref(), Some("code"));
+        for odd in ["", ".desktop", "--sync", "a b", "work.buddy", "x|y", "w*"] {
+            assert_eq!(window_class(odd), None, "{odd:?}");
+        }
+        if cfg!(any(windows, target_os = "macos")) {
+            assert!(can_type());
+        }
+        assert_eq!(NO_ACCESS, "accessibility_denied");
+    }
+
     #[test]
     fn no_raiser_raises_nothing() {
         assert_eq!(hand_off(&NoRaiser, "dev.zed.Zed"), Outcome::NotRunning);

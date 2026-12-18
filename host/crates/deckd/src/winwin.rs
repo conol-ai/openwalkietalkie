@@ -241,8 +241,6 @@ pub fn in_front(app: &str) -> bool {
 
 const MOUSEEVENTF_LEFTDOWN: u32 = 0x0002;
 const MOUSEEVENTF_LEFTUP: u32 = 0x0004;
-/// How far above a chat window's bottom edge its input box is clicked.
-const COMPOSER_FROM_BOTTOM: i32 = 100;
 
 /// Where the input box of a chat app's window is, for a click that puts the
 /// keyboard in it: a little above the bottom edge, left of the middle.
@@ -255,10 +253,7 @@ const COMPOSER_FROM_BOTTOM: i32 = 100;
 /// height from the bottom instead.
 #[must_use]
 pub fn composer_point(window: Rect) -> (i32, i32) {
-    let width = (window.right - window.left).max(0);
-    let height = (window.bottom - window.top).max(0);
-    let up = COMPOSER_FROM_BOTTOM.min(height / 6);
-    (window.left + width * 45 / 100, window.bottom - up)
+    crate::desktop::raise::composer_at(window.left, window.top, window.right, window.bottom)
 }
 
 /// Click the input box of the window in front ([`composer_point`]) and put
