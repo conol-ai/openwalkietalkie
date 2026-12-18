@@ -231,7 +231,6 @@ impl Raiser for MacRaiser {
 /// argument of another program.
 #[cfg(target_os = "macos")]
 fn open_b(app: &str) -> Result<(), String> {
-    use std::process::{Command, Stdio};
     if !crate::hook::app::valid_bundle_id(app) {
         return Err("not a bundle identifier".into());
     }
