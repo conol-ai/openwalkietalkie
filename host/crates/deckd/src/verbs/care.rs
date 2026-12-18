@@ -469,7 +469,7 @@ enum Goes {
 
 /// The Footprint page's rows in its order (`deck-gui-core`'s
 /// `FOOTPRINT_IDS`), with the page's name for each and its button.
-const FOOTPRINT: [(&str, &str, Goes); 11] = [
+const FOOTPRINT: [(&str, &str, Goes); 12] = [
     ("service", "Background service", Goes::WithUninstall),
     (
         "claude_plugin",
@@ -485,6 +485,11 @@ const FOOTPRINT: [(&str, &str, Goes); 11] = [
         "codex_desktop",
         "Codex Desktop",
         Goes::Remove("deckd integrations uninstall codex-desktop"),
+    ),
+    (
+        "workbuddy_hooks",
+        "WorkBuddy hooks",
+        Goes::Remove("deckd integrations uninstall workbuddy"),
     ),
     ("stt", "Whisper model", Goes::Delete("deckd stt remove")),
     ("kokoro", "Kokoro voice", Goes::Delete("deckd tts remove")),
@@ -544,6 +549,8 @@ pub fn footprint_text(reply: &Value) -> String {
             ("claude_plugin", Some(n)) => Some(format!("{n} hooks")),
             ("codex_hooks", Some(1)) => Some("1 entry".to_string()),
             ("codex_hooks", Some(n)) => Some(format!("{n} entries")),
+            ("workbuddy_hooks", Some(1)) => Some("1 entry".to_string()),
+            ("workbuddy_hooks", Some(n)) => Some(format!("{n} entries")),
             _ => item["bytes"].as_u64().map(size_text),
         };
         let place = if text(item, "id") == "keychain" {

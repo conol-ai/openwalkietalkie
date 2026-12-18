@@ -351,12 +351,15 @@ impl Checks {
 /// setup. `keychain` is the Keychain item that holds the cloud voice's key
 /// on a Mac, listed with what goes with Uninstall, before the logs. The
 /// service lists the other nine in this order, then the launcher, then the
-/// Keychain item; one from before them names fewer.
-pub const FOOTPRINT_IDS: [&str; 11] = [
+/// Keychain item; one from before them names fewer. `workbuddy_hooks` is
+/// this app's hooks in WorkBuddy's settings, listed with the other tools'
+/// and served last.
+pub const FOOTPRINT_IDS: [&str; 12] = [
     "service",
     "claude_plugin",
     "codex_hooks",
     "codex_desktop",
+    "workbuddy_hooks",
     "stt",
     "kokoro",
     "firmware",
@@ -801,7 +804,7 @@ mod tests {
             "absent is not present"
         );
         assert_eq!(footprint.total_bytes, Some(0));
-        assert_eq!(FOOTPRINT_IDS.len(), 11);
+        assert_eq!(FOOTPRINT_IDS.len(), 12);
     }
 
     #[test]

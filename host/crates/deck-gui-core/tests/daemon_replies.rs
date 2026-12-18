@@ -297,9 +297,10 @@ fn the_footprint_reads_every_item_the_page_lists_and_the_total_of_those_present(
         .map(|item| item.id.as_str())
         .collect();
     // In the service's order: the nine it always had in the page's order,
-    // then the Codex Desktop launcher, then the Keychain item. The page
+    // then the Codex Desktop launcher, the Keychain item and the WorkBuddy
+    // hooks. The page
     // finds each by its id.
-    let later = ["codex_desktop", "keychain"];
+    let later = ["codex_desktop", "keychain", "workbuddy_hooks"];
     let nine: Vec<&str> = FOOTPRINT_IDS
         .into_iter()
         .filter(|id| !later.contains(id))
