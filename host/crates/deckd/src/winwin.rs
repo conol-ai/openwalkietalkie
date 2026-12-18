@@ -28,6 +28,8 @@ const SW_RESTORE: i32 = 9;
 const INPUT_KEYBOARD: u32 = 1;
 const KEYEVENTF_EXTENDEDKEY: u32 = 0x0001;
 const KEYEVENTF_KEYUP: u32 = 0x0002;
+const KEYEVENTF_UNICODE: u32 = 0x0004;
+const VK_RETURN: u16 = 0x0D;
 const VK_SHIFT: u16 = 0x10;
 const VK_CONTROL: u16 = 0x11;
 const VK_MENU: u16 = 0x12;
@@ -207,6 +209,45 @@ fn send(inputs: &[Input]) -> Result<(), String> {
     } else {
         Err(std::io::Error::last_os_error().to_string())
     }
+}
+
+/// Whether a window of `app` is the one in front.
+#[must_use]
+pub fn in_front(app: &str) -> bool {
+    foreground_app().is_some_and(|name| name.eq_ignore_ascii_case(app))
+}
+
+/// One UTF-16 unit as a key event that carries the character itself, so
+/// the text arrives whatever keyboard layout or input method is active.
+fn unicode(unit: u16, up: bool) -> Input {
+    Input {
+        kind: INPUT_KEYBOARD,
+        ki: KeybdInput {
+            vk: 0,
+            scan: unit,
+            flags: KEYEVENTF_UNICODE | if up { KEYEVENTF_KEYUP } else { 0 },
+            time: 0,
+            extra: 0,
+        },
+        _mouse_tail: 0,
+    }
+}
+
+/// Type `line` into whatever has the keyboard, then press Enter. The
+/// caller has checked which window that is ([`in_front`]) and that `line`
+/// is one line. Sent a few characters at a time: one `SendInput` of a long
+/// text can outrun the window that reads it.
+pub fn type_line(line: &str) -> Result<(), String> {
+    let events: Vec<Input> = line
+        .encode_utf16()
+        .flat_map(|unit| [unicode(unit, false), unicode(unit, true)])
+        .collect();
+    for chunk in events.chunks(32) {
+        send(chunk)?;
+        std::thread::sleep(std::time::Duration::from_millis(4));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    keystroke(&[], VK_RETURN, false)
 }
 
 /// One key pressed and released.

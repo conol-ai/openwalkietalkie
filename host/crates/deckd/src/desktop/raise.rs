@@ -37,6 +37,17 @@ pub trait Raiser: Send + Sync + std::fmt::Debug {
         let _ = link;
         Err("no link handler on this platform".into())
     }
+    /// Whether this raiser can type into an app at all ([`Raiser::type_into`]).
+    fn types(&self) -> bool {
+        false
+    }
+    /// Type `line` into `app`'s window and send it, for an app whose only
+    /// way in is its own input box. Only while a window of `app` is the one
+    /// in front: text typed anywhere else is text in the wrong place.
+    fn type_into(&self, app: &str, line: &str) -> Result<(), String> {
+        let _ = (app, line);
+        Err("typing into an app is not supported on this platform".into())
+    }
     /// For the log.
     fn name(&self) -> &'static str;
 }
@@ -157,6 +168,61 @@ pub fn hand_off_to(raiser: &dyn Raiser, app: &str, link: Option<&str>) -> Outcom
     }
 }
 
+/// How long an app is given, once it is in front, to show the session its
+/// link named and put the keyboard in its input box.
+pub const TYPE_SETTLE: Duration = Duration::from_millis(900);
+/// The longest order that is typed. A dictated order is a sentence or two;
+/// anything longer is cut rather than typed for seconds on end.
+pub const TYPE_MAX: usize = 2000;
+
+/// An order as the one line that is typed: control characters (a line
+/// break among them, which would send half the order) become spaces, runs
+/// of white space one space, cut to [`TYPE_MAX`] bytes.
+#[must_use]
+pub fn order_line(text: &str) -> String {
+    let flat: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    deck_model::sanitize::cut(&deck_model::sanitize::collapse(&flat), TYPE_MAX)
+}
+
+/// Deliver an order to an app that takes one only through its own window:
+/// bring it forward on the session (`hand_off_to`), give it [`TYPE_SETTLE`]
+/// (`settle`) to get there, then type the order and press Enter. Nothing is
+/// typed unless the app is running, came forward, and is still the window
+/// in front when the typing starts.
+///
+/// This takes the keyboard and the foreground for a moment, and it cannot
+/// see whether the app put the text where it was meant to go: it is the
+/// route of last resort, for an app with no other way in.
+pub fn type_order(
+    raiser: &dyn Raiser,
+    app: &str,
+    link: Option<&str>,
+    text: &str,
+    settle: Duration,
+) -> Result<(), super::DesktopError> {
+    use super::DesktopError::Typing;
+    if !raiser.types() {
+        return Err(Typing("no_route"));
+    }
+    let line = order_line(text);
+    if line.is_empty() {
+        return Err(Typing("empty"));
+    }
+    match hand_off_to(raiser, app, link) {
+        Outcome::Raised => {}
+        Outcome::NotRunning => return Err(Typing("app_not_running")),
+        Outcome::NoApp | Outcome::Refused(_) => return Err(Typing("raise_refused")),
+    }
+    std::thread::sleep(settle);
+    raiser.type_into(app, &line).map_err(|why| {
+        tracing::debug!(app, why, "an order was not typed");
+        Typing("raise_refused")
+    })
+}
+
 /// LaunchServices first, then AppKit.
 #[cfg(target_os = "macos")]
 #[derive(Debug, Default)]
@@ -275,6 +341,17 @@ pub struct WinRaiser;
 impl Raiser for WinRaiser {
     fn running(&self, app: &str) -> bool {
         crate::winwin::running(app)
+    }
+
+    fn types(&self) -> bool {
+        true
+    }
+
+    fn type_into(&self, app: &str, line: &str) -> Result<(), String> {
+        if !crate::winwin::in_front(app) {
+            return Err("another window is in front".into());
+        }
+        crate::winwin::type_line(line)
     }
 
     fn raise(&self, app: &str) -> Result<(), String> {

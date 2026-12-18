@@ -707,8 +707,11 @@ deck the way hooks do, with one difference: **the deck only shows them**.
   half a minute after every turn. The newest three ended sessions stay, and
   one not heard from for an hour goes.
 - Every hook is answered `{}` within its two-second timeout. The deck never
-  allows or denies anything for WorkBuddy, which keeps its own dialogs, and
-  no order is sent into it.
+  allows or denies anything for WorkBuddy, which keeps its own dialogs.
+- On Windows a spoken order reaches WorkBuddy by being typed: the session is
+  opened, WorkBuddy comes to the front, and the order is typed into its
+  input box and sent. WorkBuddy must be running, and your keyboard focus
+  moves to it. On macOS and Linux a WorkBuddy session takes no orders yet.
 - A question puts one `Open app` card on the deck. A press brings WorkBuddy
   forward on the session that asked, through its own link
   (`workbuddy://chat/<session id>`), and by raising the app when the link

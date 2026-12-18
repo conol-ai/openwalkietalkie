@@ -2754,6 +2754,28 @@ impl Core {
             );
             return;
         }
+        // WorkBuddy has neither: the one way into a session is the app's
+        // own input box, so the order is typed there, on the session its
+        // link opens (`desktop::raise::type_order`). Only for an agent the
+        // WorkBuddy adapter owns, and only where the desktop can type.
+        if let Some(found) = self.store.snapshot().agents.get(&agent) {
+            let workbuddy = found.owner.principal
+                == deck_model::Principal::Adapter(deck_model::AdapterKind::WorkBuddy);
+            if let (true, Some(app), true) = (workbuddy, handoff_app(found), self.desktop.engine())
+            {
+                let job = DesktopJob::Type {
+                    agent: agent.clone(),
+                    app,
+                    link: handoff_link(found),
+                    text: text.clone(),
+                    order: Some(order.clone()),
+                };
+                if self.desktop.send_or_return(job).is_none() {
+                    return;
+                }
+                tracing::warn!("core->desktop full; a typed order is not sent");
+            }
+        }
         tracing::info!(agent = %agent.0, "an order with no route: no Claude Channels connection and no inbox");
         self.followups.push_back(Command::OrderResult {
             principal,
@@ -7013,6 +7035,62 @@ mod tests {
                 app: "WorkBuddy.exe".into(),
                 link: None,
             })
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// An order to a WorkBuddy session has one route: typed into the app's
+    /// own window, on the session its link opens. Another adapter's agent
+    /// with no inbox still has none.
+    #[test]
+    fn an_order_to_a_workbuddy_session_is_typed_into_the_app() {
+        use deck_model::{AdapterKind, Kind, OrderCap, Terminal};
+        let dir = temp("order-workbuddy");
+        let (mut c, _ops, _lines, _debug) = detached(&dir);
+        let (desktop, jobs, _answers) = DesktopHandle::detached();
+        c.set_desktop(desktop);
+        let t0 = Instant::now();
+        link(&mut c, t0);
+        let register = |c: &mut Core, kind: AdapterKind, session: u64, key: &str| {
+            let principal = Principal::Adapter(kind);
+            let session = SessionId(session);
+            c.sessions
+                .open_internal(session, principal.clone(), "adapter", t0);
+            let mut reg = testkit::register(key, Some(key));
+            reg.kind = Kind::Other;
+            reg.caps.order = OrderCap::Inject;
+            reg.caps.focus = true;
+            reg.terminal = Some(Terminal {
+                app: Some("WorkBuddy-app.exe".into()),
+                ..Terminal::default()
+            });
+            let result = c
+                .api_call(principal, session, false, Request::AgentRegister(reg), t0)
+                .unwrap();
+            serde_json::from_value::<AgentId>(result["agent"].clone()).unwrap()
+        };
+        let mine = register(
+            &mut c,
+            AdapterKind::WorkBuddy,
+            95,
+            "workbuddy:e72af8c7-4fb6",
+        );
+        let theirs = register(&mut c, AdapterKind::Claude, 96, "claude:no-inbox");
+        c.deliver_order(mine.clone(), "run the tests".into(), "or_1".into(), &[]);
+        assert_eq!(
+            jobs.try_recv(),
+            Ok(DesktopJob::Type {
+                agent: mine,
+                app: "WorkBuddy-app.exe".into(),
+                link: Some("workbuddy://chat/e72af8c7-4fb6".into()),
+                text: "run the tests".into(),
+                order: Some("or_1".into()),
+            })
+        );
+        c.deliver_order(theirs, "run the tests".into(), "or_2".into(), &[]);
+        assert!(
+            jobs.try_recv().is_err(),
+            "nothing is typed for another adapter's agent"
         );
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -13,6 +13,8 @@ pub struct FakeRaiser {
     raised: Mutex<Vec<String>>,
     link_refusal: Option<String>,
     opened: Mutex<Vec<String>>,
+    typing: bool,
+    typed: Mutex<Vec<(String, String)>>,
 }
 
 impl FakeRaiser {
@@ -33,6 +35,19 @@ impl FakeRaiser {
     pub fn refusing(mut self, why: &str) -> FakeRaiser {
         self.refusal = Some(why.to_string());
         self
+    }
+
+    /// This raiser types into apps, as the Windows one does.
+    #[must_use]
+    pub fn typing(mut self) -> FakeRaiser {
+        self.typing = true;
+        self
+    }
+
+    /// What `type_into` was asked to type, as `(app, line)`, in order.
+    #[must_use]
+    pub fn typed(&self) -> Vec<(String, String)> {
+        self.typed.lock().map(|t| t.clone()).unwrap_or_default()
     }
 
     /// Every link is refused with `why`.
@@ -78,6 +93,20 @@ impl Raiser for FakeRaiser {
             Some(why) => Err(why.clone()),
             None => Ok(()),
         }
+    }
+
+    fn types(&self) -> bool {
+        self.typing
+    }
+
+    fn type_into(&self, app: &str, line: &str) -> Result<(), String> {
+        if !self.typing {
+            return Err("this fake does not type".into());
+        }
+        if let Ok(mut typed) = self.typed.lock() {
+            typed.push((app.to_string(), line.to_string()));
+        }
+        Ok(())
     }
 
     fn name(&self) -> &'static str {

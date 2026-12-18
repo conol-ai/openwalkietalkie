@@ -295,6 +295,20 @@ impl WorkBuddy {
         }
     }
 
+    /// Whether a WorkBuddy session takes an order from the deck. WorkBuddy
+    /// has no way in but its own input box (its local servers want the
+    /// app's own token, and no link of its carries a message), so an order
+    /// is typed there (`crate::desktop::raise::type_order`), and that is
+    /// built for Windows only: elsewhere the session says it takes none.
+    #[must_use]
+    pub fn order_cap(windows: bool) -> OrderCap {
+        if windows {
+            OrderCap::Inject
+        } else {
+            OrderCap::None
+        }
+    }
+
     fn register(payload: &HookPayload, ctx: &HookCtx, session_id: &str) -> AgentRegister {
         let cwd = payload.str("cwd").map(posix_cwd);
         AgentRegister {
@@ -316,12 +330,13 @@ impl WorkBuddy {
             }),
             // An adapter's agents live by hook events, never by a lease.
             lease_ttl_s: 0,
-            // Shown, never steered: no answer goes back through a hook and
-            // no order is typed into the app. A press can bring WorkBuddy
-            // forward, to the session itself (`Core::hand_off`).
+            // No answer goes back through a hook. A press can bring
+            // WorkBuddy forward, to the session itself (`Core::hand_off`),
+            // and where the desktop can type, an order is typed into it
+            // ([`Self::order_cap`]).
             caps: Caps {
                 answer: AnswerCap::None,
-                order: OrderCap::None,
+                order: Self::order_cap(cfg!(windows)),
                 focus: true,
                 transcribe: Default::default(),
             },
@@ -918,7 +933,9 @@ mod tests {
         assert_eq!(register.cwd.as_deref(), Some("/Users/me/code/web-console"));
         assert_eq!((register.pid, register.pid_kind), (None, None));
         assert_eq!(register.caps.answer, AnswerCap::None);
-        assert_eq!(register.caps.order, OrderCap::None);
+        assert_eq!(register.caps.order, WorkBuddy::order_cap(cfg!(windows)));
+        assert_eq!(WorkBuddy::order_cap(true), OrderCap::Inject);
+        assert_eq!(WorkBuddy::order_cap(false), OrderCap::None);
         assert!(register.caps.focus, "a press brings WorkBuddy forward");
         let update = update(&plan);
         assert_eq!(update.state, Some(AgentState::Working));

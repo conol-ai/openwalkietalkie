@@ -57,6 +57,16 @@ pub enum DesktopJob {
         app: String,
         link: Option<String>,
     },
+    /// Deliver `text`, an order, to `agent`'s session by typing it into
+    /// `app`'s own window (`raise::type_order`): the route for an app with
+    /// no other way in. `link` opens the session first, as for a hand-off.
+    Type {
+        agent: AgentId,
+        app: String,
+        link: Option<String>,
+        text: String,
+        order: Option<String>,
+    },
     /// A Macropad key's keystroke, posted as it is (`keys::press`).
     Keystroke { keys: String },
     /// `perm.request{which:"accessibility"}`: read the grant, with macOS's
@@ -129,6 +139,9 @@ pub struct Desktop {
     /// How a keystroke is posted: [`keys::press`], or a test's stand-in
     /// (a real press on the test machine would land in whatever has focus).
     press: fn(&str) -> Result<(), keys::KeyError>,
+    /// How long an app is given before an order is typed into it
+    /// ([`raise::TYPE_SETTLE`]; nothing in a test).
+    type_settle: std::time::Duration,
 }
 
 impl std::fmt::Debug for Desktop {
@@ -157,7 +170,14 @@ impl Desktop {
             accessibility: None,
             prompted: false,
             press: keys::press,
+            type_settle: raise::TYPE_SETTLE,
         }
+    }
+
+    /// Type orders at once instead of after [`raise::TYPE_SETTLE`] (tests).
+    #[cfg(test)]
+    fn type_at_once(&mut self) {
+        self.type_settle = std::time::Duration::ZERO;
     }
 
     /// Post keystrokes through `press` instead of the desktop (tests).
@@ -194,6 +214,28 @@ impl Desktop {
                     agent,
                     app: Some(app),
                     outcome,
+                }]
+            }
+            DesktopJob::Type {
+                agent,
+                app,
+                link,
+                text,
+                order,
+            } => {
+                let result = raise::type_order(
+                    &*self.raiser,
+                    &app,
+                    link.as_deref(),
+                    &text,
+                    self.type_settle,
+                );
+                tracing::info!(agent = %agent.0, ok = result.is_ok(), "desktop: an order typed into its app");
+                vec![FromDesktop::Order {
+                    agent,
+                    text,
+                    order,
+                    result,
                 }]
             }
             DesktopJob::Keystroke { keys } => {
@@ -452,6 +494,88 @@ mod tests {
         assert_eq!(raise::workbuddy_link(""), None);
         assert_eq!(raise::workbuddy_link(&"a".repeat(129)), None);
         assert_eq!(raise::workbuddy_link("a b"), None);
+    }
+
+    /// An order for an app with no other way in is typed into its own
+    /// window: the session is opened by its link, the app raised, and the
+    /// order typed as one line. Nothing is typed into an app that is not
+    /// running or did not come forward, or on a platform that cannot type.
+    #[test]
+    fn an_order_is_typed_into_its_app_only_when_the_app_is_in_front() {
+        let app = "WorkBuddy-app.exe";
+        let link = raise::workbuddy_link("e72af8c7-4fb6").unwrap();
+        let job = |text: &str| DesktopJob::Type {
+            agent: agent(),
+            app: app.into(),
+            link: Some(link.clone()),
+            text: text.into(),
+            order: Some("or_7".into()),
+        };
+        let answered = |text: &str, result: Result<(), DesktopError>| {
+            [FromDesktop::Order {
+                agent: agent(),
+                text: text.into(),
+                order: Some("or_7".into()),
+                result,
+            }]
+        };
+        let desktop_over = |fake: &Arc<FakeRaiser>| {
+            let mut desktop = Desktop::with(fake.clone(), DesktopConfig::default());
+            desktop.type_at_once();
+            desktop
+        };
+        // Running: opened on the session, raised, typed as one line.
+        let fake = Arc::new(FakeRaiser::new().with_running(app).typing());
+        let said = "run the tests\nthen  tell me\twhat failed";
+        assert_eq!(
+            desktop_over(&fake).on_job(job(said)),
+            answered(said, Ok(()))
+        );
+        assert_eq!(fake.opened(), vec![link.clone()]);
+        assert_eq!(
+            fake.typed(),
+            vec![(
+                app.to_string(),
+                "run the tests then tell me what failed".to_string()
+            )]
+        );
+        // Not running: nothing is launched and nothing typed.
+        let fake = Arc::new(FakeRaiser::new().typing());
+        assert_eq!(
+            desktop_over(&fake).on_job(job("hello")),
+            answered("hello", Err(DesktopError::Typing("app_not_running")))
+        );
+        assert!(fake.typed().is_empty() && fake.opened().is_empty());
+        // It would not come forward, link or raise: nothing typed.
+        let fake = Arc::new(
+            FakeRaiser::new()
+                .with_running(app)
+                .typing()
+                .refusing_links("no handler")
+                .refusing("kept behind"),
+        );
+        assert_eq!(
+            desktop_over(&fake).on_job(job("hello")),
+            answered("hello", Err(DesktopError::Typing("raise_refused")))
+        );
+        assert!(fake.typed().is_empty());
+        // A platform that types nothing says there is no route, and does
+        // not even bring the app forward for it.
+        let fake = Arc::new(FakeRaiser::new().with_running(app));
+        assert_eq!(
+            desktop_over(&fake).on_job(job("hello")),
+            answered("hello", Err(DesktopError::Typing("no_route")))
+        );
+        assert!(fake.raised().is_empty() && fake.opened().is_empty());
+        // An order that is nothing but white space is not typed.
+        let fake = Arc::new(FakeRaiser::new().with_running(app).typing());
+        assert_eq!(
+            desktop_over(&fake).on_job(job(" \n ")),
+            answered(" \n ", Err(DesktopError::Typing("empty")))
+        );
+        assert!(fake.raised().is_empty());
+        assert_eq!(raise::order_line("a\r\nb\u{7}c"), "a b c");
+        assert!(raise::order_line(&"字".repeat(3000)).len() <= raise::TYPE_MAX);
     }
 
     /// A raise job reports what it came to, for the agent and app it named.
