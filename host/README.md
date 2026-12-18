@@ -703,7 +703,12 @@ deck the way hooks do, with one difference: **the deck only shows them**.
   session off the deck.
 - Every hook is answered `{}` within its two-second timeout. The deck never
   allows or denies anything for WorkBuddy, which keeps its own dialogs, and
-  no order is sent into it. A press does not bring WorkBuddy forward yet.
+  no order is sent into it.
+- A question puts one `Open app` card on the deck. A press brings WorkBuddy
+  forward on the session that asked, through its own link
+  (`workbuddy://chat/<session id>`), and by raising the app when the link
+  cannot be opened. WorkBuddy must be running: nothing is launched. The
+  session's next event takes the card off.
 - Sessions are agents of kind `other`, keyed `workbuddy:<session id>`, owned
   by the adapter's internal session (principal `adapter:workbuddy`).
 - Its row in Integrations and in `deckd care sources` is `workbuddy`;
@@ -716,6 +721,11 @@ deck the way hooks do, with one difference: **the deck only shows them**.
 WorkBuddy has no command to ask whether it loaded the hooks; the row's last
 event is the evidence that they run. `deckd integrations uninstall workbuddy`
 removes deckd's twelve groups and nothing else.
+
+In the app, WorkBuddy has a row on Integrations (Set Up, Repair, its switch),
+a row in Service → Check my setup while its hooks are installed, and a
+"WorkBuddy hooks" row on Footprint whose Remove… is that uninstall
+(`deckd care footprint` lists it as `workbuddy_hooks`).
 
 ## Grok Bot
 
