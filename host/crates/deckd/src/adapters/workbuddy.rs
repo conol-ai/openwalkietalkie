@@ -75,8 +75,9 @@ pub const MEMO_IDLE: Duration = Duration::from_secs(3600);
 pub const TITLE_MAX: usize = super::claude::TITLE_MAX;
 /// How much of a `session_id` names an agent with no `cwd`, in bytes.
 pub const ID_IN_NAME: usize = super::claude::ID_IN_NAME;
-/// WorkBuddy's program on Windows, by the name its windows are found under.
-pub const WINDOWS_APP: &str = "WorkBuddy.exe";
+/// WorkBuddy's program on Windows, by the name its windows are found under:
+/// `WorkBuddy.exe` is the launcher, which owns none (measured on 5.13.2).
+pub const WINDOWS_APP: &str = "WorkBuddy-app.exe";
 /// What an `Open app` card says when the event carries no words of its own.
 pub const ATTENTION: &str = "WorkBuddy needs your attention";
 /// The tools whose `PreToolUse` is a question to the operator.
@@ -811,11 +812,11 @@ mod tests {
     fn the_app_to_bring_forward_is_workbuddys_own() {
         assert_eq!(
             WorkBuddy::app_of(Some("bash.exe"), true).as_deref(),
-            Some("WorkBuddy.exe")
+            Some("WorkBuddy-app.exe")
         );
         assert_eq!(
             WorkBuddy::app_of(None, true).as_deref(),
-            Some("WorkBuddy.exe")
+            Some("WorkBuddy-app.exe")
         );
         assert_eq!(
             WorkBuddy::app_of(Some("com.example.workbuddy"), false).as_deref(),
@@ -837,7 +838,7 @@ mod tests {
         assert_eq!(
             app.as_deref(),
             Some(if cfg!(windows) {
-                "WorkBuddy.exe"
+                "WorkBuddy-app.exe"
             } else {
                 "com.example.workbuddy"
             })
