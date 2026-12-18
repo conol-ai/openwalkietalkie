@@ -170,7 +170,7 @@ pub fn hand_off_to(raiser: &dyn Raiser, app: &str, link: Option<&str>) -> Outcom
 
 /// How long an app is given, once it is in front, to show the session its
 /// link named and put the keyboard in its input box.
-pub const TYPE_SETTLE: Duration = Duration::from_millis(900);
+pub const TYPE_SETTLE: Duration = Duration::from_millis(1200);
 /// The longest order that is typed. A dictated order is a sentence or two;
 /// anything longer is cut rather than typed for seconds on end.
 pub const TYPE_MAX: usize = 2000;
@@ -189,7 +189,8 @@ pub fn order_line(text: &str) -> String {
 
 /// Deliver an order to an app that takes one only through its own window:
 /// bring it forward on the session (`hand_off_to`), give it [`TYPE_SETTLE`]
-/// (`settle`) to get there, then type the order and press Enter. Nothing is
+/// (`settle`) to get there, then click its input box, type the order and
+/// press Enter. Nothing is
 /// typed unless the app is running, came forward, and is still the window
 /// in front when the typing starts.
 ///
@@ -350,6 +351,15 @@ impl Raiser for WinRaiser {
     fn type_into(&self, app: &str, line: &str) -> Result<(), String> {
         if !crate::winwin::in_front(app) {
             return Err("another window is in front".into());
+        }
+        // Being in front is not having the keyboard in the input box: a
+        // WorkBuddy opened on a session by its link leaves the focus on the
+        // page, and the first order typed this way went nowhere. So the box
+        // is clicked first.
+        crate::winwin::click_composer()?;
+        std::thread::sleep(Duration::from_millis(200));
+        if !crate::winwin::in_front(app) {
+            return Err("another window took the front".into());
         }
         crate::winwin::type_line(line)
     }

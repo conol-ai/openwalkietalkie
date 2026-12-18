@@ -71,6 +71,28 @@ extern "system" {
     fn BringWindowToTop(window: Hwnd) -> i32;
     fn GetForegroundWindow() -> Hwnd;
     fn SendInput(count: u32, inputs: *const Input, size: i32) -> u32;
+    fn GetWindowRect(window: Hwnd, rect: *mut Rect) -> i32;
+    fn GetCursorPos(point: *mut Point) -> i32;
+    fn SetCursorPos(x: i32, y: i32) -> i32;
+    fn mouse_event(flags: u32, dx: u32, dy: u32, data: u32, extra: usize);
+}
+
+/// `RECT`: a window's edges on the screen.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// `POINT`.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Point {
+    x: i32,
+    y: i32,
 }
 
 unsafe extern "system" fn collect(window: Hwnd, param: isize) -> i32 {
@@ -215,6 +237,61 @@ fn send(inputs: &[Input]) -> Result<(), String> {
 #[must_use]
 pub fn in_front(app: &str) -> bool {
     foreground_app().is_some_and(|name| name.eq_ignore_ascii_case(app))
+}
+
+const MOUSEEVENTF_LEFTDOWN: u32 = 0x0002;
+const MOUSEEVENTF_LEFTUP: u32 = 0x0004;
+/// How far above a chat window's bottom edge its input box is clicked.
+const COMPOSER_FROM_BOTTOM: i32 = 100;
+
+/// Where the input box of a chat app's window is, for a click that puts the
+/// keyboard in it: a little above the bottom edge, left of the middle.
+///
+/// Measured on WorkBuddy 5.13.1, whose box sits 35 to 165 px above the
+/// bottom of the conversation pane at 100% scale and spans most of that
+/// pane. 45% across stays inside it with the task list shown or hidden and
+/// with the results panel open on the right, which the middle does not. A
+/// window too short to have a box that far up is clicked a sixth of its
+/// height from the bottom instead.
+#[must_use]
+pub fn composer_point(window: Rect) -> (i32, i32) {
+    let width = (window.right - window.left).max(0);
+    let height = (window.bottom - window.top).max(0);
+    let up = COMPOSER_FROM_BOTTOM.min(height / 6);
+    (window.left + width * 45 / 100, window.bottom - up)
+}
+
+/// Click the input box of the window in front ([`composer_point`]) and put
+/// the pointer back where it was. The caller has checked whose window that
+/// is ([`in_front`]).
+pub fn click_composer() -> Result<(), String> {
+    // SAFETY: reads the foreground window's rectangle and the pointer's
+    // place into locals, then asks the system to move and click the pointer.
+    unsafe {
+        let window = GetForegroundWindow();
+        if window.is_null() {
+            return Err("no window is in front".into());
+        }
+        let mut rect = Rect::default();
+        if GetWindowRect(window, &mut rect) == 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        let (x, y) = composer_point(rect);
+        let mut was = Point::default();
+        let had = GetCursorPos(&mut was) != 0;
+        if SetCursorPos(x, y) == 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        if had {
+            SetCursorPos(was.x, was.y);
+        }
+    }
+    Ok(())
 }
 
 /// One UTF-16 unit as a key event that carries the character itself, so
@@ -387,6 +464,41 @@ mod tests {
         }
         assert_eq!(virtual_key(0), Some((0x41, false)));
         assert_eq!(virtual_key(126), Some((0x26, true)));
+    }
+
+    /// The click that puts the keyboard in a chat window's input box lands
+    /// inside the box WorkBuddy 5.13.1 draws, at the sizes it was measured
+    /// at and with the window anywhere on the screen.
+    #[test]
+    fn the_composer_click_lands_in_the_input_box() {
+        // The window as it stood when the first typed order missed: 980 by
+        // 1150 at (940, 0), on a 1920 by 1200 screen. Its box ran from about
+        // x 1200 to 1893 and from y 976 to 1115, read off a screenshot.
+        let window = Rect {
+            left: 940,
+            top: 0,
+            right: 1920,
+            bottom: 1150,
+        };
+        let (x, y) = composer_point(window);
+        assert_eq!((x, y), (1381, 1050));
+        assert!((1200..1893).contains(&x) && (976..1115).contains(&y));
+        // It moves with the window, and stays inside a short one.
+        let moved = Rect {
+            left: -1200,
+            top: 300,
+            right: -200,
+            bottom: 1000,
+        };
+        assert_eq!(composer_point(moved), (-750, 900));
+        let short = Rect {
+            left: 0,
+            top: 0,
+            right: 600,
+            bottom: 300,
+        };
+        assert_eq!(composer_point(short), (270, 250));
+        assert_eq!(composer_point(Rect::default()), (0, 0));
     }
 
     #[test]
