@@ -699,8 +699,13 @@ deck the way hooks do, with one difference: **the deck only shows them**.
 
 - A prompt or a finished tool is `working`; a permission request, a question
   or an elicitation is `question`; `Stop` is `ready` with the reply;
-  `StopFailure` is `error`; the idle notice is `idle`; `SessionEnd` takes the
-  session off the deck.
+  `StopFailure` is `error`; the idle notice is `idle`. A turn you stop
+  yourself goes to `idle` and keeps the last real answer.
+- The prompt and each finished tool call are filed as messages, so the
+  deck's reader shows the conversation and not only its last line.
+- `SessionEnd` does not take the session off the deck: WorkBuddy sends it
+  half a minute after every turn. The newest three ended sessions stay, and
+  one not heard from for an hour goes.
 - Every hook is answered `{}` within its two-second timeout. The deck never
   allows or denies anything for WorkBuddy, which keeps its own dialogs, and
   no order is sent into it.
@@ -714,8 +719,10 @@ deck the way hooks do, with one difference: **the deck only shows them**.
 - Its row in Integrations and in `deckd care sources` is `workbuddy`;
   `deckd care source workbuddy off` (`[sources] workbuddy = false`) keeps its
   sessions off the deck without removing the hooks.
-- A session WorkBuddy closes without a `SessionEnd` (the app was killed)
-  stays listed: there is no process for the liveness poll to watch.
+- WorkBuddy blocks a prompt when any `UserPromptSubmit` hook runs past its
+  two-second timeout. deckd's helper gives up after 1.3 s for that reason;
+  another program's hook that times out still blocks the prompt, and the
+  session then reads `working` until its next event.
 
 `deckd integrations status workbuddy` reads the settings file alone, since
 WorkBuddy has no command to ask whether it loaded the hooks; the row's last

@@ -13,13 +13,14 @@
 //!
 //! | event | state |
 //! |---|---|
-//! | `UserPromptSubmit` | `working`, titled from the prompt |
-//! | `PostToolUse`, `PostToolUseFailure`, `PermissionDenied`, `ElicitationResult` | `working` |
+//! | `UserPromptSubmit` | `working`, titled from the prompt; the prompt is a message |
+//! | `PostToolUse`, `PostToolUseFailure` | `working`; the call is a row of the conversation |
+//! | `PermissionDenied`, `ElicitationResult` | `working` |
 //! | `PermissionRequest`, `Elicitation`, `PreToolUse` of a question tool, `Notification` (`permission_prompt`, `elicitation_dialog`) | `question` |
-//! | `Stop` | `ready`, with the reply |
+//! | `Stop` | `ready`, with the reply; `idle` and no reply for a turn the operator stopped |
 //! | `StopFailure` | `error` |
 //! | `Notification` (`idle_prompt`) | `idle` |
-//! | `SessionEnd` | the agent is released |
+//! | `SessionEnd` | the session stays, at rest if a turn was open |
 //!
 //! Three rules of its own:
 //!
@@ -33,12 +34,31 @@
 //!   "still working" is dropped; a question, a new prompt and the idle
 //!   notice are not. After that window the same event is believed, because
 //!   a turn WorkBuddy starts itself sends no `UserPromptSubmit`.
-//! - **A session that ended stays gone.** For [`ENDED`] after `SessionEnd`
-//!   nothing but a new prompt registers that session again.
+//! - **A session that ended stays on the deck.** WorkBuddy 5.13 sends
+//!   `SessionEnd` about half a minute after every turn and carries the same
+//!   conversation on under the same id at the next prompt, so releasing the
+//!   agent there took an answer off the deck before anyone had read it.
+//!   An ended session is kept with its reply; for [`ENDED`] nothing but a
+//!   new prompt wakes it. The newest [`ENDED_KEPT`] ended sessions stay,
+//!   and any session not heard from for [`MEMO_IDLE`] goes: WorkBuddy
+//!   reports no process for the liveness poll to watch, so this is the only
+//!   thing that ever takes one off.
 //!
-//! `Stop` does not run when the operator interrupts a turn, so the delayed
-//! `idle_prompt` notification is what takes an interrupted session back to
-//! `idle`.
+//! **The conversation is filed as it happens.** What was asked is a `user`
+//! message, each finished tool call a `tool` row (its input and result cut
+//! to [`TOOL_TEXT_MAX`]; a result as long as an image's bytes is named by
+//! its size), and the turn's last message the reply. That is all the hooks
+//! carry: the model's text between tool calls is in WorkBuddy's own
+//! transcript and is not read here.
+//!
+//! WorkBuddy runs `Stop` for a turn the operator stopped too, with
+//! `Interrupted by user` for a message. That is not an answer: the session
+//! goes to `idle` and the last real reply stays the reply.
+//!
+//! One thing no hook reports: a prompt WorkBuddy itself blocked (another
+//! program's `UserPromptSubmit` hook timing out blocks it) fires this hook
+//! and nothing after, so the session reads `working` until its next event
+//! or the hour is up.
 //!
 //! **A question points at WorkBuddy.** Each question puts one informational
 //! card on the deck whose only choice is `Open app`: a press hands off to
@@ -56,9 +76,10 @@
 //! are read into the plan and nowhere else; nothing here logs.
 use super::{pending, Adapter, HookCtx, HookOutput, HookPayload, Ingest};
 use deck_model::{
-    sanitize, AdapterKind, AgentId, AgentRegister, AgentState, AgentUpdate, Answer, AnswerCap,
-    Caps, CardClear, CardId, CardKind, CardSet, Choice, Deliver, Kind, OrderCap, Origin,
-    OriginKind, Principal, ReplySet, Request, SessionId, Terminal, TitleSource,
+    sanitize, workflow::ActivityStatus, AdapterKind, AgentId, AgentRegister, AgentState,
+    AgentUpdate, Answer, AnswerCap, Caps, CardClear, CardId, CardKind, CardSet, ChatRole, Choice,
+    Deliver, Kind, MessageMeta, OrderCap, Origin, OriginKind, Principal, ReplySet, Request,
+    SessionId, Terminal, TitleSource,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
@@ -69,8 +90,22 @@ use std::time::{Duration, Instant};
 pub const LATE: Duration = Duration::from_secs(3);
 /// How long after `SessionEnd` the session's other events are ignored.
 pub const ENDED: Duration = Duration::from_secs(30);
-/// A session's memo is dropped after this long without an event.
+/// A session not heard from for this long is taken off the deck: one that
+/// ended an hour ago, and one whose end was never reported.
 pub const MEMO_IDLE: Duration = Duration::from_secs(3600);
+/// How many ended sessions stay on the deck, newest first. WorkBuddy ends a
+/// session half a minute after every turn while the conversation stays open
+/// in the app, so an ended session is usually one whose answer has not been
+/// read yet.
+pub const ENDED_KEPT: usize = 3;
+/// A tool's input and its result, each cut to this many bytes in its row.
+pub const TOOL_TEXT_MAX: usize = 2048;
+/// A tool result longer than this is not text anybody reads on a deck (an
+/// image comes back as its encoded bytes): the row says how long it was.
+pub const TOOL_RESULT_SHOWN: usize = 16 * 1024;
+/// What WorkBuddy puts in `last_assistant_message` for a turn the operator
+/// stopped. It is not an answer, and it must not replace one.
+pub const INTERRUPTED: &str = "Interrupted by user";
 /// The prompt's share of a title, in bytes (the Claude adapter's).
 pub const TITLE_MAX: usize = super::claude::TITLE_MAX;
 /// How much of a `session_id` names an agent with no `cwd`, in bytes.
@@ -95,6 +130,11 @@ struct Memo {
     turn_ended: BTreeMap<String, Instant>,
     /// When each session ended.
     ended: BTreeMap<String, Instant>,
+    /// The sessions that ended and are still on the deck, by when they
+    /// ended ([`ENDED_KEPT`], [`MEMO_IDLE`]).
+    parked: BTreeMap<String, Instant>,
+    /// The state each session was last reported in.
+    state: BTreeMap<String, AgentState>,
     /// The sessions whose question has an `Open app` card asked for, so a
     /// second sign of the same question (WorkBuddy's own notification, a
     /// few seconds after the request) does not put a second one up.
@@ -102,6 +142,9 @@ struct Memo {
     /// That card, once the core has made it: what the session's next
     /// event that is not a question takes off the deck.
     open: BTreeMap<String, CardId>,
+    /// Counts reported events, for the id of a message whose payload
+    /// carries none of its own.
+    seq: u64,
 }
 
 /// The WorkBuddy normaliser. Cheap to share: the doors call it from every
@@ -193,27 +236,48 @@ impl WorkBuddy {
         }
     }
 
-    /// Age the memo: the windows that have closed, and the sessions not
-    /// heard from for [`MEMO_IDLE`].
-    fn prune(&self, now: Instant) {
+    /// Age the memo and say which sessions leave the deck with it: those
+    /// not heard from for [`MEMO_IDLE`], and the ended ones past the newest
+    /// [`ENDED_KEPT`]. Their agents are released by the plan this returns
+    /// into, since nothing else ever would: WorkBuddy reports no process
+    /// for the liveness poll to watch.
+    fn sweep(&self, now: Instant) -> Vec<Request> {
         let Ok(mut memo) = self.memo.lock() else {
-            return;
+            return Vec::new();
         };
         memo.ended
             .retain(|_, at| now.saturating_duration_since(*at) < ENDED);
-        let stale: Vec<String> = memo
+        let mut gone: Vec<String> = memo
             .touched
             .iter()
             .filter(|(_, at)| now.saturating_duration_since(**at) >= MEMO_IDLE)
             .map(|(id, _)| id.clone())
             .collect();
-        for id in stale {
-            memo.agents.remove(&id);
+        let mut parked: Vec<(Instant, String)> = memo
+            .parked
+            .iter()
+            .filter(|(id, _)| !gone.contains(id))
+            .map(|(id, at)| (*at, id.clone()))
+            .collect();
+        parked.sort();
+        let over = parked.len().saturating_sub(ENDED_KEPT);
+        gone.extend(parked.into_iter().take(over).map(|(_, id)| id));
+        let mut releases = Vec::new();
+        for id in gone {
+            if let Some(agent) = memo.agents.remove(&id) {
+                releases.push(Request::AgentRelease {
+                    agent,
+                    reason: Some("session_end".into()),
+                });
+            }
             memo.touched.remove(&id);
             memo.turn_ended.remove(&id);
             memo.asked.remove(&id);
             memo.open.remove(&id);
+            memo.parked.remove(&id);
+            memo.state.remove(&id);
         }
+        releases
     }
 
     /// The app a press on the session's `Open app` card brings forward
@@ -355,7 +419,112 @@ impl WorkBuddy {
         }
     }
 
-    /// What the turn left behind, for the reply on file.
+    /// Whether a `Stop` is the operator stopping the turn rather than the
+    /// turn finishing: WorkBuddy runs the hook either way, with a
+    /// `stop_reason` that says so or its own placeholder for a message.
+    fn interrupted(payload: &HookPayload) -> bool {
+        payload.event() == "Stop"
+            && (payload.str("stop_reason").is_some_and(|reason| {
+                let reason = reason.to_ascii_lowercase();
+                ["interrupt", "cancel", "abort"]
+                    .iter()
+                    .any(|word| reason.contains(word))
+            }) || payload
+                .str("last_assistant_message")
+                .is_some_and(|text| text.trim().eq_ignore_ascii_case(INTERRUPTED)))
+    }
+
+    /// One message of the session's conversation, as the deck's reader
+    /// lists it.
+    fn message(
+        id: String,
+        role: ChatRole,
+        activity: Option<ActivityStatus>,
+        text: String,
+    ) -> Request {
+        Request::Reply(ReplySet {
+            message: Some(MessageMeta {
+                summary: None,
+                images: Vec::new(),
+                activity,
+                runs: None,
+                plan: None,
+                id,
+                role,
+                streaming: false,
+            }),
+            agent: pending(),
+            text,
+            speak: false,
+            announce: None,
+            lane: None,
+        })
+    }
+
+    /// What the operator asked, as a message of the conversation. Keyed by
+    /// the turn (`generation_id`), so a hook WorkBuddy runs twice for one
+    /// prompt files one message.
+    fn prompt_message(payload: &HookPayload, session_id: &str, seq: u64) -> Option<Request> {
+        let text = sanitize::clean(payload.str("prompt")?);
+        if text.trim().is_empty() {
+            return None;
+        }
+        let id = match payload.str("generation_id") {
+            Some(turn) => format!("wb-user:{turn}"),
+            None => format!("wb-user:{session_id}:{seq}"),
+        };
+        Some(Self::message(id, ChatRole::User, None, text))
+    }
+
+    /// A tool call that finished, as a row of the conversation: its name,
+    /// how it ended, what it was given and what it said, each cut short. A
+    /// result too long to be read (an image's bytes) is named by its size.
+    fn tool_message(payload: &HookPayload, session_id: &str, seq: u64) -> Option<Request> {
+        let name = payload.str("tool_name")?;
+        let response = payload
+            .get("tool_response")
+            .or_else(|| payload.get("error"));
+        let failed = payload.event() == "PostToolUseFailure"
+            || response.is_some_and(|r| r["is_error"].as_bool() == Some(true));
+        let (status, activity) = if failed {
+            ("failed", ActivityStatus::Failed)
+        } else {
+            ("completed", ActivityStatus::Completed)
+        };
+        let input = payload
+            .get("tool_input")
+            .map(serde_json::Value::to_string)
+            .unwrap_or_default();
+        let result = match response {
+            None | Some(serde_json::Value::Null) => String::new(),
+            Some(serde_json::Value::String(text)) => text.clone(),
+            Some(other) => other.to_string(),
+        };
+        let result = if result.len() > TOOL_RESULT_SHOWN {
+            format!("({} bytes, not shown)", result.len())
+        } else {
+            sanitize::cut(&result, TOOL_TEXT_MAX)
+        };
+        let id = match payload
+            .str("tool_use_id")
+            .or_else(|| payload.str("call_id"))
+        {
+            Some(call) => format!("tool:{call}"),
+            None => format!("tool:{session_id}:{seq}"),
+        };
+        Some(Self::message(
+            id,
+            ChatRole::Tool,
+            Some(activity),
+            format!(
+                "**{name} · {status}**\n\n```json\n{}\n```\n\n{result}",
+                sanitize::cut(&input, TOOL_TEXT_MAX)
+            ),
+        ))
+    }
+
+    /// What the turn left behind, for the reply on file: a bare reply, which
+    /// is what the store reads the ready line from.
     fn reply(payload: &HookPayload) -> Option<Request> {
         let raw = match payload.event() {
             "Stop" => payload.str("last_assistant_message"),
@@ -400,79 +569,139 @@ impl Adapter for WorkBuddy {
 
     fn ingest(&self, payload: &HookPayload, ctx: &HookCtx) -> Ingest {
         let now = ctx.now();
-        self.prune(now);
+        // The sessions that leave the deck now go with whatever this event
+        // reports, or on their own when it reports nothing.
+        let mut plan = self.sweep(now);
+        let nothing = |plan: Vec<Request>| {
+            if plan.is_empty() {
+                Ingest::Nothing
+            } else {
+                Ingest::Report(plan)
+            }
+        };
         let Some(session_id) = payload.str("session_id") else {
-            return Ingest::Nothing;
+            return nothing(plan);
         };
         let event = payload.event();
         if event == "SessionEnd" {
-            // No register: a session never seen has no agent to release.
+            // Not a release. WorkBuddy ends a session about half a minute
+            // after each turn and carries the same conversation on under
+            // the same id at the next prompt, so the session stays on the
+            // deck with the answer it gave: at rest if a turn was still
+            // open, and off the deck once it is old or outnumbered
+            // (`sweep`).
             let Ok(mut memo) = self.memo.lock() else {
-                return Ingest::Nothing;
+                return nothing(plan);
             };
-            let agent = memo.agents.remove(session_id);
-            memo.touched.remove(session_id);
             memo.turn_ended.remove(session_id);
             memo.asked.remove(session_id);
-            memo.open.remove(session_id);
             memo.ended.insert(session_id.to_string(), now);
-            return match agent {
-                Some(agent) => Ingest::Report(vec![Request::AgentRelease {
-                    agent,
-                    reason: payload.str("reason").map(str::to_string),
-                }]),
-                None => Ingest::Nothing,
+            let card = memo.open.remove(session_id);
+            let Some(agent) = memo.agents.get(session_id).cloned() else {
+                // Never seen, or its register has not come back yet: when
+                // it does, `resolved` parks it.
+                return nothing(plan);
             };
+            memo.parked.insert(session_id.to_string(), now);
+            memo.touched.insert(session_id.to_string(), now);
+            let open = matches!(
+                memo.state.get(session_id),
+                Some(AgentState::Working | AgentState::Question)
+            );
+            if open {
+                memo.state.insert(session_id.to_string(), AgentState::Idle);
+                let mut rest = Self::update(AgentState::Idle, None);
+                super::address(&mut rest, &agent);
+                plan.push(rest);
+            }
+            if let Some(card) = card {
+                plan.push(Request::CardClear(CardClear {
+                    agent,
+                    card,
+                    delivered: false,
+                    reason: Some("session_end".into()),
+                }));
+            }
+            drop(memo);
+            // Parking it may have put an older one over the limit.
+            plan.extend(self.sweep(now));
+            return nothing(plan);
         }
         let Some((state, progress)) = state_of(payload) else {
-            return Ingest::Nothing;
+            return nothing(plan);
         };
+        // A turn the operator stopped is at rest, not ready: there is no
+        // answer, and its placeholder must not replace the last real one.
+        let interrupted = Self::interrupted(payload);
+        let state = if interrupted { AgentState::Idle } else { state };
         // A question asks for its card once; anything else takes the card
         // of the question before it off the deck.
-        let (ask, clear) = {
+        let (ask, clear, seq) = {
             // A poisoned memo must never cost an event: report it as it is.
             let Ok(mut memo) = self.memo.lock() else {
-                return Ingest::Nothing;
+                return nothing(plan);
             };
             if event == "UserPromptSubmit" {
                 memo.ended.remove(session_id);
                 memo.turn_ended.remove(session_id);
+                memo.parked.remove(session_id);
             } else {
                 if memo.ended.contains_key(session_id) {
-                    return Ingest::Nothing;
+                    return nothing(plan);
                 }
                 let late = memo
                     .turn_ended
                     .get(session_id)
                     .is_some_and(|at| now.saturating_duration_since(*at) < LATE);
                 if progress && late {
-                    return Ingest::Nothing;
+                    return nothing(plan);
                 }
-                match state {
-                    AgentState::Ready | AgentState::Error => {
-                        memo.turn_ended.insert(session_id.to_string(), now);
-                    }
-                    // The idle notice says nothing about a turn either way.
-                    AgentState::Idle => {}
-                    AgentState::Working | AgentState::Question => {
-                        memo.turn_ended.remove(session_id);
+                if interrupted {
+                    memo.turn_ended.insert(session_id.to_string(), now);
+                } else {
+                    match state {
+                        AgentState::Ready | AgentState::Error => {
+                            memo.turn_ended.insert(session_id.to_string(), now);
+                        }
+                        // The idle notice says nothing about a turn either way.
+                        AgentState::Idle => {}
+                        AgentState::Working | AgentState::Question => {
+                            memo.turn_ended.remove(session_id);
+                            // A session that carries on is not an ended one.
+                            memo.parked.remove(session_id);
+                        }
                     }
                 }
             }
             memo.touched.insert(session_id.to_string(), now);
+            memo.state.insert(session_id.to_string(), state);
+            memo.seq = memo.seq.wrapping_add(1);
+            let seq = memo.seq;
             if state == AgentState::Question {
-                (memo.asked.insert(session_id.to_string()), None)
+                (memo.asked.insert(session_id.to_string()), None, seq)
             } else {
                 memo.asked.remove(session_id);
-                (false, memo.open.remove(session_id))
+                (false, memo.open.remove(session_id), seq)
             }
         };
-        let mut plan = vec![Request::AgentRegister(Self::register(
+        plan.push(Request::AgentRegister(Self::register(
             payload, ctx, session_id,
-        ))];
+        )));
+        // The conversation, message by message, as far as the hooks carry
+        // it: what was asked and each tool call as it finishes. The answer
+        // is the bare reply below.
+        match event {
+            "UserPromptSubmit" => plan.extend(Self::prompt_message(payload, session_id, seq)),
+            "PostToolUse" | "PostToolUseFailure" => {
+                plan.extend(Self::tool_message(payload, session_id, seq));
+            }
+            _ => {}
+        }
         // The reply goes in before the state turns ready: the store speaks
         // the ready line from the reply on file the moment the state changes.
-        plan.extend(Self::reply(payload));
+        if !interrupted {
+            plan.extend(Self::reply(payload));
+        }
         plan.push(Self::update(state, Self::title(payload)));
         // After the state, as the Claude adapter does: clearing a question's
         // card first would restore the state the question interrupted.
@@ -513,10 +742,11 @@ impl Adapter for WorkBuddy {
             return;
         };
         if let Ok(mut memo) = self.memo.lock() {
+            memo.agents.insert(session.to_string(), agent.clone());
             // A plan runs behind its answer: a `SessionEnd` may have been
-            // read since, and its agent must not come back into the memo.
-            if !memo.ended.contains_key(session) {
-                memo.agents.insert(session.to_string(), agent.clone());
+            // read since, before there was an agent to park.
+            if let Some(at) = memo.ended.get(session).copied() {
+                memo.parked.entry(session.to_string()).or_insert(at);
             }
         }
     }
@@ -782,8 +1012,8 @@ mod tests {
             clears(&plan(&adapter, &idle, now + LATE).unwrap()),
             vec![CardId(8)]
         );
-        // An elicitation says what it asks, and a session's end forgets its
-        // card with it (the release takes the card).
+        // An elicitation says what it asks, and a session's end takes its
+        // card off and puts the open turn at rest.
         let elicit = payload(serde_json::json!({
             "hook_event_name": "Elicitation", "session_id": "w", "message": "Which branch?",
         }));
@@ -797,7 +1027,14 @@ mod tests {
         adapter.carded(&elicit, &card, CardId(9));
         adapter.resolved(&elicit, &AgentId("ag_1".into()));
         let end = plan(&adapter, &event("SessionEnd", "w"), now + LATE).unwrap();
-        assert!(matches!(end.as_slice(), [Request::AgentRelease { .. }]));
+        match end.as_slice() {
+            [Request::AgentUpdate(rest), Request::CardClear(clear)] => {
+                assert_eq!(rest.state, Some(AgentState::Idle));
+                assert_eq!(rest.agent, AgentId("ag_1".into()));
+                assert_eq!((clear.agent.0.as_str(), clear.card), ("ag_1", CardId(9)));
+            }
+            other => panic!("{other:?}"),
+        }
         adapter.carded(&elicit, &card, CardId(10));
         let back = plan(&adapter, &event("UserPromptSubmit", "w"), now + LATE).unwrap();
         assert!(
@@ -1017,45 +1254,255 @@ mod tests {
             state(&adapter, &event("PostToolUse", "b"), t0),
             Some(AgentState::Working)
         );
-        // `a` ends: its agent is released by id, and `b` is untouched.
+        // `a` ends with its turn finished: it stays as it is, and `b` is
+        // untouched.
         let end = payload(serde_json::json!({
-            "hook_event_name": "SessionEnd", "session_id": "a", "reason": "exit",
+            "hook_event_name": "SessionEnd", "session_id": "a", "reason": "other",
         }));
-        match plan(&adapter, &end, t0).unwrap().as_slice() {
-            [Request::AgentRelease { agent, reason }] => {
-                assert_eq!(agent, &a);
-                assert_eq!(reason.as_deref(), Some("exit"));
-            }
-            other => panic!("{other:?}"),
-        }
-        assert_eq!(adapter.agent(&event("Stop", "a")), None);
+        assert!(plan(&adapter, &end, t0).is_none(), "nothing to change");
+        assert_eq!(adapter.agent(&event("Stop", "a")), Some(a));
         assert_eq!(adapter.agent(&event("Stop", "b")), Some(b));
     }
 
-    /// A session that ended is not registered again by an event that was
-    /// already on its way; a new prompt under the same id is a session.
+    /// WorkBuddy ends a session half a minute after each turn and carries
+    /// the conversation on under the same id. So an end releases nothing:
+    /// the session stays on the deck with what it said, put at rest if a
+    /// turn was still open, and the next prompt picks it up again.
     #[test]
-    fn an_ended_session_stays_gone_until_it_is_prompted_again() {
+    fn an_ended_session_stays_on_the_deck_and_carries_on_at_the_next_prompt() {
         let adapter = WorkBuddy::default();
         let t0 = Instant::now();
-        // An end for a session never seen releases nothing.
+        let agent = AgentId("ag_1".into());
+        // An end for a session never seen has nothing to keep.
         assert!(plan(&adapter, &event("SessionEnd", "w"), t0).is_none());
         let prompt = event("UserPromptSubmit", "w");
-        assert!(plan(&adapter, &prompt, t0).is_some());
-        // The end is read before the prompt's own plan has run: the agent
-        // that plan resolves is not remembered.
-        assert!(plan(&adapter, &event("SessionEnd", "w"), t0).is_none());
-        adapter.resolved(&prompt, &AgentId("ag_1".into()));
-        assert_eq!(adapter.agent(&prompt), None);
-        for late in ["Stop", "PostToolUse", "PermissionRequest"] {
-            assert!(plan(&adapter, &event(late, "w"), t0).is_none(), "{late}");
-        }
-        // Once the window has passed the session's events are believed.
-        assert!(plan(&adapter, &event("Stop", "w"), t0 + ENDED).is_some());
-        // And a prompt is, at once.
-        assert!(plan(&adapter, &event("SessionEnd", "w"), t0 + ENDED).is_none());
         assert!(plan(&adapter, &prompt, t0 + ENDED).is_some());
-        assert!(plan(&adapter, &event("Stop", "w"), t0 + ENDED).is_some());
+        adapter.resolved(&prompt, &agent);
+        // Ended with the turn still open: at rest, by the agent's own id.
+        let ended = t0 + ENDED + Duration::from_secs(5);
+        match plan(&adapter, &event("SessionEnd", "w"), ended)
+            .unwrap()
+            .as_slice()
+        {
+            [Request::AgentUpdate(update)] => {
+                assert_eq!(update.agent, agent);
+                assert_eq!(update.state, Some(AgentState::Idle));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(adapter.agent(&prompt), Some(agent.clone()), "kept");
+        // What was already on its way does not wake it.
+        for late in ["Stop", "PostToolUse", "PermissionRequest"] {
+            assert!(plan(&adapter, &event(late, "w"), ended).is_none(), "{late}");
+        }
+        // A second end changes nothing, and the next prompt carries on as
+        // the same session.
+        assert!(plan(&adapter, &event("SessionEnd", "w"), ended).is_none());
+        let again = plan(&adapter, &prompt, ended + Duration::from_secs(60)).unwrap();
+        assert_eq!(register(&again).key.as_deref(), Some("workbuddy:w"));
+        assert_eq!(update(&again).state, Some(AgentState::Working));
+        assert_eq!(
+            state(
+                &adapter,
+                &event("Stop", "w"),
+                ended + Duration::from_secs(90)
+            ),
+            Some(AgentState::Ready)
+        );
+        // An end read before the prompt's own plan has run still keeps the
+        // agent that plan resolves, so it can be taken off later.
+        let other = event("UserPromptSubmit", "y");
+        assert!(plan(&adapter, &other, ended).is_some());
+        assert!(plan(&adapter, &event("SessionEnd", "y"), ended).is_none());
+        adapter.resolved(&other, &AgentId("ag_2".into()));
+        assert_eq!(adapter.agent(&other), Some(AgentId("ag_2".into())));
+    }
+
+    /// Ended sessions do not pile up: the newest three stay, and any
+    /// session not heard from for an hour goes, each released by its id in
+    /// the plan of whatever event comes next.
+    #[test]
+    fn ended_sessions_leave_the_deck_when_outnumbered_or_old() {
+        let adapter = WorkBuddy::default();
+        let t0 = Instant::now();
+        let releases = |plan: &[Request]| -> Vec<String> {
+            plan.iter()
+                .filter_map(|req| match req {
+                    Request::AgentRelease { agent, reason } => {
+                        assert_eq!(reason.as_deref(), Some("session_end"));
+                        Some(agent.0.clone())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        for (n, session) in ["s1", "s2", "s3", "s4"].into_iter().enumerate() {
+            let at = t0 + Duration::from_secs(n as u64 * 60);
+            let prompt = event("UserPromptSubmit", session);
+            let asked = plan(&adapter, &prompt, at).unwrap();
+            assert!(releases(&asked).is_empty(), "{session}");
+            adapter.resolved(&prompt, &AgentId(format!("ag_{session}")));
+            assert!(plan(&adapter, &event("Stop", session), at).is_some());
+            let ended = plan(&adapter, &event("SessionEnd", session), at + ENDED);
+            let gone = ended.map(|plan| releases(&plan)).unwrap_or_default();
+            if session == "s4" {
+                assert_eq!(gone, ["ag_s1"], "the oldest of four");
+            } else {
+                assert!(gone.is_empty(), "{session}: {gone:?}");
+            }
+        }
+        assert_eq!(adapter.agent(&event("Stop", "s1")), None);
+        assert!(adapter.agent(&event("Stop", "s2")).is_some());
+        // An hour on, the next event of any session takes the rest off
+        // ahead of its own report.
+        let later = t0 + Duration::from_secs(4 * 60) + MEMO_IDLE;
+        let next = plan(&adapter, &event("UserPromptSubmit", "z"), later).unwrap();
+        assert_eq!(releases(&next), ["ag_s2", "ag_s3", "ag_s4"]);
+        assert!(matches!(next[3], Request::AgentRegister(_)));
+        // And an event that itself reports nothing still carries them.
+        let adapter = WorkBuddy::default();
+        let prompt = event("UserPromptSubmit", "old");
+        assert!(plan(&adapter, &prompt, t0).is_some());
+        adapter.resolved(&prompt, &AgentId("ag_old".into()));
+        let quiet = event("PreCompact", "other");
+        assert_eq!(
+            releases(&plan(&adapter, &quiet, t0 + MEMO_IDLE).unwrap()),
+            ["ag_old"]
+        );
+    }
+
+    /// The conversation reaches the deck message by message: what was
+    /// asked, each tool call as it finishes, and the answer as the reply.
+    #[test]
+    fn the_prompt_the_tool_calls_and_the_answer_are_filed_as_messages() {
+        let adapter = WorkBuddy::default();
+        let now = Instant::now();
+        let messages = |plan: &[Request]| -> Vec<(Option<MessageMeta>, String)> {
+            plan.iter()
+                .filter_map(|req| match req {
+                    Request::Reply(reply) => Some((reply.message.clone(), reply.text.clone())),
+                    _ => None,
+                })
+                .collect()
+        };
+        // The shapes WorkBuddy 5.13.1 sends, with their own field names.
+        let turn = "01a2888c9df970e18b38e6f8587349e8";
+        let prompt = payload(serde_json::json!({
+            "session_id": "w", "cwd": "c:\\Users\\me\\WorkBuddy\\demo",
+            "hook_event_name": "UserPromptSubmit", "prompt": "continue your demo build work",
+            "is_internal_continuation": false, "permission_mode": "bypassPermissions",
+            "client": "WorkBuddy", "version": "5.13.1", "generation_id": turn,
+        }));
+        let asked = plan(&adapter, &prompt, now).unwrap();
+        let (meta, text) = messages(&asked).pop().expect("the prompt");
+        let meta = meta.expect("a message of the conversation");
+        assert_eq!(text, "continue your demo build work");
+        assert_eq!(meta.role, ChatRole::User);
+        assert_eq!(meta.id, format!("wb-user:{turn}"));
+        assert!(!meta.streaming);
+        assert_eq!(register(&asked).name, "demo");
+        // The same prompt reported twice is one message.
+        let twice = plan(&adapter, &prompt, now).unwrap();
+        assert_eq!(messages(&twice)[0].0.as_ref().unwrap().id, meta.id);
+        let edit = payload(serde_json::json!({
+            "session_id": "w", "hook_event_name": "PostToolUse", "tool_name": "Edit",
+            "tool_input": {"file_path": "src/main.cpp", "old_string": "a", "new_string": "b"},
+            "tool_response": "The file src/main.cpp has been updated.",
+            "call_id": "call_02", "tool_use_id": "call_02", "generation_id": turn,
+        }));
+        let (meta, text) = messages(&plan(&adapter, &edit, now).unwrap())
+            .pop()
+            .unwrap();
+        let meta = meta.unwrap();
+        assert_eq!(
+            (meta.role, meta.id.as_str()),
+            (ChatRole::Tool, "tool:call_02")
+        );
+        assert_eq!(meta.activity, Some(ActivityStatus::Completed));
+        assert!(text.starts_with("**Edit · completed**"), "{text}");
+        assert!(text.contains("src/main.cpp") && text.contains("has been updated"));
+        // An image comes back as its bytes: named by size, never filed.
+        let image = payload(serde_json::json!({
+            "session_id": "w", "hook_event_name": "PostToolUse", "tool_name": "ViewImage",
+            "tool_input": {"image_path": "shot_01.bmp"},
+            "tool_response": "A".repeat(92_144), "tool_use_id": "call_03",
+        }));
+        let (_, text) = messages(&plan(&adapter, &image, now).unwrap())
+            .pop()
+            .unwrap();
+        assert!(text.contains("(92144 bytes, not shown)"), "{}", text.len());
+        assert!(text.len() < 400, "{}", text.len());
+        // A failed call says so, whichever way WorkBuddy reports it.
+        let refused = payload(serde_json::json!({
+            "session_id": "w", "hook_event_name": "PostToolUse", "tool_name": "ViewImage",
+            "tool_input": {"image_path": "x.bmp"},
+            "tool_response": {"is_error": true, "tool_error_code": "not_found"},
+            "tool_use_id": "call_04",
+        }));
+        let (meta, text) = messages(&plan(&adapter, &refused, now).unwrap())
+            .pop()
+            .unwrap();
+        assert_eq!(meta.unwrap().activity, Some(ActivityStatus::Failed));
+        assert!(text.starts_with("**ViewImage · failed**"), "{text}");
+        let failure = payload(serde_json::json!({
+            "session_id": "w", "hook_event_name": "PostToolUseFailure", "tool_name": "Bash",
+            "tool_input": {"command": "make"}, "error": "exit 2",
+        }));
+        let (meta, text) = messages(&plan(&adapter, &failure, now).unwrap())
+            .pop()
+            .unwrap();
+        let meta = meta.unwrap();
+        assert_eq!(meta.activity, Some(ActivityStatus::Failed));
+        assert!(meta.id.starts_with("tool:w:"), "{}", meta.id);
+        assert!(text.contains("exit 2"));
+        // The answer is the bare reply, which the ready line is read from.
+        let stop = payload(serde_json::json!({
+            "session_id": "w", "hook_event_name": "Stop", "stop_hook_active": false,
+            "stop_reason": "completed", "last_assistant_message": "Done continuing the build.",
+            "generation_id": turn,
+        }));
+        let done = plan(&adapter, &stop, now).unwrap();
+        assert_eq!(
+            messages(&done),
+            vec![(None, "Done continuing the build.".to_string())]
+        );
+        assert_eq!(update(&done).state, Some(AgentState::Ready));
+    }
+
+    /// A turn the operator stopped is not an answer: WorkBuddy still runs
+    /// `Stop`, with its own placeholder for a message. The session goes to
+    /// rest and the last real reply stays the reply.
+    #[test]
+    fn an_interrupted_turn_is_at_rest_and_files_no_reply() {
+        let adapter = WorkBuddy::default();
+        let now = Instant::now();
+        assert!(plan(&adapter, &event("UserPromptSubmit", "w"), now).is_some());
+        for stop in [
+            serde_json::json!({"last_assistant_message": "Interrupted by user"}),
+            serde_json::json!({"last_assistant_message": " interrupted by user \n"}),
+            serde_json::json!({"stop_reason": "interrupted", "last_assistant_message": "half an ans"}),
+            serde_json::json!({"stop_reason": "user_cancelled"}),
+        ] {
+            let mut value = serde_json::json!({"hook_event_name": "Stop", "session_id": "w"});
+            for (key, field) in stop.as_object().unwrap() {
+                value[key] = field.clone();
+            }
+            let stopped = plan(&adapter, &payload(value.clone()), now).unwrap();
+            assert_eq!(update(&stopped).state, Some(AgentState::Idle), "{value}");
+            assert!(
+                !stopped.iter().any(|req| matches!(req, Request::Reply(_))),
+                "{value}"
+            );
+            // Its stragglers do not reopen it either.
+            assert!(plan(&adapter, &event("PostToolUse", "w"), now).is_none());
+            assert!(plan(&adapter, &event("UserPromptSubmit", "w"), now).is_some());
+        }
+        // An answer that merely mentions the words is an answer.
+        let real = payload(serde_json::json!({
+            "hook_event_name": "Stop", "session_id": "w", "stop_reason": "completed",
+            "last_assistant_message": "The build was interrupted by user input earlier; done now.",
+        }));
+        assert_eq!(state(&adapter, &real, now), Some(AgentState::Ready));
     }
 
     /// The quiet (`crate::dormancy`) drops every session and keeps the
@@ -1074,8 +1521,12 @@ mod tests {
         assert!(plan(&adapter, &prompt, t0).is_some());
         adapter.resolved(&prompt, &AgentId("ag_1".into()));
         assert!(adapter.agent(&prompt).is_some());
-        assert!(plan(&adapter, &event("UserPromptSubmit", "x"), t0 + MEMO_IDLE).is_some());
-        assert_eq!(adapter.agent(&prompt), None, "an hour without an event");
+        let next = plan(&adapter, &event("UserPromptSubmit", "x"), t0 + MEMO_IDLE).unwrap();
+        assert!(
+            matches!(&next[0], Request::AgentRelease { agent, .. } if agent.0 == "ag_1"),
+            "an hour without an event takes it off the deck: {next:?}"
+        );
+        assert_eq!(adapter.agent(&prompt), None);
         adapter.resolved(&prompt, &AgentId("ag_2".into()));
         adapter.reset();
         assert_eq!(adapter.agent(&prompt), None);
