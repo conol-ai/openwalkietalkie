@@ -11,6 +11,8 @@ pub struct FakeRaiser {
     running: Vec<String>,
     refusal: Option<String>,
     raised: Mutex<Vec<String>>,
+    link_refusal: Option<String>,
+    opened: Mutex<Vec<String>>,
 }
 
 impl FakeRaiser {
@@ -33,6 +35,19 @@ impl FakeRaiser {
         self
     }
 
+    /// Every link is refused with `why`.
+    #[must_use]
+    pub fn refusing_links(mut self, why: &str) -> FakeRaiser {
+        self.link_refusal = Some(why.to_string());
+        self
+    }
+
+    /// The links `open` was asked for, in order.
+    #[must_use]
+    pub fn opened(&self) -> Vec<String> {
+        self.opened.lock().map(|o| o.clone()).unwrap_or_default()
+    }
+
     /// The apps `raise` was asked for, in order.
     #[must_use]
     pub fn raised(&self) -> Vec<String> {
@@ -50,6 +65,16 @@ impl Raiser for FakeRaiser {
             raised.push(app.to_string());
         }
         match &self.refusal {
+            Some(why) => Err(why.clone()),
+            None => Ok(()),
+        }
+    }
+
+    fn open(&self, link: &str) -> Result<(), String> {
+        if let Ok(mut opened) = self.opened.lock() {
+            opened.push(link.to_string());
+        }
+        match &self.link_refusal {
             Some(why) => Err(why.clone()),
             None => Ok(()),
         }

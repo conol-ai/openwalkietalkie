@@ -49,8 +49,14 @@ pub const CMDS_CAPACITY: usize = 32;
 /// What the core asks the desktop side to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DesktopJob {
-    /// Bring `app` (a bundle identifier) forward for `agent`'s hand-off.
-    Raise { agent: AgentId, app: String },
+    /// Bring `app` (a bundle identifier) forward for `agent`'s hand-off;
+    /// through `link` when the session has one of its own, which opens
+    /// that session in the app (`raise::hand_off_to`).
+    Raise {
+        agent: AgentId,
+        app: String,
+        link: Option<String>,
+    },
     /// A Macropad key's keystroke, posted as it is (`keys::press`).
     Keystroke { keys: String },
     /// `perm.request{which:"accessibility"}`: read the grant, with macOS's
@@ -182,8 +188,8 @@ impl Desktop {
     /// Run one job.
     pub fn on_job(&mut self, job: DesktopJob) -> Vec<FromDesktop> {
         match job {
-            DesktopJob::Raise { agent, app } => {
-                let outcome = raise::hand_off(&*self.raiser, &app);
+            DesktopJob::Raise { agent, app, link } => {
+                let outcome = raise::hand_off_to(&*self.raiser, &app, link.as_deref());
                 vec![FromDesktop::Raised {
                     agent,
                     app: Some(app),
@@ -385,7 +391,67 @@ mod tests {
         DesktopJob::Raise {
             agent: agent(),
             app: app.into(),
+            link: None,
         }
+    }
+
+    /// A session with a link of its own is opened by it, in an app that is
+    /// already running; the app is raised as it is when the link cannot be
+    /// handed over, and nothing is opened for an app that is not running or
+    /// for a link this daemon did not build.
+    #[test]
+    fn a_session_link_opens_the_session_and_falls_back_to_the_app() {
+        let app = "WorkBuddy.exe";
+        let link = raise::workbuddy_link("e72af8c7-4fb6").unwrap();
+        assert_eq!(link, "workbuddy://chat/e72af8c7-4fb6");
+        let job = |link: &str| DesktopJob::Raise {
+            agent: agent(),
+            app: app.into(),
+            link: Some(link.into()),
+        };
+        let raised = |outcome| {
+            [FromDesktop::Raised {
+                agent: agent(),
+                app: Some(app.into()),
+                outcome,
+            }]
+        };
+        let fake = Arc::new(FakeRaiser::new().with_running(app));
+        let mut desktop = Desktop::with(fake.clone(), DesktopConfig::default());
+        assert_eq!(desktop.on_job(job(&link)), raised(Outcome::Raised));
+        assert_eq!(fake.opened(), vec![link.clone()]);
+        assert_eq!(fake.raised(), vec![app.to_string()]);
+        // The handler refuses: the app comes forward without the session.
+        let fake = Arc::new(
+            FakeRaiser::new()
+                .with_running(app)
+                .refusing_links("no handler"),
+        );
+        let mut desktop = Desktop::with(fake.clone(), DesktopConfig::default());
+        assert_eq!(desktop.on_job(job(&link)), raised(Outcome::Raised));
+        assert_eq!(fake.raised(), vec![app.to_string()]);
+        // Not running: nothing is launched, by a link either.
+        let fake = Arc::new(FakeRaiser::new());
+        let mut desktop = Desktop::with(fake.clone(), DesktopConfig::default());
+        assert_eq!(desktop.on_job(job(&link)), raised(Outcome::NotRunning));
+        assert!(fake.opened().is_empty() && fake.raised().is_empty());
+        // A link of any other shape is never handed to the system.
+        let fake = Arc::new(FakeRaiser::new().with_running(app));
+        let mut desktop = Desktop::with(fake.clone(), DesktopConfig::default());
+        for other in [
+            "https://example.com/",
+            "workbuddy://chat/a/../b",
+            "workbuddy://chat/a?x=1",
+            "workbuddy://chat/",
+            "workbuddy://settings",
+        ] {
+            assert!(!raise::valid_link(other), "{other}");
+            assert_eq!(desktop.on_job(job(other)), raised(Outcome::Raised));
+        }
+        assert!(fake.opened().is_empty(), "{:?}", fake.opened());
+        assert_eq!(raise::workbuddy_link(""), None);
+        assert_eq!(raise::workbuddy_link(&"a".repeat(129)), None);
+        assert_eq!(raise::workbuddy_link("a b"), None);
     }
 
     /// A raise job reports what it came to, for the agent and app it named.

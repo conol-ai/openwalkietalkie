@@ -40,6 +40,15 @@
 //! `idle_prompt` notification is what takes an interrupted session back to
 //! `idle`.
 //!
+//! **A question points at WorkBuddy.** Each question puts one informational
+//! card on the deck whose only choice is `Open app`: a press hands off to
+//! WorkBuddy (`crate::desktop::raise`), through the session's own link
+//! `workbuddy://chat/<session_id>` when WorkBuddy is running, so it comes
+//! forward on that session, and by raising the app when the link cannot be
+//! opened. Nothing is launched and nothing is answered: the dialog is
+//! WorkBuddy's. The session's next event that is not a question takes the
+//! card off.
+//!
 //! Sessions are keyed `workbuddy:<session_id>`: a resumed conversation that
 //! comes back under a new id is a new agent, as it is for Claude Code.
 //!
@@ -48,9 +57,10 @@
 use super::{pending, Adapter, HookCtx, HookOutput, HookPayload, Ingest};
 use deck_model::{
     sanitize, AdapterKind, AgentId, AgentRegister, AgentState, AgentUpdate, Answer, AnswerCap,
-    Caps, CardSet, Kind, OrderCap, Principal, ReplySet, Request, SessionId, TitleSource,
+    Caps, CardClear, CardId, CardKind, CardSet, Choice, Deliver, Kind, OrderCap, Origin,
+    OriginKind, Principal, ReplySet, Request, SessionId, Terminal, TitleSource,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -65,6 +75,10 @@ pub const MEMO_IDLE: Duration = Duration::from_secs(3600);
 pub const TITLE_MAX: usize = super::claude::TITLE_MAX;
 /// How much of a `session_id` names an agent with no `cwd`, in bytes.
 pub const ID_IN_NAME: usize = super::claude::ID_IN_NAME;
+/// WorkBuddy's program on Windows, by the name its windows are found under.
+pub const WINDOWS_APP: &str = "WorkBuddy.exe";
+/// What an `Open app` card says when the event carries no words of its own.
+pub const ATTENTION: &str = "WorkBuddy needs your attention";
 /// The tools whose `PreToolUse` is a question to the operator.
 pub const QUESTION_TOOLS: [&str; 3] = ["AskUserQuestion", "Elicitation", "ask_user_question"];
 
@@ -80,6 +94,13 @@ struct Memo {
     turn_ended: BTreeMap<String, Instant>,
     /// When each session ended.
     ended: BTreeMap<String, Instant>,
+    /// The sessions whose question has an `Open app` card asked for, so a
+    /// second sign of the same question (WorkBuddy's own notification, a
+    /// few seconds after the request) does not put a second one up.
+    asked: BTreeSet<String>,
+    /// That card, once the core has made it: what the session's next
+    /// event that is not a question takes off the deck.
+    open: BTreeMap<String, CardId>,
 }
 
 /// The WorkBuddy normaliser. Cheap to share: the doors call it from every
@@ -189,10 +210,27 @@ impl WorkBuddy {
             memo.agents.remove(&id);
             memo.touched.remove(&id);
             memo.turn_ended.remove(&id);
+            memo.asked.remove(&id);
+            memo.open.remove(&id);
         }
     }
 
-    fn register(payload: &HookPayload, session_id: &str) -> AgentRegister {
+    /// The app a press on the session's `Open app` card brings forward
+    /// (`crate::desktop::raise`). On Windows that is WorkBuddy's own
+    /// program by name: the helper's walk there finds the shell the hook
+    /// ran in, not the app. Elsewhere it is whatever the helper found, the
+    /// bundle identifier every process WorkBuddy starts inherits; none
+    /// found is none known, and the press then says so on the deck.
+    #[must_use]
+    pub fn app_of(helper: Option<&str>, windows: bool) -> Option<String> {
+        if windows {
+            Some(WINDOWS_APP.to_string())
+        } else {
+            helper.map(str::to_string)
+        }
+    }
+
+    fn register(payload: &HookPayload, ctx: &HookCtx, session_id: &str) -> AgentRegister {
         let cwd = payload.str("cwd").map(posix_cwd);
         AgentRegister {
             // The deck draws no WorkBuddy mark: `other` is the kind every
@@ -207,15 +245,19 @@ impl WorkBuddy {
             // session that is still open.
             pid: None,
             pid_kind: None,
-            terminal: None,
+            terminal: Self::app_of(ctx.app.as_deref(), cfg!(windows)).map(|app| Terminal {
+                app: Some(app),
+                ..Terminal::default()
+            }),
             // An adapter's agents live by hook events, never by a lease.
             lease_ttl_s: 0,
-            // Shown, never steered: no answer goes back through a hook, no
-            // order is typed into the app, and nothing brings it forward.
+            // Shown, never steered: no answer goes back through a hook and
+            // no order is typed into the app. A press can bring WorkBuddy
+            // forward, to the session itself (`Core::hand_off`).
             caps: Caps {
                 answer: AnswerCap::None,
                 order: OrderCap::None,
-                focus: false,
+                focus: true,
                 transcribe: Default::default(),
             },
             slot_hint: None,
@@ -263,6 +305,53 @@ impl WorkBuddy {
             _ => return None,
         };
         (!text.trim().is_empty()).then_some((text, source))
+    }
+
+    /// The card a question puts on the deck: informational, with the one
+    /// choice that brings WorkBuddy forward to the session, where the
+    /// dialog itself is. It answers nothing.
+    fn focus_card(payload: &HookPayload) -> CardSet {
+        let (text, kind) = match payload.event() {
+            "PermissionRequest" => (
+                Self::title(payload).map(|(text, _)| text),
+                OriginKind::Permission,
+            ),
+            "PreToolUse" => (None, OriginKind::Question),
+            "Elicitation" => (
+                payload.str("message").map(sanitize::text),
+                OriginKind::Elicitation,
+            ),
+            _ => (
+                payload.str("message").map(sanitize::text),
+                if payload.str("notification_type") == Some("elicitation_dialog") {
+                    OriginKind::Elicitation
+                } else {
+                    OriginKind::Permission
+                },
+            ),
+        };
+        CardSet {
+            agent: pending(),
+            id: None,
+            kind: CardKind::Q,
+            text: text
+                .filter(|text| !text.trim().is_empty())
+                .unwrap_or_else(|| ATTENTION.to_string()),
+            choices: vec![Choice {
+                label: deck_model::OPEN_APP[0].to_string(),
+                detail: None,
+            }],
+            rec: Some(0),
+            free_text: false,
+            deliver: Deliver::Focus,
+            timeout_s: None,
+            origin: Origin {
+                kind,
+                tool: payload.str("tool_name").map(str::to_string),
+                request_id: None,
+                group: None,
+            },
+        }
     }
 
     /// What the turn left behind, for the reply on file.
@@ -323,6 +412,8 @@ impl Adapter for WorkBuddy {
             let agent = memo.agents.remove(session_id);
             memo.touched.remove(session_id);
             memo.turn_ended.remove(session_id);
+            memo.asked.remove(session_id);
+            memo.open.remove(session_id);
             memo.ended.insert(session_id.to_string(), now);
             return match agent {
                 Some(agent) => Ingest::Report(vec![Request::AgentRelease {
@@ -335,7 +426,9 @@ impl Adapter for WorkBuddy {
         let Some((state, progress)) = state_of(payload) else {
             return Ingest::Nothing;
         };
-        {
+        // A question asks for its card once; anything else takes the card
+        // of the question before it off the deck.
+        let (ask, clear) = {
             // A poisoned memo must never cost an event: report it as it is.
             let Ok(mut memo) = self.memo.lock() else {
                 return Ingest::Nothing;
@@ -366,13 +459,52 @@ impl Adapter for WorkBuddy {
                 }
             }
             memo.touched.insert(session_id.to_string(), now);
-        }
-        let mut plan = vec![Request::AgentRegister(Self::register(payload, session_id))];
+            if state == AgentState::Question {
+                (memo.asked.insert(session_id.to_string()), None)
+            } else {
+                memo.asked.remove(session_id);
+                (false, memo.open.remove(session_id))
+            }
+        };
+        let mut plan = vec![Request::AgentRegister(Self::register(
+            payload, ctx, session_id,
+        ))];
         // The reply goes in before the state turns ready: the store speaks
         // the ready line from the reply on file the moment the state changes.
         plan.extend(Self::reply(payload));
         plan.push(Self::update(state, Self::title(payload)));
+        // After the state, as the Claude adapter does: clearing a question's
+        // card first would restore the state the question interrupted.
+        if let Some(card) = clear {
+            plan.push(Request::CardClear(CardClear {
+                agent: pending(),
+                card,
+                delivered: false,
+                reason: Some("moved_on".into()),
+            }));
+        }
+        if ask {
+            plan.push(Request::CardSet(Self::focus_card(payload)));
+        }
         Ingest::Report(plan)
+    }
+
+    /// The `Open app` card the plan made, kept so the session's next event
+    /// can take it off. A card made after its question was already over (the
+    /// plan ran behind a later event) is kept too, and goes with the event
+    /// after that.
+    fn carded(&self, payload: &HookPayload, cmd: &CardSet, card: CardId) {
+        let Some(session) = payload.str("session_id") else {
+            return;
+        };
+        if cmd.deliver != Deliver::Focus {
+            return;
+        }
+        if let Ok(mut memo) = self.memo.lock() {
+            if !memo.ended.contains_key(session) {
+                memo.open.insert(session.to_string(), card);
+            }
+        }
     }
 
     fn resolved(&self, payload: &HookPayload, agent: &AgentId) {
@@ -556,7 +688,7 @@ mod tests {
         assert_eq!((register.pid, register.pid_kind), (None, None));
         assert_eq!(register.caps.answer, AnswerCap::None);
         assert_eq!(register.caps.order, OrderCap::None);
-        assert!(!register.caps.focus);
+        assert!(register.caps.focus, "a press brings WorkBuddy forward");
         let update = update(&plan);
         assert_eq!(update.state, Some(AgentState::Working));
         assert_eq!(
@@ -566,6 +698,150 @@ mod tests {
         assert_eq!(update.title_source, Some(TitleSource::Prompt));
         assert_eq!(adapter.principal().to_string(), "adapter:workbuddy");
         assert_eq!(adapter.client(), "adapter:workbuddy");
+    }
+
+    /// A question puts one `Open app` card up, however many signs of it
+    /// arrive, and the session's next event that is not a question takes
+    /// it off; the card answers nothing.
+    #[test]
+    fn a_question_puts_one_open_app_card_up_and_the_next_event_takes_it_off() {
+        let adapter = WorkBuddy::default();
+        let now = Instant::now();
+        let cards = |plan: &[Request]| -> Vec<CardSet> {
+            plan.iter()
+                .filter_map(|req| match req {
+                    Request::CardSet(card) => Some(card.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let clears = |plan: &[Request]| -> Vec<CardId> {
+            plan.iter()
+                .filter_map(|req| match req {
+                    Request::CardClear(clear) => Some(clear.card),
+                    _ => None,
+                })
+                .collect()
+        };
+        let prompt = plan(&adapter, &event("UserPromptSubmit", "w"), now).unwrap();
+        assert!(cards(&prompt).is_empty() && clears(&prompt).is_empty());
+        let ask = payload(serde_json::json!({
+            "hook_event_name": "PermissionRequest", "session_id": "w",
+            "tool_name": "Bash", "tool_input": {"command": "cargo test"},
+        }));
+        let asked = plan(&adapter, &ask, now).unwrap();
+        let card = match cards(&asked).as_slice() {
+            [card] => card.clone(),
+            other => panic!("one card, not {other:?}"),
+        };
+        assert_eq!(card.text, "Bash: cargo test");
+        assert_eq!(card.deliver, Deliver::Focus);
+        assert_eq!(card.kind, CardKind::Q);
+        assert_eq!(
+            card.choices,
+            vec![Choice {
+                label: "Open app".into(),
+                detail: None
+            }]
+        );
+        assert_eq!(card.origin.kind, OriginKind::Permission);
+        assert_eq!(card.origin.tool.as_deref(), Some("Bash"));
+        assert!(matches!(asked.last(), Some(Request::CardSet(_))), "last");
+        adapter.carded(&ask, &card, CardId(7));
+        // WorkBuddy's own notice of the same dialog, six seconds later.
+        let notice = payload(serde_json::json!({
+            "hook_event_name": "Notification", "session_id": "w",
+            "notification_type": "permission_prompt", "message": "WorkBuddy needs permission",
+        }));
+        let again = plan(&adapter, &notice, now).unwrap();
+        assert!(cards(&again).is_empty() && clears(&again).is_empty());
+        // The tool ran: the card goes, after the state.
+        let ran = plan(&adapter, &event("PostToolUse", "w"), now).unwrap();
+        assert_eq!(clears(&ran), vec![CardId(7)]);
+        assert!(matches!(ran.last(), Some(Request::CardClear(_))));
+        assert!(clears(&plan(&adapter, &event("Stop", "w"), now).unwrap()).is_empty());
+        // A question with no words of its own says where to look, and a
+        // card made after its question was over goes with the next event.
+        let question = payload(serde_json::json!({
+            "hook_event_name": "PreToolUse", "session_id": "w",
+            "tool_name": "AskUserQuestion",
+        }));
+        let asked = plan(&adapter, &question, now + LATE).unwrap();
+        let card = cards(&asked).pop().expect("a card");
+        assert_eq!(card.text, ATTENTION);
+        assert_eq!(card.origin.kind, OriginKind::Question);
+        let stop = plan(&adapter, &event("Stop", "w"), now + LATE).unwrap();
+        assert!(clears(&stop).is_empty(), "not made yet");
+        adapter.carded(&question, &card, CardId(8));
+        let idle = payload(serde_json::json!({
+            "hook_event_name": "Notification", "session_id": "w",
+            "notification_type": "idle_prompt",
+        }));
+        assert_eq!(
+            clears(&plan(&adapter, &idle, now + LATE).unwrap()),
+            vec![CardId(8)]
+        );
+        // An elicitation says what it asks, and a session's end forgets its
+        // card with it (the release takes the card).
+        let elicit = payload(serde_json::json!({
+            "hook_event_name": "Elicitation", "session_id": "w", "message": "Which branch?",
+        }));
+        let card = cards(&plan(&adapter, &elicit, now + LATE).unwrap())
+            .pop()
+            .unwrap();
+        assert_eq!(
+            (card.text.as_str(), card.origin.kind),
+            ("Which branch?", OriginKind::Elicitation)
+        );
+        adapter.carded(&elicit, &card, CardId(9));
+        adapter.resolved(&elicit, &AgentId("ag_1".into()));
+        let end = plan(&adapter, &event("SessionEnd", "w"), now + LATE).unwrap();
+        assert!(matches!(end.as_slice(), [Request::AgentRelease { .. }]));
+        adapter.carded(&elicit, &card, CardId(10));
+        let back = plan(&adapter, &event("UserPromptSubmit", "w"), now + LATE).unwrap();
+        assert!(
+            clears(&back).is_empty(),
+            "nothing of the ended session is kept"
+        );
+    }
+
+    /// The app a press raises: WorkBuddy's own program on Windows, what the
+    /// helper found elsewhere, and nothing where it found nothing.
+    #[test]
+    fn the_app_to_bring_forward_is_workbuddys_own() {
+        assert_eq!(
+            WorkBuddy::app_of(Some("bash.exe"), true).as_deref(),
+            Some("WorkBuddy.exe")
+        );
+        assert_eq!(
+            WorkBuddy::app_of(None, true).as_deref(),
+            Some("WorkBuddy.exe")
+        );
+        assert_eq!(
+            WorkBuddy::app_of(Some("com.example.workbuddy"), false).as_deref(),
+            Some("com.example.workbuddy")
+        );
+        assert_eq!(WorkBuddy::app_of(None, false), None);
+        let adapter = WorkBuddy::default();
+        let ctx = HookCtx {
+            app: Some("com.example.workbuddy".into()),
+            ..HookCtx::default()
+        };
+        let Ingest::Report(plan) = adapter.ingest(&event("UserPromptSubmit", "w"), &ctx) else {
+            panic!("a report");
+        };
+        let app = register(&plan)
+            .terminal
+            .as_ref()
+            .and_then(|t| t.app.clone());
+        assert_eq!(
+            app.as_deref(),
+            Some(if cfg!(windows) {
+                "WorkBuddy.exe"
+            } else {
+                "com.example.workbuddy"
+            })
+        );
     }
 
     /// A Windows folder names the session by its last component, and a

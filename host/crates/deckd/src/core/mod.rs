@@ -119,6 +119,19 @@ pub(crate) fn handoff_app(agent: &deck_model::Agent) -> Option<String> {
         .filter(|id| crate::hook::app::valid_bundle_id(id))
 }
 
+/// The link that opens `agent`'s own session in its app, for the one kind
+/// of session that has one: a WorkBuddy session, by the session id its
+/// hooks registered it under (`workbuddy:<id>`), and only when the WorkBuddy
+/// adapter owns it — a connected app that names an agent that way gets no
+/// link opened on its behalf.
+pub(crate) fn handoff_link(agent: &deck_model::Agent) -> Option<String> {
+    if agent.owner.principal != deck_model::Principal::Adapter(deck_model::AdapterKind::WorkBuddy) {
+        return None;
+    }
+    let id = agent.session.key.as_deref()?.strip_prefix("workbuddy:")?;
+    crate::desktop::raise::workbuddy_link(id)
+}
+
 /// `data.card` as a card id (`card.cleared`, `card.snoozed`, …).
 fn event_card(event: &Event) -> Option<CardId> {
     serde_json::from_value(event.data.get("card")?.clone()).ok()
@@ -2669,9 +2682,10 @@ impl Core {
             });
             return;
         };
+        let link = handoff_link(found);
         if self
             .desktop
-            .send_or_return(DesktopJob::Raise { agent, app })
+            .send_or_return(DesktopJob::Raise { agent, app, link })
             .is_some()
         {
             tracing::warn!("core->desktop full; a hand-off is dropped");
@@ -6929,9 +6943,77 @@ mod tests {
             Ok(DesktopJob::Raise {
                 agent: agent.clone(),
                 app: "com.mitchellh.ghostty".into(),
+                link: None,
             })
         );
         assert!(jobs.try_recv().is_err(), "once");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A WorkBuddy session's hand-off carries the link that opens that very
+    /// session, built from the id its hooks registered it under; nobody
+    /// else's agent gets one, whatever its key says.
+    #[test]
+    fn a_workbuddy_sessions_hand_off_carries_its_session_link() {
+        use deck_model::{AdapterKind, Kind, Terminal};
+        let dir = temp("handoff-workbuddy");
+        let (mut c, _ops, _lines, _debug) = detached(&dir);
+        let (desktop, jobs, _answers) = DesktopHandle::detached();
+        c.set_desktop(desktop);
+        let t0 = Instant::now();
+        link(&mut c, t0);
+        let register = |c: &mut Core, kind: AdapterKind, session: u64, key: &str| {
+            let principal = Principal::Adapter(kind);
+            let session = SessionId(session);
+            if c.sessions.get(session).is_none() {
+                c.sessions
+                    .open_internal(session, principal.clone(), "adapter", t0);
+            }
+            let mut reg = testkit::register(key, Some(key));
+            reg.kind = Kind::Other;
+            reg.caps.focus = true;
+            reg.terminal = Some(Terminal {
+                app: Some("WorkBuddy.exe".into()),
+                ..Terminal::default()
+            });
+            let result = c
+                .api_call(principal, session, false, Request::AgentRegister(reg), t0)
+                .unwrap();
+            serde_json::from_value::<AgentId>(result["agent"].clone()).unwrap()
+        };
+        let mine = register(
+            &mut c,
+            AdapterKind::WorkBuddy,
+            93,
+            "workbuddy:e72af8c7-4fb6",
+        );
+        let odd = register(&mut c, AdapterKind::WorkBuddy, 93, "workbuddy:a/../b");
+        let theirs = register(&mut c, AdapterKind::Claude, 94, "workbuddy:borrowed");
+        let snapshot = c.store.snapshot().clone();
+        assert_eq!(
+            handoff_link(&snapshot.agents[&mine]).as_deref(),
+            Some("workbuddy://chat/e72af8c7-4fb6")
+        );
+        assert_eq!(handoff_link(&snapshot.agents[&odd]), None);
+        assert_eq!(handoff_link(&snapshot.agents[&theirs]), None);
+        c.hand_off(mine.clone());
+        assert_eq!(
+            jobs.try_recv(),
+            Ok(DesktopJob::Raise {
+                agent: mine,
+                app: "WorkBuddy.exe".into(),
+                link: Some("workbuddy://chat/e72af8c7-4fb6".into()),
+            })
+        );
+        c.hand_off(theirs.clone());
+        assert_eq!(
+            jobs.try_recv(),
+            Ok(DesktopJob::Raise {
+                agent: theirs,
+                app: "WorkBuddy.exe".into(),
+                link: None,
+            })
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -6978,6 +7060,7 @@ mod tests {
             Ok(DesktopJob::Raise {
                 agent,
                 app: "dev.zed.Zed".into(),
+                link: None,
             })
         );
         std::fs::remove_dir_all(dir).unwrap();

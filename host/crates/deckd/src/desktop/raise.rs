@@ -30,6 +30,13 @@ pub trait Raiser: Send + Sync + std::fmt::Debug {
     fn running(&self, app: &str) -> bool;
     /// Bring a running `app` forward, or say why not.
     fn raise(&self, app: &str) -> Result<(), String>;
+    /// Hand `link`, a session's own link ([`valid_link`]), to the system's
+    /// handler for its scheme, which opens that session in its app. A
+    /// platform with no handler to ask says so.
+    fn open(&self, link: &str) -> Result<(), String> {
+        let _ = link;
+        Err("no link handler on this platform".into())
+    }
     /// For the log.
     fn name(&self) -> &'static str;
 }
@@ -83,6 +90,70 @@ pub fn hand_off(raiser: &dyn Raiser, app: &str) -> Outcome {
     match raiser.raise(app) {
         Ok(()) => Outcome::Raised,
         Err(why) => Outcome::Refused(why),
+    }
+}
+
+/// The scheme and path of a WorkBuddy session's link: WorkBuddy's own task
+/// notifications open `workbuddy://chat/<session id>`, with the session id
+/// its hooks report.
+pub const WORKBUDDY_LINK: &str = "workbuddy://chat/";
+
+/// The link that opens WorkBuddy session `id` in WorkBuddy, for an id that
+/// is a plain token: 1 to 128 ASCII letters, digits, `-` and `_`. The id is
+/// a hook payload's, and the link becomes an argument of another program.
+#[must_use]
+pub fn workbuddy_link(id: &str) -> Option<String> {
+    let plain = (1..=128).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    plain.then(|| format!("{WORKBUDDY_LINK}{id}"))
+}
+
+/// Whether `link` is one [`workbuddy_link`] builds: the only kind a raiser
+/// may hand to the system.
+#[must_use]
+pub fn valid_link(link: &str) -> bool {
+    link.strip_prefix(WORKBUDDY_LINK)
+        .and_then(workbuddy_link)
+        .is_some_and(|built| built == link)
+}
+
+/// [`hand_off`] for a session that has a link of its own: the link opens
+/// that very session, and the app is still only ever *raised*. The app must
+/// be running first, as for any hand-off: nothing is launched, and an app
+/// started by its link comes up on an empty page instead of the session.
+/// When the link cannot be handed over, the app is brought forward as it is.
+#[must_use]
+pub fn hand_off_to(raiser: &dyn Raiser, app: &str, link: Option<&str>) -> Outcome {
+    let Some(link) = link.filter(|link| valid_link(link)) else {
+        return hand_off(raiser, app);
+    };
+    if !raiser.running(app) {
+        return Outcome::NotRunning;
+    }
+    match raiser.open(link) {
+        Ok(()) => {
+            // The app answers its own link by coming forward; asking as
+            // well costs nothing when it already has, and its refusal does
+            // not undo a link that was delivered.
+            if let Err(why) = raiser.raise(app) {
+                tracing::debug!(
+                    app,
+                    why,
+                    "the session link was opened; the raise after it was refused"
+                );
+            }
+            Outcome::Raised
+        }
+        Err(why) => {
+            tracing::debug!(
+                app,
+                why,
+                "the session link was not opened; raising the app instead"
+            );
+            hand_off(raiser, app)
+        }
     }
 }
 
@@ -143,6 +214,13 @@ impl Raiser for MacRaiser {
         }
     }
 
+    fn open(&self, link: &str) -> Result<(), String> {
+        if !valid_link(link) {
+            return Err("not a session link".into());
+        }
+        run_open(&[link])
+    }
+
     fn name(&self) -> &'static str {
         "launchservices"
     }
@@ -157,8 +235,16 @@ fn open_b(app: &str) -> Result<(), String> {
     if !crate::hook::app::valid_bundle_id(app) {
         return Err("not a bundle identifier".into());
     }
+    run_open(&["-b", app])
+}
+
+/// `/usr/bin/open <args>`, with nothing on its standard streams, killed
+/// after [`RAISE_BUDGET`]. Every caller has checked what it passes.
+#[cfg(target_os = "macos")]
+fn run_open(args: &[&str]) -> Result<(), String> {
+    use std::process::{Command, Stdio};
     let mut child = Command::new("/usr/bin/open")
-        .args(["-b", app])
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -194,6 +280,31 @@ impl Raiser for WinRaiser {
 
     fn raise(&self, app: &str) -> Result<(), String> {
         crate::winwin::raise(app)
+    }
+
+    /// Through the shell's own protocol handler (`url.dll`), with no
+    /// console window and no command interpreter between: the link is the
+    /// one argument, and it is a checked one.
+    fn open(&self, link: &str) -> Result<(), String> {
+        use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        if !valid_link(link) {
+            return Err("not a session link".into());
+        }
+        let status = Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", link])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| format!("the link handler did not start: {e}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("the link handler {status}"))
+        }
     }
 
     fn name(&self) -> &'static str {

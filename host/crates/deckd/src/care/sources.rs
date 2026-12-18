@@ -428,8 +428,9 @@ impl Ledger {
             sessions,
             unit: "sessions",
             last_event_at: self.last_event(&Source::WorkBuddy),
-            // Report-only: nothing brings a WorkBuddy session forward yet.
-            handoff: Some("none"),
+            // A press on a session's `Open app` card brings WorkBuddy
+            // forward, on that session where its link can be opened.
+            handoff: Some("app"),
             hooks: Some(crate::integrations::workbuddy::EVENTS.len()),
             stale: None,
             does: None,
@@ -1284,7 +1285,7 @@ mod tests {
             &json!({
                 "id": "workbuddy", "kind": "tool", "name": "WorkBuddy", "enabled": true,
                 "state": null, "on_deck": 1, "sessions": 1, "unit": "sessions",
-                "last_event_at": c.store.ts(t0), "handoff": "none", "hooks": 12,
+                "last_event_at": c.store.ts(t0), "handoff": "app", "hooks": 12,
                 "stale": null, "does": null,
             })
         );

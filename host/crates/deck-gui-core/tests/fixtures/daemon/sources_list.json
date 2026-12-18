@@ -71,7 +71,7 @@
       "sessions": 1,
       "unit": "sessions",
       "last_event_at": "2026-11-11T10:00:40.000Z",
-      "handoff": "none",
+      "handoff": "app",
       "hooks": 12,
       "stale": null,
       "does": null
