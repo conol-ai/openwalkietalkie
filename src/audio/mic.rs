@@ -72,7 +72,7 @@ async fn capture(
     let mut deadline = started + Duration::from_secs(u64::from(limit_s.max(1)));
     // START goes out before the DMA is armed: waiting on a full queue here
     // must not cost the ring.
-    let mut budget = codec::RecordingBudget::new(codec::REC_READY);
+    let mut budget = codec::RecordingBudget::new();
     if !local {
         let mut first = start(stream);
         if recording {
@@ -92,21 +92,22 @@ async fn capture(
                 embassy_time::Timer::after_millis(20).await;
             }
             let ack = voice::ACK.load(Ordering::Acquire);
-            if !matches!(ack, codec::REC_READY | codec::REC_READY_24) {
-                let end = [codec::RECORD_END, stream, 0, codec::END_ERROR, 0, 0, 0, 0];
-                if let Some(f) = Frame::new(&end) {
+            if ack != codec::REC_READY {
+                let mut end = [0u8; codec::RECORD_END_LEN];
+                let n = codec::record_end_frame(stream, 0, codec::END_ERROR, 0, &mut end);
+                if let Some(f) = Frame::new(&end[..n]) {
                     push(link, f).await;
                 }
                 voice::RECORD_KEY.store(u16::MAX, Ordering::Release);
                 voice::CAPTURING.store(false, Ordering::Release);
-                voice::record_state(if ack == codec::REC_ERROR {
-                    Recording::Interrupted
-                } else {
-                    Recording::NeedsApp
+                voice::record_state(match ack {
+                    codec::REC_ERROR => Recording::Interrupted,
+                    codec::REC_NO_SPACE => Recording::DiskFull,
+                    _ => Recording::NeedsApp,
                 });
                 return;
             }
-            budget = codec::RecordingBudget::new(ack);
+            budget = codec::RecordingBudget::new();
             voice::record_state(Recording::Active);
         }
     }
@@ -114,7 +115,10 @@ async fn capture(
 
     let mut state = codec::State::default();
     let mut seq: u8 = 0;
-    let mut sent_samples = 0u32;
+    // Samples captured for a recording, a dropped frame's too: END says how
+    // long the WAV is once the host has filled the gaps with silence.
+    let mut captured = 0u32;
+    let mut lost_run = 0u8;
     let mut pcm = [0i16; codec::FRAME_SAMPLES];
     let (mut dropped, mut overruns) = (0u32, 0u32);
     let mut peak = 0i16;
@@ -185,18 +189,22 @@ async fn capture(
                 let n = codec::audio_frame(stream, seq, &mut state, &pcm[..samples], &mut bytes);
                 if recording {
                     bytes[0] = codec::RECORD_AUDIO;
-                    sent_samples += samples as u32;
+                    captured += samples as u32;
                 }
                 seq = seq.wrapping_add(1);
                 // Never wait for the link here: the PDM ring would overrun.
                 // A full queue means the link is too slow; the frame is lost
-                // and the host hears the gap in `seq`.
+                // and the host hears the gap in `seq`. A recording survives
+                // up to RECORD_MAX_GAP lost frames in a row.
                 if let Some(frame) = Frame::new(&bytes[..n]) {
                     if MIC_FRAMES[link.index()].try_send(frame).is_err() {
                         dropped += 1;
-                        if recording {
+                        lost_run = lost_run.saturating_add(1);
+                        if recording && lost_run > codec::RECORD_MAX_GAP {
                             break codec::END_ERROR;
                         }
+                    } else {
+                        lost_run = 0;
                     }
                 }
             }
@@ -217,13 +225,14 @@ async fn capture(
             }
         }
     };
-    let mut end = [0u8; 8];
-    let mut n = codec::end_frame(stream, seq, reason, &mut end);
+    let mut end = [0u8; codec::RECORD_END_LEN];
+    let n = if recording {
+        codec::record_end_frame(stream, seq, reason, captured, &mut end)
+    } else {
+        codec::end_frame(stream, seq, reason, &mut end)
+    };
     session.stop().await;
     if recording {
-        end[0] = codec::RECORD_END;
-        end[4..].copy_from_slice(&sent_samples.to_le_bytes());
-        n = end.len();
         voice::record_state(Recording::Saving);
     }
     if let Some(frame) = Frame::new(&end[..n]).filter(|_| !local) {
@@ -234,25 +243,23 @@ async fn capture(
         voice::bench::finish();
     }
     if recording {
-        for _ in 0..100 {
-            if !matches!(
-                voice::ACK.load(Ordering::Acquire),
-                codec::REC_READY | codec::REC_READY_24
-            ) || !voice::subscribed(link)
-            {
-                break;
-            }
+        // The host syncs the whole WAV before its final ACK.
+        let wait = Duration::from_millis(u64::from(codec::record_save_wait_ms(captured)));
+        let until = Instant::now() + wait;
+        while voice::ACK.load(Ordering::Acquire) == codec::REC_READY
+            && voice::subscribed(link)
+            && Instant::now() < until
+        {
             embassy_time::Timer::after_millis(20).await;
         }
-        voice::record_state(
-            if matches!(reason, codec::END_RELEASE | codec::END_LIMIT)
-                && voice::ACK.load(Ordering::Acquire) == codec::REC_SAVED
-            {
+        let ack = voice::ACK.load(Ordering::Acquire);
+        voice::record_state(match ack {
+            codec::REC_SAVED if matches!(reason, codec::END_RELEASE | codec::END_LIMIT) => {
                 Recording::Saved
-            } else {
-                Recording::Interrupted
-            },
-        );
+            }
+            codec::REC_NO_SPACE => Recording::DiskFull,
+            _ => Recording::Interrupted,
+        });
         voice::RECORD_KEY.store(u16::MAX, Ordering::Release);
     }
     voice::CAPTURING.store(false, Ordering::Release);

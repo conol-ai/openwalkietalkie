@@ -15,6 +15,8 @@ fn labels(ui: &UiState) -> (&'static str, &'static str, u32) {
         Interrupted => ("Recording interrupted", "Retry", theme::AMBER),
         Busy => ("Mic busy", "Retry", theme::AMBER),
         NeedsApp => ("Connect App", "Retry", theme::AMBER),
+        DiskFull => ("Computer disk full", "Retry", theme::AMBER),
+        NoMic => ("No microphone", "", theme::GRAY),
         Idle if !ui.deck.host_present => ("Connect App", "Start", theme::GRAY),
         Idle => ("Ready to record", "Start", theme::GREEN),
     }
@@ -22,7 +24,7 @@ fn labels(ui: &UiState) -> (&'static str, &'static str, u32) {
 
 pub fn draw(band: &mut Band, ui: &UiState) {
     band.fill(kit::rgb(theme::CANVAS));
-    kit::header(band, ui.tr("Recording"), kit::header_right(ui, kit::HeaderRight::Text("24 h")));
+    kit::header(band, ui.tr("Recording"), kit::header_right(ui, kit::HeaderRight::Text(ui.tr("24 h"))));
     let (status, action, color) = labels(ui);
     kit::outline(band, Rect::new(207, 103, 66, 66), 33, color, 2);
     kit::dot(band, 240, 136, 16, color);
@@ -51,9 +53,8 @@ mod tests {
         ui.reset();
         for language in crate::ui::i18n::Language::ALL {
             ui.language = language;
-            for state in [Recording::Idle, Recording::Active, Recording::Opening,
-                Recording::Saving, Recording::Saved, Recording::Interrupted,
-                Recording::NeedsApp, Recording::Busy] {
+            assert!(font::measure(Font::Label, ui.tr("24 h")) <= 80, "{language:?} 24 h");
+            for state in Recording::ALL {
                 ui.recording = state;
                 for online in [false, true] {
                     ui.deck.host_present = online;
@@ -63,5 +64,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn every_recording_state_round_trips_through_its_byte() {
+        for state in Recording::ALL {
+            assert_eq!(Recording::from_u8(state as u8), state);
+        }
+        assert_eq!(Recording::from_u8(200), Recording::Idle);
     }
 }

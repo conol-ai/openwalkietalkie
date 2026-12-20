@@ -402,8 +402,10 @@ fn decode_recording(
             audio.clear();
             audio.extend(
                 raw[..n]
-                    .chunks_exact(2)
-                    .map(|p| f32::from(i16::from_le_bytes([p[0], p[1]])) / 32768.),
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|p| f32::from(i16::from_le_bytes(*p)) / 32768.),
             );
             let text = run(&mut state, &audio, &decode, None)?;
             if !text.is_empty() {

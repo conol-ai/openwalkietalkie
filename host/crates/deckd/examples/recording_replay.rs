@@ -24,7 +24,7 @@ fn start(deck: &FakeDeck) -> u8 {
     codec::start_frame(1, &mut first);
     first[0] = codec::RECORD_START;
     deck.notify(&first);
-    ack(deck, codec::REC_READY_24)
+    ack(deck, codec::REC_READY)
 }
 
 fn files(dir: &Path, suffix: &str) -> Vec<PathBuf> {
@@ -50,8 +50,6 @@ fn main() {
     let hours = 24u32;
     fs::create_dir_all(dir).unwrap();
     assert!(files(dir, ".wav").is_empty() && files(dir, ".part").is_empty());
-    // Simulate an older App writing its persisted selection before START.
-    fs::write(dir.join("limit-hours"), "8").unwrap();
     let markers: Vec<Vec<i16>> = args[2..]
         .iter()
         .map(|p| {
@@ -67,7 +65,7 @@ fn main() {
     link.enable_recordings(dir.to_owned());
     deck.attach(codec::MAX_FRAME, None);
     let ready = start(&deck);
-    let mut budget = codec::RecordingBudget::new(ready);
+    let mut budget = codec::RecordingBudget::new();
     assert_eq!(budget.end_reason(true, ready, 0, false), None);
     assert_eq!(
         budget.end_reason(false, ready, 0, false),
@@ -85,7 +83,7 @@ fn main() {
         budget.end_reason(true, ready, 10, true),
         Some(codec::END_RELEASE)
     );
-    let total = codec::recording_samples(ready);
+    let total = codec::RECORDING_SAMPLES;
     let rate = codec::RATE_HZ;
     let positions = [rate, total / 2 + rate, total - rate * 7];
     let mut offset = 0;
@@ -124,10 +122,6 @@ fn main() {
         if new / rate != offset / rate {
             ack(&deck, ready);
             checkpoints += 1;
-        }
-        if new == 8 * 3600 * rate {
-            assert_eq!(budget.end_reason(true, codec::REC_READY, 0, false), None);
-            println!("legacy limit-hours=8; startup ACK={ready}; still recording at {new} samples");
         }
         offset = new;
     }
@@ -186,7 +180,7 @@ fn main() {
     );
     println!("disconnect partial=320 samples; reconnect and manual stop=320 samples; PTT events=0");
     start(&deck);
-    silent[2] = 7;
+    silent[2] = codec::RECORD_MAX_GAP + 1;
     deck.notify(&silent[..full]);
     ack(&deck, codec::REC_ERROR);
     start(&deck);

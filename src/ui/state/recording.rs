@@ -6,7 +6,25 @@ use crate::ui::layout::Rect;
 pub const ACTION: Rect = Rect::new(56, 262, 368, 84);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Recording { Idle, Opening, Active, Saving, Saved, Interrupted, NeedsApp, Busy }
+pub enum Recording {
+    Idle, Opening, Active, Saving, Saved, Interrupted, NeedsApp, Busy,
+    /// The host had no disk space for it (`REC_NO_SPACE`).
+    DiskFull,
+    /// This board has no microphone (the LilyGo dev board).
+    NoMic,
+}
+
+impl Recording {
+    pub const ALL: [Recording; 10] = [
+        Recording::Idle, Recording::Opening, Recording::Active, Recording::Saving,
+        Recording::Saved, Recording::Interrupted, Recording::NeedsApp, Recording::Busy,
+        Recording::DiskFull, Recording::NoMic,
+    ];
+
+    pub fn from_u8(value: u8) -> Self {
+        Self::ALL.into_iter().find(|s| *s as u8 == value).unwrap_or(Recording::Idle)
+    }
+}
 
 fn activate(ui: &UiState, out: &mut Update) {
     if ui.recording != Recording::Saving {

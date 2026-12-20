@@ -127,20 +127,20 @@ fn timed_switch(dir: &Path) {
     let mut usb = link.usb_port();
     ble.attach(codec::MAX_FRAME, None);
     ble.notify(&START);
-    ble_ack(&ble, codec::REC_READY_24);
+    ble_ack(&ble, codec::REC_READY);
     attach(&mut usb);
     let mut expected = Vec::new();
     let started = Instant::now();
     let mut last = started;
     let mut worst = Duration::ZERO;
-    let mut budget = codec::RecordingBudget::new(codec::REC_READY_24);
+    let mut budget = codec::RecordingBudget::new();
     let mut checkpoints = 0;
     for i in 0..600 {
         let n = budget.take(320);
         assert_eq!(
             budget.end_reason(
                 true,
-                codec::REC_READY_24,
+                codec::REC_READY,
                 last.elapsed().as_millis() as u32,
                 false
             ),
@@ -157,7 +157,7 @@ fn timed_switch(dir: &Path) {
                 usb.detach(None);
                 attach(&mut usb);
             }
-            ble_ack(&ble, codec::REC_READY_24);
+            ble_ack(&ble, codec::REC_READY);
             worst = worst.max(last.elapsed());
             last = Instant::now();
             checkpoints += 1;
@@ -169,7 +169,7 @@ fn timed_switch(dir: &Path) {
     }
     assert!(started.elapsed() >= Duration::from_secs(12) && worst < Duration::from_secs(5));
     assert_eq!(
-        budget.end_reason(true, codec::REC_READY_24, 0, true),
+        budget.end_reason(true, codec::REC_READY, 0, true),
         Some(codec::END_RELEASE)
     );
     ble.notify(&end(600u16 as u8, 192000));
@@ -189,8 +189,8 @@ fn owners_and_disconnect(dir: &Path) {
     // Both ports use the same 8-bit stream ID.
     ble.notify(&START);
     usb.on_report(&report(&START));
-    ble_ack(&ble, codec::REC_READY_24);
-    usb_ack(&mut usb, codec::REC_READY_24);
+    ble_ack(&ble, codec::REC_READY);
+    usb_ack(&mut usb, codec::REC_READY);
     let mut from_ble = Vec::new();
     let mut from_usb = Vec::new();
     ble.notify(&tone(0, 320, &mut from_ble));
@@ -226,7 +226,7 @@ fn usb_disconnect(dir: &Path) {
     let mut usb = link.usb_port();
     attach(&mut usb);
     usb.on_report(&report(&START));
-    usb_ack(&mut usb, codec::REC_READY_24);
+    usb_ack(&mut usb, codec::REC_READY);
     let mut complete = Vec::new();
     usb.on_report(&report(&tone(0, 110, &mut complete)));
     usb.on_report(&report(&end(1, 110)));
@@ -234,7 +234,7 @@ fn usb_disconnect(dir: &Path) {
     check_wav(dir, false, &complete);
 
     usb.on_report(&report(&START));
-    usb_ack(&mut usb, codec::REC_READY_24);
+    usb_ack(&mut usb, codec::REC_READY);
     ble.attach(codec::MAX_FRAME, None);
     let mut partial = Vec::new();
     for seq in 0..5 {

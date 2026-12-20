@@ -127,19 +127,19 @@ pub fn audio_link() -> Option<Link> {
     Link::PREFERENCE.into_iter().find(|link| subscribed(*link))
 }
 
+/// A device recording (`mic`, `docs/deck-protocol.md` "Device recordings"):
+/// one capture of up to 24 hours, started and stopped on the Recording face.
 pub const RECORD_MODE: u8 = 0x80;
 static RECORD_STATE: AtomicU8 = AtomicU8::new(Recording::Idle as u8);
 pub static RECORD_STOP: AtomicBool = AtomicBool::new(false);
+/// The host's last RECORD_ACK result for the live recording, and when.
 pub static ACK: AtomicU8 = AtomicU8::new(0);
 pub static ACK_MS: AtomicU32 = AtomicU32::new(0);
 pub static RECORD_KEY: AtomicU16 = AtomicU16::new(u16::MAX);
 pub fn record_state(s: Recording) { RECORD_STATE.store(s as u8, Ordering::Release); }
 
 pub fn recording_status() -> Recording {
-    use Recording::*;
-    let value = RECORD_STATE.load(Ordering::Acquire);
-    [Opening, Active, Saving, Saved, Interrupted, NeedsApp, Busy].into_iter()
-        .find(|s| *s as u8 == value).unwrap_or(Idle)
+    Recording::from_u8(RECORD_STATE.load(Ordering::Acquire))
 }
 
 pub fn toggle_recording(online: bool) {
@@ -149,6 +149,8 @@ pub fn toggle_recording(online: bool) {
             record_state(Recording::Saving);
         }
         Recording::Saving => {}
+        // The LilyGo dev board has no microphone (`board`): no `mic` task.
+        _ if !cfg!(feature = "hw-a") => record_state(Recording::NoMic),
         _ if !online || audio_link().is_none() => record_state(Recording::NeedsApp),
         _ if CAPTURING.load(Ordering::Acquire) => record_state(Recording::Busy),
         _ => {
