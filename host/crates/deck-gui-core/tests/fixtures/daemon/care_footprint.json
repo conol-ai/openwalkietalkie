@@ -76,6 +76,13 @@
       "bytes": null,
       "count": null,
       "present": true
+    },
+    {
+      "id": "workbuddy_hooks",
+      "path": "/Users/you/.workbuddy/settings.json",
+      "bytes": null,
+      "count": null,
+      "present": false
     }
   ],
   "total_bytes": 2142803723

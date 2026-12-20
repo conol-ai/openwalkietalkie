@@ -152,6 +152,9 @@ impl MacVerifier {
 /// Which `[trust]` requirement the peer's signature satisfied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Requirement {
+    // Nothing satisfies it where there is no signature or ancestry to
+    // check (`satisfies` answers `None` there).
+    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
     Gui,
     Dev,
 }

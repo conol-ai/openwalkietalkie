@@ -366,6 +366,7 @@ pub fn party_name(target: &str) -> &str {
         "claude" => "Claude Code",
         "codex" => "Codex CLI",
         "codex-desktop" => "Codex Desktop",
+        "workbuddy" => "WorkBuddy",
         "gemini" => "Gemini CLI",
         "claude-desktop" => "Claude Desktop",
         other => other,

@@ -11,7 +11,7 @@
     "source/main/src/audio_bindings.cohdl": "03df763177f9b48455299d6f42acd1da5d603b4da500a55305dac28e3509dfd7",
     "source/main/src/button_parts.cohdl": "d569644da046cd3a32c5b09a040360c7b2fdcaa6625941adc62663c2fdf38cc9",
     "source/main/src/controls.cohdl": "f626976fd0943820ff47f2436fc301ae68faee2fdc50b83e565badb74cf17092",
-    "source/main/src/display_parts.cohdl": "6f66e9842a8d4c0948a99f103de336050100c4fd9305ac07d00e28edbabd9cb4",
+    "source/main/src/display_parts.cohdl": "419e91bba98a0e03921283f9f83997df2cc43b7f798d183513391d90c6e64cf4",
     "source/main/src/encoder_fpc.cohdl": "5e979b49a8ed1abe05846664814866884d3ff1cfda755cf1cb156466226f6552",
     "source/main/src/main.cohdl": "9523f0f6b1fa7a87ae1ef7119814a262c0ae2c5afe510cb52729b2fdd586da4c",
     "source/main/src/mcu.cohdl": "ab6f895aa3e334179c2f424c314064afdf4d520e31286750244d049f6f732b9c",

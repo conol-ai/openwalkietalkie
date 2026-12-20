@@ -139,6 +139,8 @@ pub mod ic {
     pub const VOLUME: &str = "icons/volume-loud.svg";
     pub const WIDGET: &str = "icons/widget.svg";
     pub const WIFI_OFF: &str = "icons/wifi-off.svg";
+    /// The WorkBuddy row's mark: this app's own drawing, not Tencent's logo.
+    pub const WORKBUDDY: &str = "icons/workbuddy-mark.svg";
 }
 
 /// The brand tile beside the app's name, by asset path (see

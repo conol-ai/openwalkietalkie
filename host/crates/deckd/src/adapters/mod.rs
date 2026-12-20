@@ -42,6 +42,7 @@ pub mod claude;
 pub mod codex;
 pub mod rt;
 pub mod settle;
+pub mod workbuddy;
 
 use crate::config::Config;
 use arc_swap::ArcSwap;
@@ -492,6 +493,10 @@ pub struct Adapters {
     pub claude: claude::Claude,
     /// Claude asks waiting out their settle window (`settle`).
     pub settle: settle::Settle,
+    /// WorkBuddy: report-only, on the same plan layer as Claude.
+    pub workbuddy: workbuddy::WorkBuddy,
+    /// The WorkBuddy transcripts being followed (`crate::workbuddy_chat`).
+    pub(crate) workbuddy_transcripts: crate::workbuddy_chat::Watches,
 }
 
 impl Default for Adapters {
@@ -516,6 +521,8 @@ impl Adapters {
             order: Arc::new(tokio::sync::Mutex::new(())),
             claude: claude::Claude::default(),
             settle: settle::Settle::default(),
+            workbuddy: workbuddy::WorkBuddy::default(),
+            workbuddy_transcripts: Default::default(),
         }
     }
 

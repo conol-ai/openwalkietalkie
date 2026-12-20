@@ -467,7 +467,7 @@ pub struct TtsRequest {
 pub enum TtsChunk {
     /// Interleaved samples in [`TtsJob::format`].
     Pcm(Vec<f32>),
-    /// AVSpeech's zero-`frameLength` buffer: the utterance is over.
+    /// The utterance is over. All PCM has been sent.
     End,
     Error(String),
 }

@@ -144,6 +144,7 @@ impl Source {
     pub const CLAUDE_CHANNELS: &'static str = "claude_channels";
     pub const CODEX: &'static str = "codex";
     pub const GROKBOT: &'static str = "grokbot";
+    pub const WORKBUDDY: &'static str = "workbuddy";
     pub const T3: &'static str = "t3";
     /// The prefix of a connected app's id.
     pub const APP_PREFIX: &'static str = "app:";
@@ -351,12 +352,15 @@ impl Checks {
 /// setup. `keychain` is the Keychain item that holds the cloud voice's key
 /// on a Mac, listed with what goes with Uninstall, before the logs. The
 /// service lists the other nine in this order, then the launcher, then the
-/// Keychain item; one from before them names fewer.
-pub const FOOTPRINT_IDS: [&str; 11] = [
+/// Keychain item; one from before them names fewer. `workbuddy_hooks` is
+/// this app's hooks in WorkBuddy's settings, listed with the other tools'
+/// and served last.
+pub const FOOTPRINT_IDS: [&str; 12] = [
     "service",
     "claude_plugin",
     "codex_hooks",
     "codex_desktop",
+    "workbuddy_hooks",
     "stt",
     "kokoro",
     "firmware",
@@ -436,6 +440,8 @@ pub mod keys {
     pub const CODEX_DAEMON: &str = "codex.daemon";
     /// Grok Bot's switch.
     pub const GROKBOT: &str = "grokbot.enabled";
+    /// WorkBuddy's hooks on the deck.
+    pub const WORKBUDDY: &str = "sources.workbuddy";
     /// The older pause, for the hooks alone.
     pub const HOOKS_ENABLED: &str = "hooks.enabled";
 }
@@ -579,6 +585,9 @@ pub struct SourcesConfig {
     pub stt_companion: Option<bool>,
     /// `grokbot.enabled`: Grok Bot's own switch.
     pub grokbot: Option<bool>,
+    /// `sources.workbuddy`. `None` from a service that has no WorkBuddy
+    /// source.
+    pub workbuddy: Option<bool>,
 }
 
 impl SourcesConfig {
@@ -592,6 +601,7 @@ impl SourcesConfig {
             apps_paused: strings(table("sources").get("apps_paused")),
             codex_daemon: flag("codex", "daemon"),
             grokbot: flag("grokbot", "enabled"),
+            workbuddy: flag("sources", "workbuddy"),
             hooks_enabled: flag("hooks", "enabled"),
             // `[voice]` is published flat, its subtables' keys dotted.
             stt_companion: flag("voice", "stt.companion"),
@@ -795,7 +805,7 @@ mod tests {
             "absent is not present"
         );
         assert_eq!(footprint.total_bytes, Some(0));
-        assert_eq!(FOOTPRINT_IDS.len(), 11);
+        assert_eq!(FOOTPRINT_IDS.len(), 12);
     }
 
     #[test]

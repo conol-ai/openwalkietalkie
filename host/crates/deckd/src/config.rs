@@ -1492,6 +1492,10 @@ pub struct Sources {
     /// it at the next `integrations.repair claude`, and a Claude session at
     /// its next start.
     pub claude_channels: Option<bool>,
+    /// WorkBuddy: the hooks `deckd integrations install workbuddy` writes.
+    /// On unless switched off; with nothing installed no hook arrives and
+    /// the switch decides nothing.
+    pub workbuddy: bool,
     /// The connected apps paused one by one, by the name `sources.list`
     /// shows them under: the `client.name` they connect with, or their
     /// principal (`uid:501`, `token:<name>`) when they give none.
@@ -1504,6 +1508,7 @@ impl Default for Sources {
             paused: false,
             claude: true,
             claude_channels: None,
+            workbuddy: true,
             apps_paused: Vec::new(),
         }
     }
@@ -1524,12 +1529,13 @@ impl Sources {
     }
 
     /// Whether the hook doors answer `cli` (the `<cli>` of `hooks.<cli>`):
-    /// no CLI while everything is paused, and neither of Claude's two doors
-    /// while Claude Code is switched off.
+    /// no CLI while everything is paused, neither of Claude's two doors
+    /// while Claude Code is switched off, and not WorkBuddy's while it is.
     #[must_use]
     pub fn hooks_answer(&self, cli: &str) -> bool {
         match cli {
             "claude" | "claude_statusline" => self.claude_live(),
+            "workbuddy" => self.workbuddy && !self.paused,
             _ => !self.paused,
         }
     }
@@ -2088,6 +2094,7 @@ mod tests {
             "sources.paused",
             "sources.claude",
             "sources.claude_channels",
+            "sources.workbuddy",
             "sources.apps_paused",
         ] {
             assert!(is_hot(key), "{key}");
@@ -2103,11 +2110,26 @@ mod tests {
         assert!(!paused.sources.claude_live());
         assert!(paused.sources.app_paused("Conol") && paused.sources.app_paused("uid:501"));
         assert!(!paused.sources.app_paused("conol"), "names match exactly");
-        for cli in ["claude", "claude_statusline", "codex", "codex_notify"] {
+        for cli in [
+            "claude",
+            "claude_statusline",
+            "codex",
+            "codex_notify",
+            "workbuddy",
+        ] {
             assert!(c.sources.hooks_answer(cli), "{cli}");
             assert!(!paused.sources.hooks_answer(cli), "{cli}");
         }
         let claude_off = Config::parse("[sources]\nclaude = false\n").unwrap();
+        assert!(claude_off.sources.hooks_answer("workbuddy"));
+        let workbuddy_off = Config::parse(
+            "[sources]
+workbuddy = false
+",
+        )
+        .unwrap();
+        assert!(!workbuddy_off.sources.hooks_answer("workbuddy"));
+        assert!(workbuddy_off.sources.hooks_answer("claude"));
         assert!(!claude_off.sources.hooks_answer("claude"));
         assert!(!claude_off.sources.hooks_answer("claude_statusline"));
         assert!(claude_off.sources.hooks_answer("codex"));

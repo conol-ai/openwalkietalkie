@@ -1,7 +1,7 @@
 //! `deckd::integrations` — the hook installer (design §5.7, API §4.11).
 //!
-//! Four verbs (`status`, `install`, `uninstall`, `repair`) over five targets
-//! (`claude`, `codex`, `codex-desktop`, `gemini`, `claude-desktop`). Every verb goes through the same three steps, and the order is the whole safety
+//! Four verbs (`status`, `install`, `uninstall`, `repair`) over six targets
+//! (`claude`, `codex`, `codex-desktop`, `gemini`, `claude-desktop`, `workbuddy`). Every verb goes through the same three steps, and the order is the whole safety
 //! argument:
 //!
 //! 1. **Plan.** Each target module reads the files it owns, merges its own
@@ -38,6 +38,7 @@ pub mod codex;
 pub mod codex_desktop;
 pub mod markers;
 pub mod testdir;
+pub mod workbuddy;
 
 use crate::config::{Config, Paths};
 use serde::{Deserialize, Serialize};
@@ -54,15 +55,19 @@ pub enum Target {
     CodexDesktop,
     Gemini,
     ClaudeDesktop,
+    /// WorkBuddy's desktop app: report-only hooks in its settings file.
+    #[serde(rename = "workbuddy")]
+    WorkBuddy,
 }
 
 impl Target {
-    pub const ALL: [Target; 5] = [
+    pub const ALL: [Target; 6] = [
         Target::Claude,
         Target::Codex,
         Target::CodexDesktop,
         Target::Gemini,
         Target::ClaudeDesktop,
+        Target::WorkBuddy,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -72,6 +77,7 @@ impl Target {
             Target::CodexDesktop => "codex-desktop",
             Target::Gemini => "gemini",
             Target::ClaudeDesktop => "claude-desktop",
+            Target::WorkBuddy => "workbuddy",
         }
     }
 
@@ -82,14 +88,16 @@ impl Target {
             Target::CodexDesktop => "Codex Desktop",
             Target::Gemini => "Gemini CLI",
             Target::ClaudeDesktop => "Claude Desktop",
+            Target::WorkBuddy => "WorkBuddy",
         }
     }
 
     /// Does installing this target write a file that makes a third party run
     /// `deckd hook …`? Claude does twice (the exec-form `SessionStart` hook
-    /// and the chained `statusLine`), Codex once per event group.
+    /// and the chained `statusLine`), Codex and WorkBuddy once per event
+    /// group.
     pub const fn writes_hook_commands(self) -> bool {
-        matches!(self, Target::Claude | Target::Codex)
+        matches!(self, Target::Claude | Target::Codex | Target::WorkBuddy)
     }
 
     pub fn parse(name: &str) -> Result<Target, String> {
@@ -914,6 +922,7 @@ pub fn plan(env: &Env, target: Target, verb: Verb) -> Result<Plan, String> {
         Target::Claude => claude::plan(env, verb, receipts.get(target)),
         Target::Codex => codex::plan(env, verb, receipts.get(target)),
         Target::CodexDesktop => codex_desktop::plan(env, verb, receipts.get(target)),
+        Target::WorkBuddy => workbuddy::plan(env, verb, receipts.get(target)),
         Target::Gemini | Target::ClaudeDesktop => Err(format!(
             "{} is designed but not built in v1 (design §5.3, §4.16); integrations status reports \
              it as absent",
@@ -1065,6 +1074,7 @@ pub fn status(env: &Env, only: Option<Target>) -> Vec<Report> {
             Target::Claude => claude::status(env),
             Target::Codex => codex::status(env),
             Target::CodexDesktop => codex_desktop::status(env),
+            Target::WorkBuddy => workbuddy::status(env),
             Target::Gemini | Target::ClaudeDesktop => Report::new(target, Status::Absent)
                 .with_detail(
                     "designed for v1.1 (design §5.3, §4.16); deckd writes nothing for it today",

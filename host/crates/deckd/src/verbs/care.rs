@@ -469,7 +469,7 @@ enum Goes {
 
 /// The Footprint page's rows in its order (`deck-gui-core`'s
 /// `FOOTPRINT_IDS`), with the page's name for each and its button.
-const FOOTPRINT: [(&str, &str, Goes); 11] = [
+const FOOTPRINT: [(&str, &str, Goes); 12] = [
     ("service", "Background service", Goes::WithUninstall),
     (
         "claude_plugin",
@@ -485,6 +485,11 @@ const FOOTPRINT: [(&str, &str, Goes); 11] = [
         "codex_desktop",
         "Codex Desktop",
         Goes::Remove("deckd integrations uninstall codex-desktop"),
+    ),
+    (
+        "workbuddy_hooks",
+        "WorkBuddy hooks",
+        Goes::Remove("deckd integrations uninstall workbuddy"),
     ),
     ("stt", "Whisper model", Goes::Delete("deckd stt remove")),
     ("kokoro", "Kokoro voice", Goes::Delete("deckd tts remove")),
@@ -544,6 +549,8 @@ pub fn footprint_text(reply: &Value) -> String {
             ("claude_plugin", Some(n)) => Some(format!("{n} hooks")),
             ("codex_hooks", Some(1)) => Some("1 entry".to_string()),
             ("codex_hooks", Some(n)) => Some(format!("{n} entries")),
+            ("workbuddy_hooks", Some(1)) => Some("1 entry".to_string()),
+            ("workbuddy_hooks", Some(n)) => Some(format!("{n} entries")),
             _ => item["bytes"].as_u64().map(size_text),
         };
         let place = if text(item, "id") == "keychain" {
@@ -628,23 +635,25 @@ pub enum SourceId {
     Claude,
     ClaudeChannels,
     Codex,
+    WorkBuddy,
     /// A connected app, by the name it is listed under.
     App(String),
 }
 
 impl SourceId {
-    /// `claude`, `claude_channels`, `codex` or `app:<name>`; anything else is
+    /// `claude`, `claude_channels`, `codex`, `workbuddy` or `app:<name>`; anything else is
     /// refused before the service is asked.
     pub fn parse(id: &str) -> Result<SourceId, String> {
         match id {
             "claude" => Ok(SourceId::Claude),
             "claude_channels" => Ok(SourceId::ClaudeChannels),
             "codex" => Ok(SourceId::Codex),
+            "workbuddy" => Ok(SourceId::WorkBuddy),
             other => match other.strip_prefix("app:") {
                 Some(name) if !name.trim().is_empty() => Ok(SourceId::App(name.to_string())),
                 _ => Err(format!(
-                    "{id} is not a source: claude, claude_channels, codex, or app:<name> (`deckd \
-                     care sources` lists them)"
+                    "{id} is not a source: claude, claude_channels, codex, workbuddy, or \
+                     app:<name> (`deckd care sources` lists them)"
                 )),
             },
         }
@@ -657,6 +666,7 @@ impl SourceId {
             SourceId::Claude => "sources.claude",
             SourceId::ClaudeChannels => "sources.claude_channels",
             SourceId::Codex => "codex.daemon",
+            SourceId::WorkBuddy => "sources.workbuddy",
             SourceId::App(_) => "sources.apps_paused",
         }
     }
@@ -1225,13 +1235,18 @@ mod tests {
         );
         assert_eq!(
             lines[5],
-            "t3 (T3 Code): on, waiting; 0 of 0 threads on the deck; last event never"
+            "workbuddy (WorkBuddy): on; 1 of 1 sessions on the deck; last event \
+             2026-11-11T10:00:40.000Z"
         );
         assert_eq!(
             lines[6],
+            "t3 (T3 Code): on, waiting; 0 of 0 threads on the deck; last event never"
+        );
+        assert_eq!(
+            lines[7],
             "app:Conol: on, connected; 7 of 7 chats on the deck; last event 2026-11-11T10:01:48.000Z"
         );
-        assert_eq!(lines.len(), 8);
+        assert_eq!(lines.len(), 9);
         let paused = json!({"paused": true, "sources": [], "other": 2});
         assert_eq!(
             sources_text(&paused),
@@ -1297,6 +1312,10 @@ mod tests {
             source_patch(&SourceId::parse("codex").unwrap(), false, &none),
             json!({"patch": {"codex.daemon": false}})
         );
+        assert_eq!(
+            source_patch(&SourceId::parse("workbuddy").unwrap(), false, &none),
+            json!({"patch": {"sources.workbuddy": false}})
+        );
         let omarchy = vec!["Omarchy".to_string()];
         let conol = SourceId::parse("app:Conol").unwrap();
         assert_eq!(conol, SourceId::App("Conol".into()));
@@ -1319,8 +1338,8 @@ mod tests {
         assert_eq!(
             ran.result,
             Err(
-                "kimi is not a source: claude, claude_channels, codex, or app:<name> (`deckd care \
-                 sources` lists them)"
+                "kimi is not a source: claude, claude_channels, codex, workbuddy, or app:<name> \
+                 (`deckd care sources` lists them)"
                     .into()
             )
         );

@@ -1129,7 +1129,7 @@ fn status_writes_nothing_for_any_target() {
     }
     let before = snapshot_tree(dir.path());
     let reports = integrations::status(&env, None);
-    assert_eq!(reports.len(), 5, "one row per target");
+    assert_eq!(reports.len(), Target::ALL.len(), "one row per target");
     assert_eq!(
         reports
             .iter()
@@ -1140,7 +1140,8 @@ fn status_writes_nothing_for_any_target() {
             "codex",
             "codex-desktop",
             "gemini",
-            "claude-desktop"
+            "claude-desktop",
+            "workbuddy"
         ]
     );
     assert_eq!(snapshot_tree(dir.path()), before, "status wrote something");
@@ -1243,7 +1244,7 @@ fn install_refuses_when_this_binary_has_no_hook_subcommand() {
     // bad install back off with the build they have.
     integrations::run(&env, Target::Claude, Verb::Uninstall).expect("uninstall");
     integrations::run(&env, Target::Codex, Verb::Uninstall).expect("uninstall");
-    assert_eq!(integrations::status(&env, None).len(), 5);
+    assert_eq!(integrations::status(&env, None).len(), Target::ALL.len());
 
     // And with the subcommand answering, the same install goes through.
     std::fs::write(&env.exe, b"#!/bin/sh\nexit 0\n").unwrap();

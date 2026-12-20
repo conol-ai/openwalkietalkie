@@ -667,6 +667,7 @@ for byte.
 | --- | --- |
 | `claude` | Writes a one-plugin **marketplace** under `<data-dir>/claude-marketplace/` (`.claude-plugin/marketplace.json`, `plugins/openwalkietalkie/.claude-plugin/plugin.json`, `plugins/openwalkietalkie/hooks/hooks.json`: exec-form `deckd hook claude` command hooks for `SessionStart`, `PermissionRequest`, `PreToolUse{AskUserQuestion}`, `UserPromptSubmit`, `Stop`, `StopFailure`, `Notification`, `SessionEnd`, and `PostToolUse` with `[hooks.claude] tool_titles`), then runs `claude plugin marketplace add <dir> --scope user` and `claude plugin install openwalkietalkie@openwalkietalkie --scope user`. Claude records the marketplace and the `enabledPlugins` flag in its own files; deckd writes **nothing** into `settings.json`. A session already open loads the plugin after `/reload-plugins`. A settings file still carrying the pre-plugin http hooks, allowlist pattern, chained `statusLine` and inventory has exactly those taken back out in the same run |
 | `codex` | `$CODEX_HOME/hooks.json`: one handler group per event, appended **last**, whose `command` is a single shell-quoted string. `config.toml` is **not** written: an older install's `notify` and `tui.terminal_title` are removed when the receipt says deckd set them, and `--trust` records hook hashes under `[hooks.state]` |
+| `workbuddy` | `~/.workbuddy/settings.json` (the WorkBuddy desktop app's own settings): twelve report-only hook groups, each a single shell-quoted `deckd hook workbuddy` with `timeout: 2`, for `UserPromptSubmit`, `PermissionRequest`, `PreToolUse{AskUserQuestion}`, `PostToolUse`, `PostToolUseFailure`, `PermissionDenied`, `Elicitation`, `ElicitationResult`, `Notification` (matcher `idle_prompt`, `permission_prompt` or `elicitation_dialog`), `Stop`, `StopFailure` and `SessionEnd`. The rest of the file keeps its keys and their order; hooks other programs wrote on the same events stay where they are. Nothing is written when `~/.workbuddy` does not exist |
 | `codex-desktop` | Creates `~/Applications/Codex with OpenWalkieTalkie.app`, a launcher for Desktop's shared local-daemon mode. No edits to the Codex bundle, global environment, hooks, or trust settings. Quit Desktop and open this launcher after installation. |
 
 What it refuses, each one measured rather than assumed:
@@ -712,6 +713,57 @@ so in its own `limits` instead of passing the guess off as a check.
 reading them from `codex app-server`'s `hooks/list` (deckd cannot compute
 them), but it is deliberately not the default: it skips a review that exists
 so a user knows what runs outside their sandbox.
+
+## WorkBuddy
+
+WorkBuddy's desktop app runs a bundled runtime that speaks Claude Code's hook
+events, so `deckd integrations install workbuddy` puts its sessions on the
+deck the way hooks do, with one difference: **the deck only shows them**.
+
+- A prompt or a finished tool is `working`; a permission request, a question
+  or an elicitation is `question`; `Stop` is `ready` with the reply;
+  `StopFailure` is `error`; the idle notice is `idle`. A turn you stop
+  yourself goes to `idle` and keeps the last real answer.
+- The prompt and each finished tool call are filed as messages, so the
+  deck's reader shows the conversation and not only its last line.
+- `SessionEnd` does not take the session off the deck: WorkBuddy sends it
+  half a minute after every turn. The newest three ended sessions stay, and
+  one not heard from for an hour goes.
+- Every hook is answered `{}` within its two-second timeout. The deck never
+  allows or denies anything for WorkBuddy, which keeps its own dialogs.
+- A spoken order reaches WorkBuddy by being typed: the session is opened,
+  WorkBuddy comes to the front, its input box is clicked, and the order is
+  put in and sent. WorkBuddy must be running, and your pointer and keyboard
+  focus move to it for a moment. Measured on Windows. On macOS it needs the
+  Accessibility grant (System Settings > Privacy & Security >
+  Accessibility): without it the deck says so and nothing is typed. On
+  Linux it needs an X session with `xdotool` (and `xclip`, to paste rather
+  than type); without `xdotool` a WorkBuddy session takes no orders. The
+  macOS and Linux routes are built but have not been run on a real machine.
+- A question puts one `Open app` card on the deck. A press brings WorkBuddy
+  forward on the session that asked, through its own link
+  (`workbuddy://chat/<session id>`), and by raising the app when the link
+  cannot be opened. WorkBuddy must be running: nothing is launched. The
+  session's next event takes the card off.
+- Sessions are agents of kind `other`, keyed `workbuddy:<session id>`, owned
+  by the adapter's internal session (principal `adapter:workbuddy`).
+- Its row in Integrations and in `deckd care sources` is `workbuddy`;
+  `deckd care source workbuddy off` (`[sources] workbuddy = false`) keeps its
+  sessions off the deck without removing the hooks.
+- WorkBuddy blocks a prompt when any `UserPromptSubmit` hook runs past its
+  two-second timeout. deckd's helper gives up after 1.3 s for that reason;
+  another program's hook that times out still blocks the prompt, and the
+  session then reads `working` until its next event.
+
+`deckd integrations status workbuddy` reads the settings file alone, since
+WorkBuddy has no command to ask whether it loaded the hooks; the row's last
+event is the evidence that they run. `deckd integrations uninstall workbuddy`
+removes deckd's twelve groups and nothing else.
+
+In the app, WorkBuddy has a row on Integrations (Set Up, Repair, its switch),
+a row in Service → Check my setup while its hooks are installed, and a
+"WorkBuddy hooks" row on Footprint whose Remove… is that uninstall
+(`deckd care footprint` lists it as `workbuddy_hooks`).
 
 ## T3 Code
 

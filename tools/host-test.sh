@@ -53,7 +53,7 @@ gui_crate=openwalkietalkie-app
 # Counts are measured on macOS: require equality there, report only elsewhere.
 # An explicit override is an exact expected count on every host. gate_ratchet
 # keeps this default and docs/host-service.md's total/breakdown in step.
-min_tests=${OWT_MIN_HOST_WS_TESTS:-1961}
+min_tests=${OWT_MIN_HOST_WS_TESTS:-1978}
 if [ "${OWT_MIN_HOST_WS_TESTS+x}" = x ]; then
     min_tests=$OWT_MIN_HOST_WS_TESTS
 fi
@@ -285,6 +285,29 @@ fi
 # too (`tools/assert-bundle-identity.sh`, which is what CI runs).
 # ---------------------------------------------------------------------------
 pkg_fail=0
+# `plutil` is macOS's. Elsewhere the same three questions (does it parse, what
+# is this key as JSON, is this key there) are put to Python's plistlib, so the
+# contract is checked on a Linux box too; with neither, the rows fail as they
+# always did. Only the forms this script uses are understood.
+if ! command -v plutil >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    plutil() {
+        python3 - "$@" <<'PY'
+import json, plistlib, sys
+args = sys.argv[1:]
+try:
+    with open(args[-1], "rb") as f:
+        doc = plistlib.load(f)
+    if args[0] == "-extract":
+        value = doc[args[1]]
+        if args[2] == "json":
+            print(json.dumps(value, separators=(",", ":")))
+        else:
+            print(value)
+except Exception:
+    sys.exit(1)
+PY
+    }
+fi
 ent="$root/packaging/macos/deck.entitlements"
 agent_plist="$root/packaging/macos/ai.cohdl.openwalkietalkie.deckd.plist"
 for f in "$ent" "$agent_plist"; do

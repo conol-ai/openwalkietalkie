@@ -58,6 +58,7 @@ fn board_setup() -> Setup {
         this_copy: Some(true),
         claude: Some(Status::Installed),
         stale_helpers: 2,
+        workbuddy: None,
         codex: CodexCheck::Reachable,
         legacy_agent: Some(true),
         bluetooth: Permission::Granted,
@@ -97,6 +98,7 @@ fn the_seven_checks_read_the_board_and_say_each_problem_with_its_remedy() {
         this_copy: Some(false),
         claude: Some(Status::Outdated),
         stale_helpers: 1,
+        workbuddy: None,
         codex: CodexCheck::NotRunning,
         legacy_agent: Some(false),
         bluetooth: Permission::Denied,
@@ -155,6 +157,7 @@ fn a_check_the_page_could_not_tell_is_neither_passed_nor_failed_and_codex_off_is
         this_copy: None,
         claude: None,
         stale_helpers: 0,
+        workbuddy: None,
         codex: CodexCheck::NotChecked,
         legacy_agent: None,
         bluetooth: Permission::NotDetermined,
@@ -1428,7 +1431,8 @@ fn every_row_the_page_adds_is_the_only_row_of_its_key() {
     // (Download…, Updating…, the download and its failure), the Footprint's
     // Startup row and Credential Manager row, and the Uninstall note, its
     // question and its outcome without macOS's permissions or Trash.
-    assert_eq!(i18n::service::STRINGS.len(), 110);
+    // Then WorkBuddy's four: its Footprint row and its check's three lines.
+    assert_eq!(i18n::service::STRINGS.len(), 114);
 }
 
 /// The words the page says on Windows only (`voice::here`'s second form,
@@ -1463,7 +1467,9 @@ fn every_word_the_page_says_has_a_row() {
     // with the Footprint's Keychain row; 188 with the app row's line for a
     // newer app; 189 with Windows' update buttons and toasts, less the
     // Footprint lines that became one of two by platform, `voice::here`.)
-    assert_eq!(i18n::literals(source).len(), 189);
+    // 195 with WorkBuddy's Footprint row (its name and the two counts) and
+    // its check's three lines.
+    assert_eq!(i18n::literals(source).len(), 195);
 }
 
 /// A fresh test service's own replies (`deck-gui-core`'s recorded fixtures,
@@ -1518,6 +1524,7 @@ fn a_fresh_test_services_own_replies_read_as_the_service_page_says_them() {
         this_copy: this_copy(runs_from.as_deref(), Some(bundled)),
         claude,
         stale_helpers: stale_helpers(Some(&sources), 0),
+        workbuddy: None,
         codex: codex_check(Some(&checks), Some(&sources)),
         legacy_agent: legacy_agent(Some(&checks)),
         bluetooth: snapshot.voice.permissions.bluetooth,
@@ -1624,5 +1631,65 @@ fn a_fresh_test_services_own_replies_read_as_the_service_page_says_them() {
     assert_eq!(
         footprint::summary(&footprint, EN),
         "2 items, 5 KB. Most can be removed one at a time."
+    );
+}
+
+/// WorkBuddy's hooks are checked only while they are on this computer: a
+/// tool nobody set up is not a problem with the setup. Current hooks pass;
+/// anything else the installer reports asks for Repair on its row.
+#[test]
+fn the_workbuddy_hooks_are_checked_only_while_they_are_installed() {
+    i18n::install();
+    let rows = |status: Option<Status>| {
+        check_rows(
+            &Setup {
+                workbuddy: status,
+                ..board_setup()
+            },
+            EN,
+        )
+    };
+    let about = |rows: &[CheckRow]| -> Vec<(Verdict, String, Option<String>)> {
+        rows.iter()
+            .filter(|row| row.title.contains("WorkBuddy"))
+            .map(|row| (row.verdict, row.title.clone(), row.sub.clone()))
+            .collect()
+    };
+    assert!(about(&rows(None)).is_empty());
+    assert!(about(&rows(Some(Status::Absent))).is_empty());
+    assert_eq!(
+        about(&rows(Some(Status::Installed))),
+        [(Verdict::Ok, "WorkBuddy hooks are current".to_string(), None)]
+    );
+    for trouble in [Status::Outdated, Status::PathDrift, Status::Conflict] {
+        assert_eq!(
+            about(&rows(Some(trouble.clone()))),
+            [(
+                Verdict::Problem,
+                "WorkBuddy hooks need repair".to_string(),
+                Some("Use Repair on the WorkBuddy row in Integrations.".to_string())
+            )],
+            "{trouble:?}"
+        );
+    }
+    // After Claude Code's rows and before Codex's.
+    let all = rows(Some(Status::Installed));
+    let at = |title: &str| {
+        all.iter()
+            .position(|row| row.title.contains(title))
+            .unwrap()
+    };
+    assert!(at("Claude sessions use an old helper") < at("WorkBuddy"));
+    assert!(at("WorkBuddy") < at("Codex is reachable"));
+    assert_eq!(
+        check_rows(
+            &Setup {
+                workbuddy: Some(Status::Installed),
+                ..board_setup()
+            },
+            ZH
+        )[at("WorkBuddy")]
+        .title,
+        "WorkBuddy 钩子是最新的"
     );
 }

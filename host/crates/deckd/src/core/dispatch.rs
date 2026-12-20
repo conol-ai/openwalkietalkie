@@ -46,6 +46,7 @@ pub const CAPABILITIES: &[&str] = &[
     "device",
     "hooks.claude",
     "hooks.codex",
+    "hooks.workbuddy",
     // `agent.order.result`: an owner reports an order it could not deliver.
     "order.result",
     // `caps.transcribe: "push"`: `agent.transcribe` offers, the
@@ -210,6 +211,7 @@ pub const MANAGED: &[&str] = &[
     "sources.claude",
     "sources.claude_channels",
     "sources.paused",
+    "sources.workbuddy",
     "usage.providers",
     "voice.announce_questions",
     "voice.commands",
@@ -2435,6 +2437,7 @@ pub fn config_json(c: &Config) -> serde_json::Value {
             "paused": c.sources.paused,
             "claude": c.sources.claude,
             "claude_channels": c.sources.claude_channels,
+            "workbuddy": c.sources.workbuddy,
             "apps_paused": c.sources.apps_paused,
         },
         "cards": {
@@ -2904,7 +2907,7 @@ mod tests {
         assert_eq!(http["capabilities"], serde_json::json!(CAPABILITIES));
         // Only what exists: the adapters land in week 3, their names with
         // them (the design's §4.1 example is the v1 end state, not this).
-        for built in ["hooks.claude", "hooks.codex"] {
+        for built in ["hooks.claude", "hooks.codex", "hooks.workbuddy"] {
             assert!(
                 CAPABILITIES.contains(&built),
                 "this daemon answers {built}, so it says so"
@@ -3523,7 +3526,7 @@ mod tests {
             config_json(&written)["sources"],
             serde_json::json!({
                 "paused": true, "claude": false, "claude_channels": null,
-                "apps_paused": ["Conol", "uid:501"],
+                "workbuddy": true, "apps_paused": ["Conol", "uid:501"],
             })
         );
         let ok = set(

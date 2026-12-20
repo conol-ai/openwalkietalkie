@@ -100,7 +100,7 @@ fn the_board_reads_as_the_board_draws_it() {
     assert_eq!(
         ids,
         if cfg!(windows) {
-            vec!["claude", "claude_channels", "codex", "grokbot", "t3"]
+            vec!["claude", "claude_channels", "codex", "grokbot", "workbuddy", "t3"]
         } else {
             vec![
                 "claude",
@@ -108,10 +108,25 @@ fn the_board_reads_as_the_board_draws_it() {
                 "codex",
                 "codex-desktop",
                 "grokbot",
+                "workbuddy",
                 "t3",
             ]
         }
     );
+    // WorkBuddy: status only, a press raises it, with its own switch; the
+    // installer has not
+    // been asked about it on this board, so the row draws no state.
+    let workbuddy = row(&rows, "workbuddy");
+    assert_eq!(
+        (workbuddy.name.as_str(), workbuddy.icon),
+        ("WorkBuddy", ic::WORKBUDDY)
+    );
+    assert_eq!(workbuddy.sub, "Status only: 12 hooks.");
+    assert_eq!(workbuddy.count.as_deref(), Some("1 session"));
+    assert_eq!(workbuddy.handoff.as_deref(), Some("Raises its app"));
+    assert_eq!(workbuddy.state, None);
+    assert_eq!(workbuddy.control, Control::Switch(Toggle::WorkBuddy, true));
+    assert!(!workbuddy.bots && !workbuddy.connect);
 
     let claude = &rows[0];
     assert_eq!(
@@ -1287,7 +1302,7 @@ fn every_row_the_page_adds_is_the_only_row_of_its_key() {
     // this Mac, two for leftover Codex hooks, two for the sessions no row
     // counts); the Local API page's Advanced, held here; and Grok Bot's 36:
     // its row's states and lines, the dialog's words and its four steps, and
-    // what Grok Bot says to a call; plus the T3 Code row.
+    // what Grok Bot says to a call; WorkBuddy's one line; and the T3 Code row.
     assert_eq!(i18n::integrations::STRINGS.len(), 82);
     assert!(!i18n::integrations::STRINGS
         .iter()
@@ -1300,7 +1315,8 @@ fn every_word_the_page_says_has_a_row() {
     assert_eq!(i18n::missing_rows(source), Vec::<String>::new());
     // Pinned, so a lookup the scanner stopped seeing fails here rather than
     // passing as a page with less to translate. Grok Bot's row and dialog
-    // added 37, its four steps and Copy Prompt among them.
+    // added 37, its four steps and Copy Prompt among them; WorkBuddy's row
+    // added one; T3 Code's row added one.
     assert_eq!(i18n::literals(source).len(), 130);
 }
 

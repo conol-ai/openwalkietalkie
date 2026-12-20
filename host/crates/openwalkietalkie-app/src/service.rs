@@ -227,6 +227,10 @@ pub struct Setup {
     pub claude: Option<Status>,
     /// Claude sessions still on a helper from before the last update.
     pub stale_helpers: u32,
+    /// The WorkBuddy hooks' installer status, once read. A row only while
+    /// they are on this computer: WorkBuddy is one tool among several, and
+    /// not having set it up is not a problem with the setup.
+    pub workbuddy: Option<Status>,
     pub codex: CodexCheck,
     /// No launch agent is left from before the rename; `None` when not
     /// checked.
@@ -237,8 +241,9 @@ pub struct Setup {
 
 /// The rows of "Check my setup", in the board's order: the deck, the copy
 /// of the app the service runs from, the Claude Code plugin, the old helper
-/// (only while a session uses one), Codex (only while its switch is on), a
-/// leftover launch agent and Bluetooth (macOS only).
+/// (only while a session uses one), the WorkBuddy hooks (only while they
+/// are installed), Codex (only while its switch is on), a leftover launch
+/// agent and Bluetooth (macOS only).
 pub fn check_rows(setup: &Setup, language: Language) -> Vec<CheckRow> {
     let row = |verdict, title: &str, sub: Option<&str>| CheckRow {
         verdict,
@@ -305,6 +310,19 @@ pub fn check_rows(setup: &Setup, language: Language) -> Vec<CheckRow> {
             title: language.format("{0} Claude sessions use an old helper", &[&n.to_string()]),
             sub: Some(language.text("Restart those sessions.").to_string()),
         }),
+    }
+    match &setup.workbuddy {
+        None | Some(Status::Absent) => {}
+        Some(Status::Installed) => rows.push(row(
+            Verdict::Ok,
+            language.text("WorkBuddy hooks are current"),
+            None,
+        )),
+        Some(_) => rows.push(row(
+            Verdict::Problem,
+            language.text("WorkBuddy hooks need repair"),
+            Some(language.text("Use Repair on the WorkBuddy row in Integrations.")),
+        )),
     }
     match setup.codex {
         CodexCheck::Off => {}
@@ -1347,6 +1365,7 @@ impl Shell {
                 .clone()
                 .or_else(|| self.integrations.claude_status()),
             stale_helpers: stale_helpers(sources, self.integrations.stale_helpers()),
+            workbuddy: self.integrations.workbuddy_status(),
             codex: codex_check(checks, sources),
             legacy_agent: legacy_agent(checks),
             bluetooth: self.state.mirror().voice.permissions.bluetooth,

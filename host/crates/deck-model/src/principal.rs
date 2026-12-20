@@ -17,6 +17,10 @@ pub enum AdapterKind {
     /// Grok Bot, through deckd's `grokbot` module: its routines' webhooks
     /// and the commands the bots run on this Mac.
     Grok,
+    /// WorkBuddy, through the hooks `deckd integrations install workbuddy`
+    /// writes into its settings: report-only, so its sessions are shown and
+    /// never answered for.
+    WorkBuddy,
     /// T3 Code, through deckd's `t3` module: every open thread of the
     /// T3 Code server on this machine, whatever harness runs it.
     T3,
@@ -56,6 +60,7 @@ impl fmt::Display for Principal {
                     AdapterKind::Mcp => "mcp",
                     AdapterKind::Virtual => "virtual",
                     AdapterKind::Grok => "grok",
+                    AdapterKind::WorkBuddy => "workbuddy",
                     AdapterKind::T3 => "t3",
                 }
             ),
@@ -84,6 +89,7 @@ impl std::str::FromStr for Principal {
                 "mcp" => Ok(Principal::Adapter(AdapterKind::Mcp)),
                 "virtual" => Ok(Principal::Adapter(AdapterKind::Virtual)),
                 "grok" => Ok(Principal::Adapter(AdapterKind::Grok)),
+                "workbuddy" => Ok(Principal::Adapter(AdapterKind::WorkBuddy)),
                 "t3" => Ok(Principal::Adapter(AdapterKind::T3)),
                 _ => Err(()),
             };
@@ -114,7 +120,7 @@ impl JsonSchema for Principal {
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({
             "type": "string",
-            "pattern": "^(device|uid:[0-9]+|token:.+|adapter:(claude|codex|gemini|mcp|virtual|grok))$"
+            "pattern": "^(device|uid:[0-9]+|token:.+|adapter:(claude|codex|gemini|mcp|virtual|grok|workbuddy))$"
         })
     }
 }
@@ -203,6 +209,7 @@ mod tests {
             Principal::Token("hooks".into()),
             Principal::Adapter(AdapterKind::Claude),
             Principal::Adapter(AdapterKind::Virtual),
+            Principal::Adapter(AdapterKind::WorkBuddy),
         ] {
             let s = p.to_string();
             assert_eq!(s.parse::<Principal>(), Ok(p.clone()));

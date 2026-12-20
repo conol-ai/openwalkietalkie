@@ -119,6 +119,19 @@ pub(crate) fn handoff_app(agent: &deck_model::Agent) -> Option<String> {
         .filter(|id| crate::hook::app::valid_bundle_id(id))
 }
 
+/// The link that opens `agent`'s own session in its app, for the one kind
+/// of session that has one: a WorkBuddy session, by the session id its
+/// hooks registered it under (`workbuddy:<id>`), and only when the WorkBuddy
+/// adapter owns it — a connected app that names an agent that way gets no
+/// link opened on its behalf.
+pub(crate) fn handoff_link(agent: &deck_model::Agent) -> Option<String> {
+    if agent.owner.principal != deck_model::Principal::Adapter(deck_model::AdapterKind::WorkBuddy) {
+        return None;
+    }
+    let id = agent.session.key.as_deref()?.strip_prefix("workbuddy:")?;
+    crate::desktop::raise::workbuddy_link(id)
+}
+
 /// `data.card` as a card id (`card.cleared`, `card.snoozed`, …).
 fn event_card(event: &Event) -> Option<CardId> {
     serde_json::from_value(event.data.get("card")?.clone()).ok()
@@ -2670,9 +2683,10 @@ impl Core {
             });
             return;
         };
+        let link = handoff_link(found);
         if self
             .desktop
-            .send_or_return(DesktopJob::Raise { agent, app })
+            .send_or_return(DesktopJob::Raise { agent, app, link })
             .is_some()
         {
             tracing::warn!("core->desktop full; a hand-off is dropped");
@@ -2740,6 +2754,28 @@ impl Core {
                 dialog_open,
             );
             return;
+        }
+        // WorkBuddy has neither: the one way into a session is the app's
+        // own input box, so the order is typed there, on the session its
+        // link opens (`desktop::raise::type_order`). Only for an agent the
+        // WorkBuddy adapter owns, and only where the desktop can type.
+        if let Some(found) = self.store.snapshot().agents.get(&agent) {
+            let workbuddy = found.owner.principal
+                == deck_model::Principal::Adapter(deck_model::AdapterKind::WorkBuddy);
+            if let (true, Some(app), true) = (workbuddy, handoff_app(found), self.desktop.engine())
+            {
+                let job = DesktopJob::Type {
+                    agent: agent.clone(),
+                    app,
+                    link: handoff_link(found),
+                    text: text.clone(),
+                    order: Some(order.clone()),
+                };
+                if self.desktop.send_or_return(job).is_none() {
+                    return;
+                }
+                tracing::warn!("core->desktop full; a typed order is not sent");
+            }
         }
         tracing::info!(agent = %agent.0, "an order with no route: no Claude Channels connection and no inbox");
         self.followups.push_back(Command::OrderResult {
@@ -6934,9 +6970,133 @@ mod tests {
             Ok(DesktopJob::Raise {
                 agent: agent.clone(),
                 app: "com.mitchellh.ghostty".into(),
+                link: None,
             })
         );
         assert!(jobs.try_recv().is_err(), "once");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A WorkBuddy session's hand-off carries the link that opens that very
+    /// session, built from the id its hooks registered it under; nobody
+    /// else's agent gets one, whatever its key says.
+    #[test]
+    fn a_workbuddy_sessions_hand_off_carries_its_session_link() {
+        use deck_model::{AdapterKind, Kind, Terminal};
+        let dir = temp("handoff-workbuddy");
+        let (mut c, _ops, _lines, _debug) = detached(&dir);
+        let (desktop, jobs, _answers) = DesktopHandle::detached();
+        c.set_desktop(desktop);
+        let t0 = Instant::now();
+        link(&mut c, t0);
+        let register = |c: &mut Core, kind: AdapterKind, session: u64, key: &str| {
+            let principal = Principal::Adapter(kind);
+            let session = SessionId(session);
+            if c.sessions.get(session).is_none() {
+                c.sessions
+                    .open_internal(session, principal.clone(), "adapter", t0);
+            }
+            let mut reg = testkit::register(key, Some(key));
+            reg.kind = Kind::Other;
+            reg.caps.focus = true;
+            reg.terminal = Some(Terminal {
+                app: Some("WorkBuddy.exe".into()),
+                ..Terminal::default()
+            });
+            let result = c
+                .api_call(principal, session, false, Request::AgentRegister(reg), t0)
+                .unwrap();
+            serde_json::from_value::<AgentId>(result["agent"].clone()).unwrap()
+        };
+        let mine = register(
+            &mut c,
+            AdapterKind::WorkBuddy,
+            93,
+            "workbuddy:e72af8c7-4fb6",
+        );
+        let odd = register(&mut c, AdapterKind::WorkBuddy, 93, "workbuddy:a/../b");
+        let theirs = register(&mut c, AdapterKind::Claude, 94, "workbuddy:borrowed");
+        let snapshot = c.store.snapshot().clone();
+        assert_eq!(
+            handoff_link(&snapshot.agents[&mine]).as_deref(),
+            Some("workbuddy://chat/e72af8c7-4fb6")
+        );
+        assert_eq!(handoff_link(&snapshot.agents[&odd]), None);
+        assert_eq!(handoff_link(&snapshot.agents[&theirs]), None);
+        c.hand_off(mine.clone());
+        assert_eq!(
+            jobs.try_recv(),
+            Ok(DesktopJob::Raise {
+                agent: mine,
+                app: "WorkBuddy.exe".into(),
+                link: Some("workbuddy://chat/e72af8c7-4fb6".into()),
+            })
+        );
+        c.hand_off(theirs.clone());
+        assert_eq!(
+            jobs.try_recv(),
+            Ok(DesktopJob::Raise {
+                agent: theirs,
+                app: "WorkBuddy.exe".into(),
+                link: None,
+            })
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// An order to a WorkBuddy session has one route: typed into the app's
+    /// own window, on the session its link opens. Another adapter's agent
+    /// with no inbox still has none.
+    #[test]
+    fn an_order_to_a_workbuddy_session_is_typed_into_the_app() {
+        use deck_model::{AdapterKind, Kind, OrderCap, Terminal};
+        let dir = temp("order-workbuddy");
+        let (mut c, _ops, _lines, _debug) = detached(&dir);
+        let (desktop, jobs, _answers) = DesktopHandle::detached();
+        c.set_desktop(desktop);
+        let t0 = Instant::now();
+        link(&mut c, t0);
+        let register = |c: &mut Core, kind: AdapterKind, session: u64, key: &str| {
+            let principal = Principal::Adapter(kind);
+            let session = SessionId(session);
+            c.sessions
+                .open_internal(session, principal.clone(), "adapter", t0);
+            let mut reg = testkit::register(key, Some(key));
+            reg.kind = Kind::Other;
+            reg.caps.order = OrderCap::Inject;
+            reg.caps.focus = true;
+            reg.terminal = Some(Terminal {
+                app: Some("WorkBuddy-app.exe".into()),
+                ..Terminal::default()
+            });
+            let result = c
+                .api_call(principal, session, false, Request::AgentRegister(reg), t0)
+                .unwrap();
+            serde_json::from_value::<AgentId>(result["agent"].clone()).unwrap()
+        };
+        let mine = register(
+            &mut c,
+            AdapterKind::WorkBuddy,
+            95,
+            "workbuddy:e72af8c7-4fb6",
+        );
+        let theirs = register(&mut c, AdapterKind::Claude, 96, "claude:no-inbox");
+        c.deliver_order(mine.clone(), "run the tests".into(), "or_1".into(), &[]);
+        assert_eq!(
+            jobs.try_recv(),
+            Ok(DesktopJob::Type {
+                agent: mine,
+                app: "WorkBuddy-app.exe".into(),
+                link: Some("workbuddy://chat/e72af8c7-4fb6".into()),
+                text: "run the tests".into(),
+                order: Some("or_1".into()),
+            })
+        );
+        c.deliver_order(theirs, "run the tests".into(), "or_2".into(), &[]);
+        assert!(
+            jobs.try_recv().is_err(),
+            "nothing is typed for another adapter's agent"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -6983,6 +7143,7 @@ mod tests {
             Ok(DesktopJob::Raise {
                 agent,
                 app: "dev.zed.Zed".into(),
+                link: None,
             })
         );
         std::fs::remove_dir_all(dir).unwrap();

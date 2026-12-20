@@ -190,6 +190,24 @@ pub const STRINGS: &[Entry] = &[
         "Claude Code 外掛未設定",
         "Claude Code プラグインは未設定",
     ),
+    (
+        "WorkBuddy hooks are current",
+        "WorkBuddy 钩子是最新的",
+        "WorkBuddy 掛鉤是最新的",
+        "WorkBuddy のフックは最新です",
+    ),
+    (
+        "WorkBuddy hooks need repair",
+        "WorkBuddy 钩子需要修复",
+        "WorkBuddy 掛鉤需要修復",
+        "WorkBuddy のフックは修復が必要です",
+    ),
+    (
+        "Use Repair on the WorkBuddy row in Integrations.",
+        "请在“集成”页的 WorkBuddy 一行点击“修复”。",
+        "請在「整合」頁的 WorkBuddy 一列點選「修復」。",
+        "「連携」ページの WorkBuddy の行で「修復」を使ってください。",
+    ),
     ("Codex is reachable", "可以连接到 Codex", "可以連線到 Codex", "Codex に接続可能"),
     (
         "No leftover launch agent",
@@ -276,6 +294,7 @@ pub const STRINGS: &[Entry] = &[
     ("{0} hooks", "{0} 个钩子", "{0} 個掛鉤", "{0} フック"),
     ("1 hook", "1 个钩子", "1 個掛鉤", "1 フック"),
     ("Leftover Codex setup", "残留的 Codex 配置", "殘留的 Codex 設定", "残っている Codex 設定"),
+    ("WorkBuddy hooks", "WorkBuddy 钩子", "WorkBuddy 掛鉤", "WorkBuddy のフック"),
     ("{0} entries", "{0} 个条目", "{0} 個項目", "{0} 件"),
     ("1 entry", "1 个条目", "1 個項目", "1 件"),
     ("Whisper model", "Whisper 模型", "Whisper 模型", "Whisper モデル"),
