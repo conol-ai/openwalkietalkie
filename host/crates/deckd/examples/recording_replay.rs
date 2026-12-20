@@ -55,8 +55,10 @@ fn main() {
         .map(|p| {
             fs::read(p)
                 .unwrap()
-                .chunks_exact(2)
-                .map(|b| i16::from_le_bytes([b[0], b[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| i16::from_le_bytes(*b))
                 .collect()
         })
         .collect();
@@ -147,9 +149,11 @@ fn main() {
         let mut bytes = vec![0; marker.len() * 2];
         wav.read_exact(&mut bytes).unwrap();
         let mse = bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .zip(&marker)
-            .map(|(s, &v)| (f64::from(i16::from_le_bytes([s[0], s[1]])) - f64::from(v)).powi(2))
+            .map(|(s, &v)| (f64::from(i16::from_le_bytes(*s)) - f64::from(v)).powi(2))
             .sum::<f64>()
             / marker.len() as f64;
         assert!(mse.sqrt() < 2000.0, "marker damaged {pos} {mse}");
