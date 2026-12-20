@@ -29,7 +29,8 @@ extern "C" {
     fn CFDictionaryGetTypeID() -> usize;
     fn CFDictionaryGetValue(dictionary: CfRef, key: CfRef) -> CfRef;
     fn CFNumberGetTypeID() -> usize;
-    fn CFNumberGetValue(number: CfRef, kind: isize, value: *mut c_void) -> bool;
+    // `Boolean` is an `unsigned char`, not C's `bool`.
+    fn CFNumberGetValue(number: CfRef, kind: isize, value: *mut c_void) -> u8;
 }
 extern "C" {
     fn mach_port_deallocate(task: u32, name: u32) -> i32;
@@ -185,7 +186,7 @@ pub(super) fn gpu() -> Option<u8> {
                 continue;
             }
             let mut load = 0f64;
-            if CFNumberGetValue(value, 6, (&mut load as *mut f64).cast())
+            if CFNumberGetValue(value, 6, (&mut load as *mut f64).cast()) != 0
                 && load.is_finite()
                 && (0.0..=100.0).contains(&load)
             {

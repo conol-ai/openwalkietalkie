@@ -308,7 +308,8 @@ pub enum Cmd {
     /// JSON the CLI expects — and **always exits 0**, because for Claude
     /// and Codex a non-zero exit from a hook denies the tool call.
     Hook {
-        /// `claude`, `codex`, `codex-notify`, `claude-statusline`, `gemini`.
+        /// `claude`, `codex`, `codex-notify`, `claude-statusline`, `gemini`,
+        /// `workbuddy`.
         cli: String,
         /// `codex-notify`'s payload, or the `statusLine` command to chain
         /// after `--`.
@@ -602,7 +603,8 @@ pub enum IntegrationsCmd {
     Status {
         #[arg(long)]
         json: bool,
-        /// One of claude, codex, codex-desktop, gemini, claude-desktop.
+        /// One of claude, codex, codex-desktop, gemini, claude-desktop,
+        /// workbuddy.
         target: Option<String>,
     },
     /// Write deckd's hooks into a CLI's own config, backing up every file.

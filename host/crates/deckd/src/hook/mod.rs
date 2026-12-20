@@ -1,4 +1,4 @@
-//! `deckd hook <claude|codex|codex-notify|claude-statusline|gemini>`
+//! `deckd hook <claude|codex|codex-notify|claude-statusline|gemini|workbuddy>`
 //! (contract §4, B11): the tiny process a CLI runs for every hook event.
 //!
 //! It is not `ctl`. `ctl`'s conventions are actively wrong here:
@@ -42,6 +42,18 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 /// installer writes it) fires first; this exists so a wedged daemon can
 /// never hang a terminal for longer than the CLI would have.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(150);
+/// WorkBuddy's whole budget, connect and call together. Its hooks are
+/// written with `timeout: 2`, and WorkBuddy does not merely give up on a
+/// hook that runs past that: a `UserPromptSubmit` hook that times out
+/// **blocks the prompt** (measured on 5.13.1, "operation blocked by hook:
+/// … Hook timed out after 2000ms"). So the helper must be gone well inside
+/// two seconds whatever the daemon does, which [`CALL_TIMEOUT`] would not
+/// see to; and it gets all of that time to connect, because 500 ms is not
+/// always enough on Windows: with several hooks arriving at once the
+/// daemon's hello was measured at over a second, and a quarter of one
+/// session's events, its `Stop` among them, were dropped as "did not
+/// answer in 500 ms".
+pub const WORKBUDDY_BUDGET: Duration = Duration::from_millis(1300);
 /// What the helper calls itself in `session.hello`.
 pub const CLIENT: &str = "deckd-hook";
 /// What every failure path prints.
@@ -61,6 +73,9 @@ pub enum Which {
     /// Claude's `statusLine`, which is a config object and not a hook: it
     /// chains the user's own previous command.
     ClaudeStatusline,
+    /// WorkBuddy, whose bundled runtime speaks Claude Code's hook events
+    /// (`crate::adapters::workbuddy`). Report-only: every answer is `{}`.
+    WorkBuddy,
 }
 
 impl Which {
@@ -73,6 +88,7 @@ impl Which {
             "gemini" => Some(Which::Gemini),
             "codex-notify" => Some(Which::CodexNotify),
             "claude-statusline" => Some(Which::ClaudeStatusline),
+            "workbuddy" => Some(Which::WorkBuddy),
             _ => None,
         }
     }
@@ -86,6 +102,18 @@ impl Which {
             Which::Gemini => "hooks.gemini",
             Which::CodexNotify => "hooks.codex_notify",
             Which::ClaudeStatusline => "hooks.claude_statusline",
+            Which::WorkBuddy => "hooks.workbuddy",
+        }
+    }
+
+    /// How long the daemon may take: to accept the connection and answer
+    /// its hello, and then to answer the call.
+    #[must_use]
+    pub fn budget(self) -> (Duration, Duration) {
+        match self {
+            // One deadline for both halves ([`WORKBUDDY_BUDGET`]).
+            Which::WorkBuddy => (WORKBUDDY_BUDGET, WORKBUDDY_BUDGET),
+            _ => (CONNECT_TIMEOUT, CALL_TIMEOUT),
         }
     }
 
@@ -172,7 +200,7 @@ pub fn run(
         &walk,
         app::from_process(&walk),
     );
-    match call(socket, which.method(), params) {
+    match call(socket, which.method(), params, which.budget()) {
         Ok(value) => finish(which, out, err, Some(value), ""),
         Err(why) => finish(which, out, err, None, why),
     }
@@ -221,7 +249,7 @@ impl Body {
     /// The payload as JSON, or `None` when there is nothing to send.
     fn json(&self) -> Option<serde_json::Value> {
         match self {
-            Body::Stdin(b) => serde_json::from_slice(b).ok(),
+            Body::Stdin(b) => serde_json::from_slice(without_bom(b)).ok(),
             Body::Argv(s) => serde_json::from_str(s).ok(),
             Body::Oversize(_) | Body::Unreadable => None,
         }
@@ -235,6 +263,14 @@ impl Body {
             _ => "payload is not JSON",
         }
     }
+}
+
+/// `bytes` without a leading UTF-8 byte order mark. Windows PowerShell 5.1
+/// puts one ahead of a JSON string it pipes to a hook, which is how a
+/// WorkBuddy hook run through it arrives; JSON itself allows none, so the
+/// payload would otherwise be dropped as "not JSON".
+fn without_bom(bytes: &[u8]) -> &[u8] {
+    bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes)
 }
 
 /// Read at most `STDIN_MAX` bytes; one byte more and the body is refused.
@@ -396,6 +432,7 @@ fn call(
     socket: &Path,
     method: &str,
     params: serde_json::Value,
+    (connect, whole): (Duration, Duration),
 ) -> Result<serde_json::Value, &'static str> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -412,12 +449,16 @@ fn call(
         content: None,
     };
     rt.block_on(async move {
-        let client = match tokio::time::timeout(CONNECT_TIMEOUT, Client::connect(config)).await {
+        let started = tokio::time::Instant::now();
+        let client = match tokio::time::timeout(connect, Client::connect(config)).await {
             Ok(Ok(client)) => client,
             Ok(Err(_)) => return Err("daemon unreachable"),
-            Err(_) => return Err("daemon did not answer in 500 ms"),
+            Err(_) => return Err("daemon did not answer in time"),
         };
-        let answer = tokio::time::timeout(CALL_TIMEOUT, client.call(method, params)).await;
+        // The call has what the connect left of the whole budget: for most
+        // CLIs that is the long hold, for WorkBuddy the rest of 1.3 s.
+        let left = whole.saturating_sub(started.elapsed());
+        let answer = tokio::time::timeout(left, client.call(method, params)).await;
         client.close().await;
         match answer {
             Ok(Ok(value)) => Ok(value),
@@ -443,6 +484,7 @@ mod tests {
             ("gemini", "hooks.gemini"),
             ("codex-notify", "hooks.codex_notify"),
             ("claude-statusline", "hooks.claude_statusline"),
+            ("workbuddy", "hooks.workbuddy"),
         ];
         for (word, method) in table {
             let which = Which::parse(word).unwrap_or_else(|| panic!("{word}"));
@@ -455,6 +497,25 @@ mod tests {
             );
         }
         assert_eq!(Which::parse("cursor"), None);
+    }
+
+    /// WorkBuddy blocks a prompt whose hook runs past two seconds, so its
+    /// helper has one deadline well inside that for the connect and the
+    /// call together; every other CLI keeps the short connect and the long
+    /// hold.
+    #[test]
+    fn the_workbuddy_helper_has_one_deadline_inside_its_hooks_timeout() {
+        let (connect, whole) = Which::WorkBuddy.budget();
+        assert_eq!(connect, whole, "one deadline for both halves");
+        assert!(whole > CONNECT_TIMEOUT, "more room to connect than 500 ms");
+        let hook_timeout = Duration::from_secs(crate::integrations::workbuddy::TIMEOUT_S);
+        assert!(
+            whole + Duration::from_millis(500) <= hook_timeout,
+            "leaves the process half a second to start and exit"
+        );
+        for other in [Which::Claude, Which::Codex, Which::ClaudeStatusline] {
+            assert_eq!(other.budget(), (CONNECT_TIMEOUT, CALL_TIMEOUT), "{other:?}");
+        }
     }
 
     /// The call carries the app beside everything it carried before, and

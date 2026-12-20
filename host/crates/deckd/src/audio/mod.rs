@@ -69,7 +69,8 @@ pub mod route;
 pub mod sidecar;
 #[cfg(any(target_os = "macos", target_os = "linux", windows, test))]
 mod speaker_eq;
-#[cfg(any(target_os = "macos", target_os = "linux", windows, test))]
+// Kokoro is its one caller, and Kokoro is built for macOS and Windows.
+#[cfg(any(target_os = "macos", windows, test))]
 mod speech_level;
 #[cfg(windows)]
 mod system_mic;

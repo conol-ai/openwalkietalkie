@@ -18,6 +18,12 @@ pub enum DesktopError {
     /// give it to. The word is the `order.failed{reason}`.
     #[error("not posted: {0}")]
     Inbox(&'static str),
+    /// An order typed into its app's own window (`raise::type_order`, the
+    /// WorkBuddy route) did not get there: the app is not running, did not
+    /// come forward, or this platform types nothing. The word is the
+    /// `order.failed{reason}`.
+    #[error("not typed: {0}")]
+    Typing(&'static str),
 }
 
 impl DesktopError {
@@ -26,7 +32,7 @@ impl DesktopError {
     pub fn reason(&self) -> &'static str {
         match self {
             DesktopError::DialogOpen => "dialog_open",
-            DesktopError::Inbox(reason) => reason,
+            DesktopError::Inbox(reason) | DesktopError::Typing(reason) => reason,
         }
     }
 }
@@ -43,6 +49,10 @@ mod tests {
         assert_eq!(
             DesktopError::Inbox("inbox_unreachable").reason(),
             "inbox_unreachable"
+        );
+        assert_eq!(
+            DesktopError::Typing("app_not_running").reason(),
+            "app_not_running"
         );
         assert_eq!(
             DesktopError::Inbox("channel_delivery_uncertain").reason(),

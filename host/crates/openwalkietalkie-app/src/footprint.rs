@@ -161,6 +161,19 @@ pub fn items(footprint: &Footprint, language: Language) -> Vec<Item> {
                     },
                     Action::Remove("codex"),
                 ),
+                // This app's hooks in WorkBuddy's own settings, which hold
+                // the owner's and other programs' too: counted, never
+                // weighed.
+                "workbuddy_hooks" => (
+                    language.text("WorkBuddy hooks"),
+                    path(),
+                    match count.as_deref() {
+                        Some("1") => Some(language.text("1 entry").to_string()),
+                        Some(n) => Some(language.format("{0} entries", &[n])),
+                        None => size,
+                    },
+                    Action::Remove("workbuddy"),
+                ),
                 // The launcher is an app of its own, called by Codex
                 // Desktop's name, which no language translates; its place
                 // says which app it is.
@@ -610,6 +623,55 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// This app's hooks in WorkBuddy's settings: a row counted in entries,
+    /// beside the other tools', which the installer's uninstall removes;
+    /// and no row while there are none.
+    #[test]
+    fn the_workbuddy_hooks_have_a_row_the_installer_removes() {
+        crate::i18n::install();
+        let home = std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .expect("a home to print paths from");
+        let footprint = |count: u64, present: bool| {
+            Footprint::parse(&serde_json::json!({"items": [
+                {"id": "codex_hooks", "path": format!("{home}/.codex/hooks.json"),
+                 "bytes": 2048, "count": 7, "present": true},
+                {"id": "stt", "path": format!("{home}/Library/Caches/OpenWalkieTalkie/stt"),
+                 "bytes": 1000, "count": null, "present": true},
+                {"id": "workbuddy_hooks", "path": format!("{home}/.workbuddy/settings.json"),
+                 "bytes": null, "count": if present { Some(count) } else { None },
+                 "present": present}
+            ]}))
+        };
+        let here = footprint(12, true);
+        let rows = items(&here, Language::English);
+        let ids: Vec<&str> = rows.iter().map(|row| row.id).collect();
+        assert_eq!(ids, ["codex_hooks", "workbuddy_hooks", "stt"]);
+        let hooks = &rows[1];
+        assert_eq!(hooks.name, "WorkBuddy hooks");
+        assert_eq!(
+            hooks.place,
+            Place::Path("~/.workbuddy/settings.json".into())
+        );
+        assert_eq!(hooks.size.as_deref(), Some("12 entries"));
+        assert_eq!(hooks.action, Action::Remove("workbuddy"));
+        assert_eq!(
+            items(&footprint(1, true), Language::English)[1]
+                .size
+                .as_deref(),
+            Some("1 entry")
+        );
+        assert_eq!(
+            items(&here, Language::SimplifiedChinese)[1].name,
+            "WorkBuddy 钩子"
+        );
+        // Counted with the rest, weighing nothing.
+        assert_eq!(total(&here), (3, 3048));
+        assert!(!items(&footprint(0, false), Language::English)
+            .iter()
+            .any(|row| row.id == "workbuddy_hooks"));
+    }
 
     #[test]
     fn the_codex_desktop_launcher_has_a_row_the_installer_removes_and_is_counted() {

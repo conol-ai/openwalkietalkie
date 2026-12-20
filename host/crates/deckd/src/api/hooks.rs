@@ -1,5 +1,6 @@
 //! The hook ingestion methods (`hooks.claude`, `hooks.codex`,
-//! `hooks.gemini`, `hooks.codex_notify`, `hooks.claude_statusline`), design
+//! `hooks.gemini`, `hooks.codex_notify`, `hooks.claude_statusline`,
+//! `hooks.workbuddy`), design
 //! §5 / §4.11. Both doors reach this one place: `deckd hook` calls them as
 //! JSON-RPC methods over the UDS, and `POST /v1/hooks/{cli}` hands the same
 //! payload to [`ingest`] after its own bearer and scope check.
@@ -91,6 +92,9 @@ fn adapter_of<'a>(adapters: &'a Adapters, cli: &str) -> Option<&'a dyn Adapter> 
         // reads it, for the session's name; its `rate_limits` go to the
         // Usage face in [`ingest`] before the adapter sees it.
         "claude" | "claude_statusline" => Some(&adapters.claude),
+        // Report-only (`adapters::workbuddy`): it never returns a held plan,
+        // so none of the hold path below is reached for it.
+        "workbuddy" => Some(&adapters.workbuddy),
         _ => None,
     }
 }
@@ -115,7 +119,7 @@ fn adapter_of<'a>(adapters: &'a Adapters, cli: &str) -> Option<&'a dyn Adapter> 
 pub fn answers(cli: &str) -> bool {
     matches!(
         cli,
-        "claude" | "claude_statusline" | "codex" | "codex_notify"
+        "claude" | "claude_statusline" | "codex" | "codex_notify" | "workbuddy"
     )
 }
 
@@ -165,7 +169,18 @@ pub async fn dispatch(ctx: &ConnCtx, method: &str, params: serde_json::Value) ->
     if !answers(cli) {
         return Reply::err(no_adapter(method, cli));
     }
-    ingest(&ctx.adapters, &ctx.core, cli, params).await
+    ingest(&ctx.adapters, &ctx.core, cli, from_outside(params)).await
+}
+
+/// A hook call that came in by a door, without the mark only this daemon's
+/// own transcript reader may put on a payload (`crate::workbuddy_chat`): a
+/// client that sent it would be speaking as the reader.
+#[must_use]
+pub fn from_outside(mut params: serde_json::Value) -> serde_json::Value {
+    if let Some(payload) = params.get_mut("payload").and_then(|p| p.as_object_mut()) {
+        payload.remove(crate::workbuddy_chat::MARK);
+    }
+    params
 }
 
 /// The one handler both doors reach.
@@ -273,6 +288,11 @@ pub async fn ingest(
                 .await;
         }
     }
+    if cli == "workbuddy" && event == "SessionEnd" {
+        if let Some(session) = payload.str("session_id") {
+            crate::workbuddy_chat::forget(adapters, session);
+        }
+    }
     let Some(adapter) = adapter_of(adapters, cli) else {
         // The Codex adapter resolves its own agent and runs its own plan
         // (`adapters::rt::handle`), so the door hands it the call whole
@@ -357,6 +377,7 @@ fn canonical(cli: &str) -> Option<&'static str> {
         // the same one (C17).
         "codex_notify" => Some("codex_notify"),
         "gemini" => Some("gemini"),
+        "workbuddy" => Some("workbuddy"),
         _ => None,
     }
 }
@@ -398,6 +419,11 @@ fn defer(
         // racing would land them in either.
         let _order = adapters.order().await;
         run(&adapters, &core, cli, &payload, plan, inbox).await;
+        // What WorkBuddy's hooks do not say is read from its transcript,
+        // from the first hook of a session on.
+        if cli == "workbuddy" {
+            crate::workbuddy_chat::observe(&adapters, &core, &payload);
+        }
     });
 }
 
@@ -510,7 +536,9 @@ async fn run(
             Err(e) => refused(cli, method, &e),
         }
     }
-    if let Some(id) = &agent {
+    // The transcript watcher reads Claude Code's own transcripts and posts
+    // as the Claude adapter: no other CLI's session is its to follow.
+    if let Some(id) = agent.as_ref().filter(|_| cli != "workbuddy") {
         crate::chat::observe(adapters, core, session, id, payload).await;
     }
     agent

@@ -17,6 +17,10 @@ pub enum AdapterKind {
     /// Grok Bot, through deckd's `grokbot` module: its routines' webhooks
     /// and the commands the bots run on this Mac.
     Grok,
+    /// WorkBuddy, through the hooks `deckd integrations install workbuddy`
+    /// writes into its settings: report-only, so its sessions are shown and
+    /// never answered for.
+    WorkBuddy,
 }
 
 /// `"device"`, `"uid:501"`, `"token:hooks"`, `"adapter:claude"`.
@@ -53,6 +57,7 @@ impl fmt::Display for Principal {
                     AdapterKind::Mcp => "mcp",
                     AdapterKind::Virtual => "virtual",
                     AdapterKind::Grok => "grok",
+                    AdapterKind::WorkBuddy => "workbuddy",
                 }
             ),
         }
@@ -80,6 +85,7 @@ impl std::str::FromStr for Principal {
                 "mcp" => Ok(Principal::Adapter(AdapterKind::Mcp)),
                 "virtual" => Ok(Principal::Adapter(AdapterKind::Virtual)),
                 "grok" => Ok(Principal::Adapter(AdapterKind::Grok)),
+                "workbuddy" => Ok(Principal::Adapter(AdapterKind::WorkBuddy)),
                 _ => Err(()),
             };
         }
@@ -109,7 +115,7 @@ impl JsonSchema for Principal {
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({
             "type": "string",
-            "pattern": "^(device|uid:[0-9]+|token:.+|adapter:(claude|codex|gemini|mcp|virtual|grok))$"
+            "pattern": "^(device|uid:[0-9]+|token:.+|adapter:(claude|codex|gemini|mcp|virtual|grok|workbuddy))$"
         })
     }
 }
@@ -198,6 +204,7 @@ mod tests {
             Principal::Token("hooks".into()),
             Principal::Adapter(AdapterKind::Claude),
             Principal::Adapter(AdapterKind::Virtual),
+            Principal::Adapter(AdapterKind::WorkBuddy),
         ] {
             let s = p.to_string();
             assert_eq!(s.parse::<Principal>(), Ok(p.clone()));

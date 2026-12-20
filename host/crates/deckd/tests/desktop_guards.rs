@@ -500,6 +500,7 @@ fn op_focus_becomes_a_raise_job_that_is_silent_on_the_bus() {
         Ok(DesktopJob::Raise {
             agent: agent.clone(),
             app: "com.mitchellh.ghostty".into(),
+            link: None,
         })
     );
 

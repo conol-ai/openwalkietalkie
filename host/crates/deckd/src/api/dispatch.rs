@@ -197,6 +197,7 @@ pub const METHODS: &[MethodSpec] = &[
     m("hooks.gemini", Some(Scope::HooksIngest), false),
     m("hooks.codex_notify", Some(Scope::HooksIngest), false),
     m("hooks.claude_statusline", Some(Scope::HooksIngest), false),
+    m("hooks.workbuddy", Some(Scope::HooksIngest), false),
 ];
 
 /// The table row of a method name.
@@ -691,7 +692,10 @@ mod tests {
         assert_eq!(reply["other"], 0);
         let rows = reply["sources"].as_array().unwrap();
         let ids: Vec<&str> = rows.iter().map(|row| row["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["claude", "claude_channels", "codex", "grokbot"]);
+        assert_eq!(
+            ids,
+            ["claude", "claude_channels", "codex", "grokbot", "workbuddy"]
+        );
         ctx.scopes.clear();
         let err = dispatch(&ctx, "sources.list", serde_json::json!({}))
             .await

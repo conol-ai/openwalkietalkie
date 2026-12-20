@@ -365,7 +365,7 @@
    "mpn": "FH34SRJ-4S-0.5SH(99)",
    "file": "FH34SRJ-4S-0.5SH_99_.step",
    "kind": "conservative simplified envelope, NOT vendor CAD",
-   "evidence": "Hirose exact four-pin CL0580-1238-7-99: nominal XY body4.0x3.8; maximum closed height1.1mm. Simplified closed envelope, not vendor CAD. Pin1 local+x, cable mouth physical-Y. https://www.hirose.com/en/product/p/CL0580-1238-7-99",
+   "evidence": "Hirose EDC3-159714-05 pp. 1, 2, 4, CL0580-1238-7-99. Nominal XY 4.0x3.8, closed height 1.1 mm max. Pin 1 local +X, mouth physical -Y. Original closed model from scripts/fh34_model.py. Contact and latch profiles are illustrative. https://www.hirose.com/en/product/p/CL0580-1238-7-99",
    "bounds_mm": [
     [
      -2.0,
@@ -379,7 +379,7 @@
     ]
    ],
    "valid": true,
-   "sha256": "9d0b2f56cf5bc6c2e4defc7dba10d228354e5b48b4321b73c4c9f497d95a0cce"
+   "sha256": "aacf2674df27176a47fde84a84cca540c177f306e2a64eb4882723b568d5b8ab"
   },
   "MP34DT05TR-A": {
    "mpn": "MP34DT05TR-A",
@@ -999,6 +999,6 @@
    "Y1": "E1SB48E001G00E"
   }
  },
- "note": "Rev B: copied from r6, entries limited to the models the Rev B board references, plus 53261-0371 (J3).",
+ "note": "Rev B main models from r6, plus 53261-0371 (J3) and the detailed closed FH34SRJ four-way model (J2).",
  "reference_models_note": "Rev B main board only (regenerated from main-revb.kicad_pcb); the encoder boards are r6 and their models ship with the r6 release."
 }

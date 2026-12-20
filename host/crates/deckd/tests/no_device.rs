@@ -368,7 +368,8 @@ fn a_no_device_daemon_measures_and_clears_in_its_own_dirs() {
             "prefs",
             "logs",
             "codex_desktop",
-            "keychain"
+            "keychain",
+            "workbuddy_hooks"
         ]
     );
     let item = |id: &str| items.iter().find(|i| i["id"] == id).unwrap();
@@ -487,7 +488,10 @@ fn the_care_verbs_read_a_no_device_daemon_from_the_command_line() {
         .iter()
         .filter_map(|row| row["id"].as_str())
         .collect();
-    assert_eq!(ids, ["claude", "claude_channels", "codex", "grokbot"]);
+    assert_eq!(
+        ids,
+        ["claude", "claude_channels", "codex", "grokbot", "workbuddy"]
+    );
     drop(daemon);
 
     let empty = std::env::temp_dir().join(format!("dkv{}", std::process::id()));
