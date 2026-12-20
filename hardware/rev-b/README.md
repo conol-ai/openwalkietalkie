@@ -47,6 +47,12 @@ down (see [Verification](#verification)). **Before ordering, read
 The aligned STEP uses r6's frame: X = u − 28, Z = 47.5 − v, Y along the board
 normal. The F (battery) face is at Y 8.275 and the B face at Y 9.275.
 
+Open the main board in KiCad to see J2 with its rear lock, cable opening
+and contacts. The [J2 model notes](models/ATTRIBUTION.md#j2-encoder-cable-socket)
+explain how to regenerate and check the model. The three STEP files in
+`3d/` are the original fit snapshots. They retain the solid J2 envelope,
+with the same outside dimensions as the detailed closed model.
+
 ## What changed, request by request
 
 | # | Request | What the board does now |
@@ -244,7 +250,11 @@ All reports are in [`verification/`](verification/).
   - The only contacts are the ones r6 already had: J5 USB-C 0.16 mm³ in the
     case mouth corners, and the side-switch actuators 0.06 mm from their
     button plates.
-  - No part-to-part or part-to-board interference.
+  - No new main-board part interference was reported by the original check.
+    The [connector fit study](verification/connector-fit.md) checks the USB-C
+    corners, the J2 return and the display flex separately. It also quantifies
+    a 0.01548 mm encoder socket seat offset in the archived assembly.
+    Its optional STEP exports leave the original assembly unchanged.
 - `final-checks.txt`: copper distances to the antenna clearance, other-net
   vias near the crystal (nearest: TOUCH_RESET, 0.78 mm edge to edge from a Y1
   pad), inner-layer tracks per net, via count.

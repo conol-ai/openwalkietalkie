@@ -1,5 +1,9 @@
 # 38 mm display cable: dimensioned extraction and conditional fold study
 
+> Historical pose study. Rev B U3 is now a DIANWEI 31P at v = 36.75.
+> See the current [interface checks](../../../verification/connector-fit.md)
+> before reusing any cable, entry or clearance assumption below.
+
 Read-only study of the user-specified **FPC3-H0175Y003MT006-1 V0**. No board, component, source or case geometry was changed. `cable-fold-review.json` records source hashes, DXF handles and parameterized calculations; `extract_fold.py` reproduces it using the existing geometry Python runtime.
 
 ## What the DXF actually establishes
