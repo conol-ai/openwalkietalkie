@@ -2601,6 +2601,7 @@ mod tests {
     #[test]
     fn replies_reach_the_device_and_optionally_the_speaker() {
         let mut sim = Sim::new();
+        sim.deck_in_hand();
         let id = sim.register(UID, SessionId(1), "bot", None);
         sim.api(
             UID,
@@ -2730,6 +2731,7 @@ mod tests {
     #[test]
     fn the_ready_line_speaks_this_turns_reply_never_the_last_ones() {
         let mut sim = Sim::new();
+        sim.deck_in_hand();
         let id = sim.register(UID, SessionId(1), "bot", None);
         // A turn reported in order: the reply, then `ready`.
         sim.api(
@@ -2789,6 +2791,7 @@ mod tests {
     #[test]
     fn only_the_turns_own_reply_pays_an_owed_ready_line() {
         let mut sim = Sim::new();
+        sim.deck_in_hand();
         let id = sim.register(UID, SessionId(1), "bot", None);
         sim.api(UID, SessionId(1), update(&id, AgentState::Ready))
             .unwrap();
@@ -3340,6 +3343,7 @@ mod mute_tests {
     #[test]
     fn a_muted_agents_replies_states_and_questions_make_no_sound() {
         let mut sim = Sim::new();
+        sim.deck_in_hand();
         let id = sim.register(UID, SessionId(2), "bot", None);
         sim.mute(&[SessionId(2)]);
         sim.api(UID, SessionId(2), reply(&id, "Tests pass. Deploy?"))
@@ -3377,6 +3381,7 @@ mod mute_tests {
     #[test]
     fn an_agent_of_another_session_is_untouched_and_the_same_set_again_is_no_change() {
         let mut sim = Sim::new();
+        sim.deck_in_hand();
         let kept = sim.register(UID, SessionId(1), "kept", Some("k:kept"));
         sim.set_card(&kept, CardKind::Q, Deliver::Poll, vec!["a", "b"]);
         let paused = sim.register(UID, SessionId(2), "paused", Some("k:paused"));

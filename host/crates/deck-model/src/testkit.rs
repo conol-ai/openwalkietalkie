@@ -261,6 +261,12 @@ impl Sim {
         self.apply(Command::Link(crate::LinkEvent::Live { sid }));
     }
 
+    /// A deck on the link and nothing more: enough for speech to have
+    /// somewhere to play, without a hello or a sync to read past.
+    pub fn deck_in_hand(&mut self) {
+        self.apply(Command::Link(crate::LinkEvent::Linked));
+    }
+
     /// `Command::Mute` with exactly `sessions` muted.
     pub fn mute(&mut self, sessions: &[SessionId]) {
         self.apply(Command::Mute {

@@ -873,6 +873,7 @@ impl Store {
             }
         };
         let changed = dev.link != link_state || dev.session != session;
+        let deck_left = was_up && link_state == Link::Offline;
         dev.link = link_state;
         dev.session = session;
         dev.host_online = matches!(session, SessionState::Live | SessionState::Syncing);
@@ -883,6 +884,9 @@ impl Store {
                 "session": session,
             });
             self.emit(EventKind::DeviceLink, Principal::Device, data);
+        }
+        if deck_left {
+            self.drop_speech_for_no_deck();
         }
         match link {
             LinkEvent::Live { .. } | LinkEvent::Synced { .. } => self.status_link_live(),

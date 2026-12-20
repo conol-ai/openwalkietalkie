@@ -60,6 +60,9 @@ const QUIET: [&str; 2] = ["stop", "quiet"];
 /// The mixer's lanes (§4.9, §7.3), highest priority last-but-one; `ptt` is
 /// virtual and is never named by a caller.
 const LANES: [&str; 4] = ["question", "ready", "chatter", "chime"];
+/// Why `voice.utterance` says an utterance was `dropped`, or `cut`, when
+/// there is no deck to play it.
+const DECK_OFFLINE: &str = "deck_offline";
 
 /// The transcript as the grammar compares it: lowercased, stripped of
 /// everything but letters, digits, spaces and the apostrophe of `don't`, with
@@ -541,6 +544,22 @@ impl Store {
             return;
         };
         let (utterance, lane, agent) = (utterance.clone(), lane.clone(), agent.clone());
+        // The deck is the speaker. With none linked nothing can be played,
+        // and what is not played is not kept: a queue that waited for the
+        // deck would read a night of stale lines out the moment it came
+        // back. The cards, states and messages are untouched; only the
+        // speech is dropped, and the event says so.
+        if self.snapshot.device.link == crate::Link::Offline {
+            self.emit(
+                EventKind::VoiceUtterance,
+                Principal::Uid(0),
+                serde_json::json!({
+                    "utterance": utterance, "lane": lane, "agent": agent,
+                    "phase": "dropped", "reason": DECK_OFFLINE,
+                }),
+            );
+            return;
+        }
         self.snapshot.voice.speaking = Some(crate::Speaking {
             utterance: utterance.clone(),
             lane: lane.clone(),
@@ -554,6 +573,26 @@ impl Store {
                 "utterance": utterance, "lane": lane, "agent": agent, "phase": "queued",
             }),
         );
+    }
+
+    /// The deck went away: whatever speech was queued for it or playing on
+    /// it is stopped, so none of it is read out when a deck comes back.
+    pub(crate) fn drop_speech_for_no_deck(&mut self) {
+        self.effects.push(Effect::Audio(AudioCmd::Stop {
+            utterance: None,
+            lane: None,
+            all: true,
+        }));
+        if let Some(s) = self.snapshot.voice.speaking.take() {
+            self.emit(
+                EventKind::VoiceUtterance,
+                Principal::Uid(0),
+                serde_json::json!({
+                    "utterance": s.utterance, "lane": s.lane, "agent": s.agent,
+                    "phase": "cut", "reason": DECK_OFFLINE,
+                }),
+            );
+        }
     }
 
     /// `voice.stop{utterance?|lane?|all}` (§4.9): the barge-in path.
@@ -1643,9 +1682,120 @@ mod tests {
     /// after every press (V1) the gap between "queued" and "the operator
     /// heard it" is most of a conversation. Before this, `speaking` was
     /// cleared only by the next `Say` or by a `Stop`.
+    fn say_ready(id: &crate::AgentId) -> crate::Request {
+        crate::Request::VoiceSay(crate::VoiceSay {
+            text: "bot is ready".into(),
+            agent: Some(id.clone()),
+            lane: "ready".into(),
+            voice: None,
+            interrupt: false,
+            ttl_s: None,
+        })
+    }
+
+    fn spoken(sim: &Sim) -> usize {
+        sim.effects
+            .iter()
+            .filter(|e| matches!(e, Effect::Audio(AudioCmd::Say { .. })))
+            .count()
+    }
+
+    /// With no deck linked there is no speaker: speech is dropped where it
+    /// would have been queued, and says so. A night of `ready` lines is
+    /// not read out when the deck comes back. What is not speech (the
+    /// reply on file, its event) is untouched.
+    #[test]
+    fn speech_with_no_deck_linked_is_dropped_and_never_played_later() {
+        let mut sim = Sim::new();
+        let id = sim.register(UID, SessionId(1), "bot", None);
+        sim.drain();
+        for _ in 0..300 {
+            let answer = sim
+                .api(UID, SessionId(1), say_ready(&id))
+                .expect("answered");
+            assert!(answer["utterance"].is_string());
+            assert_eq!(spoken(&sim), 0);
+            assert_eq!(sim.kinds(), vec![EventKind::VoiceUtterance]);
+            assert_eq!(sim.events[0].data["phase"], "dropped");
+            assert_eq!(sim.events[0].data["reason"], "deck_offline");
+            assert_eq!(sim.events[0].data["agent"], id.0);
+            assert!(sim.store.snapshot().voice.speaking.is_none());
+        }
+        // A reply that asks to be spoken is still a reply.
+        sim.api(
+            UID,
+            SessionId(1),
+            crate::Request::Reply(crate::ReplySet {
+                agent: id.clone(),
+                text: "Deployed.".into(),
+                message: None,
+                speak: true,
+                announce: None,
+                lane: None,
+            }),
+        )
+        .unwrap();
+        assert_eq!(spoken(&sim), 0);
+        assert!(sim.kinds().contains(&EventKind::ReplySet));
+        let reply = sim.store.snapshot().agents[&id].reply.clone().unwrap();
+        assert_eq!(reply.text.as_deref(), Some("Deployed."));
+        // The deck comes: nothing that was dropped is played.
+        sim.link_live(Some(0));
+        assert_eq!(spoken(&sim), 0);
+        sim.advance(std::time::Duration::from_secs(60));
+        assert_eq!(spoken(&sim), 0);
+        // And from here on speech is queued as it always was.
+        sim.api(UID, SessionId(1), say_ready(&id)).unwrap();
+        assert_eq!(spoken(&sim), 1);
+        assert_eq!(sim.events[0].data["phase"], "queued");
+    }
+
+    /// When the deck leaves, what was queued for it or playing on it is
+    /// stopped, once, so a deck that comes back starts in silence.
+    #[test]
+    fn the_deck_leaving_stops_the_speech_that_was_waiting_for_it() {
+        let stops = |sim: &Sim| {
+            sim.effects
+                .iter()
+                .filter(|e| matches!(e, Effect::Audio(AudioCmd::Stop { all: true, .. })))
+                .count()
+        };
+        let mut sim = Sim::new();
+        sim.link_live(Some(0));
+        let id = sim.register(UID, SessionId(1), "bot", None);
+        sim.drain();
+        sim.api(UID, SessionId(1), say_ready(&id)).unwrap();
+        assert_eq!(spoken(&sim), 1);
+        assert!(sim.store.snapshot().voice.speaking.is_some());
+        sim.apply(Command::Link(crate::LinkEvent::Down));
+        assert_eq!(stops(&sim), 1);
+        assert!(sim.store.snapshot().voice.speaking.is_none());
+        let cut = sim
+            .events
+            .iter()
+            .find(|e| e.kind == EventKind::VoiceUtterance)
+            .expect("the utterance is said to be cut");
+        assert_eq!(cut.data["phase"], "cut");
+        assert_eq!(cut.data["reason"], "deck_offline");
+        // Already gone: a second report of it stops nothing again.
+        sim.apply(Command::Link(crate::LinkEvent::Down));
+        assert_eq!(stops(&sim), 0);
+        // Back: nothing is replayed.
+        sim.link_live(Some(0));
+        assert_eq!(spoken(&sim), 0);
+        // With nothing speaking, leaving still empties the engine's queue.
+        sim.apply(Command::Link(crate::LinkEvent::Down));
+        assert_eq!(stops(&sim), 1);
+        assert!(sim
+            .events
+            .iter()
+            .all(|e| e.kind != EventKind::VoiceUtterance));
+    }
+
     #[test]
     fn the_engine_reports_the_two_utterance_phases_the_store_cannot_know() {
         let mut sim = Sim::new();
+        sim.deck_in_hand();
         let id = sim.register(UID, SessionId(1), "bot", None);
         sim.drain();
         let answer = sim
@@ -1889,6 +2039,7 @@ mod tests {
     #[test]
     fn the_final_transcript_is_dispatched_by_its_ctx() {
         let mut sim = Sim::new();
+        sim.deck_in_hand();
         let id = sim.register(UID, SessionId(1), "bot", None);
         let card = sim.set_card(
             &id,
