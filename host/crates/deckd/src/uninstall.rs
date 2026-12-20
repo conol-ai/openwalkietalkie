@@ -37,7 +37,12 @@ use crate::secrets::{KeyHome, SERVICE, STORE, STORE_APP, STORE_ITEM};
 use std::path::{Path, PathBuf};
 
 /// Targets with managed files to remove before deleting receipts and backups.
-pub const CLI_TARGETS: [Target; 3] = [Target::Claude, Target::Codex, Target::CodexDesktop];
+pub const CLI_TARGETS: [Target; 4] = [
+    Target::Claude,
+    Target::Codex,
+    Target::CodexDesktop,
+    Target::WorkBuddy,
+];
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Options {

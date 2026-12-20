@@ -29,7 +29,11 @@
 pub mod errors;
 pub mod fakes;
 pub mod keys;
+#[cfg(target_os = "macos")]
+pub mod mactype;
 pub mod raise;
+#[cfg(target_os = "linux")]
+pub mod xdo;
 
 pub use errors::DesktopError;
 pub use raise::{Outcome, Raiser};
@@ -49,8 +53,24 @@ pub const CMDS_CAPACITY: usize = 32;
 /// What the core asks the desktop side to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DesktopJob {
-    /// Bring `app` (a bundle identifier) forward for `agent`'s hand-off.
-    Raise { agent: AgentId, app: String },
+    /// Bring `app` (a bundle identifier) forward for `agent`'s hand-off;
+    /// through `link` when the session has one of its own, which opens
+    /// that session in the app (`raise::hand_off_to`).
+    Raise {
+        agent: AgentId,
+        app: String,
+        link: Option<String>,
+    },
+    /// Deliver `text`, an order, to `agent`'s session by typing it into
+    /// `app`'s own window (`raise::type_order`): the route for an app with
+    /// no other way in. `link` opens the session first, as for a hand-off.
+    Type {
+        agent: AgentId,
+        app: String,
+        link: Option<String>,
+        text: String,
+        order: Option<String>,
+    },
     /// A Macropad key's keystroke, posted as it is (`keys::press`).
     Keystroke { keys: String },
     /// `perm.request{which:"accessibility"}`: read the grant, with macOS's
@@ -123,6 +143,9 @@ pub struct Desktop {
     /// How a keystroke is posted: [`keys::press`], or a test's stand-in
     /// (a real press on the test machine would land in whatever has focus).
     press: fn(&str) -> Result<(), keys::KeyError>,
+    /// How long an app is given before an order is typed into it
+    /// ([`raise::TYPE_SETTLE`]; nothing in a test).
+    type_settle: std::time::Duration,
 }
 
 impl std::fmt::Debug for Desktop {
@@ -151,7 +174,14 @@ impl Desktop {
             accessibility: None,
             prompted: false,
             press: keys::press,
+            type_settle: raise::TYPE_SETTLE,
         }
+    }
+
+    /// Type orders at once instead of after [`raise::TYPE_SETTLE`] (tests).
+    #[cfg(test)]
+    fn type_at_once(&mut self) {
+        self.type_settle = std::time::Duration::ZERO;
     }
 
     /// Post keystrokes through `press` instead of the desktop (tests).
@@ -182,13 +212,47 @@ impl Desktop {
     /// Run one job.
     pub fn on_job(&mut self, job: DesktopJob) -> Vec<FromDesktop> {
         match job {
-            DesktopJob::Raise { agent, app } => {
-                let outcome = raise::hand_off(&*self.raiser, &app);
+            DesktopJob::Raise { agent, app, link } => {
+                let outcome = raise::hand_off_to(&*self.raiser, &app, link.as_deref());
                 vec![FromDesktop::Raised {
                     agent,
                     app: Some(app),
                     outcome,
                 }]
+            }
+            DesktopJob::Type {
+                agent,
+                app,
+                link,
+                text,
+                order,
+            } => {
+                let result = raise::type_order(
+                    &*self.raiser,
+                    &app,
+                    link.as_deref(),
+                    &text,
+                    self.type_settle,
+                );
+                tracing::info!(agent = %agent.0, ok = result.is_ok(), "desktop: an order typed into its app");
+                let denied =
+                    matches!(&result, Err(DesktopError::Typing(why)) if *why == raise::NO_ACCESS);
+                let mut out = vec![FromDesktop::Order {
+                    agent,
+                    text,
+                    order,
+                    result,
+                }];
+                if denied {
+                    // As with a refused keystroke: the refusal is the
+                    // moment to ask, and the core is told the grant is
+                    // missing so the apps can say so.
+                    let _ = self.ask_accessibility();
+                    if self.learned_accessibility(false) {
+                        out.push(FromDesktop::Accessibility { granted: false });
+                    }
+                }
+                out
             }
             DesktopJob::Keystroke { keys } => {
                 let learned = match (self.press)(&keys) {
@@ -385,7 +449,171 @@ mod tests {
         DesktopJob::Raise {
             agent: agent(),
             app: app.into(),
+            link: None,
         }
+    }
+
+    /// A session with a link of its own is opened by it, in an app that is
+    /// already running; the app is raised as it is when the link cannot be
+    /// handed over, and nothing is opened for an app that is not running or
+    /// for a link this daemon did not build.
+    #[test]
+    fn a_session_link_opens_the_session_and_falls_back_to_the_app() {
+        let app = "WorkBuddy.exe";
+        let link = raise::workbuddy_link("e72af8c7-4fb6").unwrap();
+        assert_eq!(link, "workbuddy://chat/e72af8c7-4fb6");
+        let job = |link: &str| DesktopJob::Raise {
+            agent: agent(),
+            app: app.into(),
+            link: Some(link.into()),
+        };
+        let raised = |outcome| {
+            [FromDesktop::Raised {
+                agent: agent(),
+                app: Some(app.into()),
+                outcome,
+            }]
+        };
+        let fake = Arc::new(FakeRaiser::new().with_running(app));
+        let mut desktop = Desktop::with(fake.clone(), DesktopConfig::default());
+        assert_eq!(desktop.on_job(job(&link)), raised(Outcome::Raised));
+        assert_eq!(fake.opened(), vec![link.clone()]);
+        assert_eq!(fake.raised(), vec![app.to_string()]);
+        // The handler refuses: the app comes forward without the session.
+        let fake = Arc::new(
+            FakeRaiser::new()
+                .with_running(app)
+                .refusing_links("no handler"),
+        );
+        let mut desktop = Desktop::with(fake.clone(), DesktopConfig::default());
+        assert_eq!(desktop.on_job(job(&link)), raised(Outcome::Raised));
+        assert_eq!(fake.raised(), vec![app.to_string()]);
+        // Not running: nothing is launched, by a link either.
+        let fake = Arc::new(FakeRaiser::new());
+        let mut desktop = Desktop::with(fake.clone(), DesktopConfig::default());
+        assert_eq!(desktop.on_job(job(&link)), raised(Outcome::NotRunning));
+        assert!(fake.opened().is_empty() && fake.raised().is_empty());
+        // A link of any other shape is never handed to the system.
+        let fake = Arc::new(FakeRaiser::new().with_running(app));
+        let mut desktop = Desktop::with(fake.clone(), DesktopConfig::default());
+        for other in [
+            "https://example.com/",
+            "workbuddy://chat/a/../b",
+            "workbuddy://chat/a?x=1",
+            "workbuddy://chat/",
+            "workbuddy://settings",
+        ] {
+            assert!(!raise::valid_link(other), "{other}");
+            assert_eq!(desktop.on_job(job(other)), raised(Outcome::Raised));
+        }
+        assert!(fake.opened().is_empty(), "{:?}", fake.opened());
+        assert_eq!(raise::workbuddy_link(""), None);
+        assert_eq!(raise::workbuddy_link(&"a".repeat(129)), None);
+        assert_eq!(raise::workbuddy_link("a b"), None);
+    }
+
+    /// An order for an app with no other way in is typed into its own
+    /// window: the session is opened by its link, the app raised, and the
+    /// order typed as one line. Nothing is typed into an app that is not
+    /// running or did not come forward, or on a platform that cannot type.
+    #[test]
+    fn an_order_is_typed_into_its_app_only_when_the_app_is_in_front() {
+        let app = "WorkBuddy-app.exe";
+        let link = raise::workbuddy_link("e72af8c7-4fb6").unwrap();
+        let job = |text: &str| DesktopJob::Type {
+            agent: agent(),
+            app: app.into(),
+            link: Some(link.clone()),
+            text: text.into(),
+            order: Some("or_7".into()),
+        };
+        let answered = |text: &str, result: Result<(), DesktopError>| {
+            [FromDesktop::Order {
+                agent: agent(),
+                text: text.into(),
+                order: Some("or_7".into()),
+                result,
+            }]
+        };
+        let desktop_over = |fake: &Arc<FakeRaiser>| {
+            let mut desktop = Desktop::with(fake.clone(), DesktopConfig::default());
+            desktop.type_at_once();
+            desktop
+        };
+        // Running: opened on the session, raised, typed as one line.
+        let fake = Arc::new(FakeRaiser::new().with_running(app).typing());
+        let said = "run the tests\nthen  tell me\twhat failed";
+        assert_eq!(
+            desktop_over(&fake).on_job(job(said)),
+            answered(said, Ok(()))
+        );
+        assert_eq!(fake.opened(), vec![link.clone()]);
+        assert_eq!(
+            fake.typed(),
+            vec![(
+                app.to_string(),
+                "run the tests then tell me what failed".to_string()
+            )]
+        );
+        // Not running: nothing is launched and nothing typed.
+        let fake = Arc::new(FakeRaiser::new().typing());
+        assert_eq!(
+            desktop_over(&fake).on_job(job("hello")),
+            answered("hello", Err(DesktopError::Typing("app_not_running")))
+        );
+        assert!(fake.typed().is_empty() && fake.opened().is_empty());
+        // It would not come forward, link or raise: nothing typed.
+        let fake = Arc::new(
+            FakeRaiser::new()
+                .with_running(app)
+                .typing()
+                .refusing_links("no handler")
+                .refusing("kept behind"),
+        );
+        assert_eq!(
+            desktop_over(&fake).on_job(job("hello")),
+            answered("hello", Err(DesktopError::Typing("raise_refused")))
+        );
+        assert!(fake.typed().is_empty());
+        // A platform that types nothing says there is no route, and does
+        // not even bring the app forward for it.
+        let fake = Arc::new(FakeRaiser::new().with_running(app));
+        assert_eq!(
+            desktop_over(&fake).on_job(job("hello")),
+            answered("hello", Err(DesktopError::Typing("no_route")))
+        );
+        assert!(fake.raised().is_empty() && fake.opened().is_empty());
+        // A desktop that may not type (macOS without the Accessibility
+        // grant) says so by name before it brings anything forward, and
+        // the core is told the grant is missing, once.
+        let fake = Arc::new(
+            FakeRaiser::new()
+                .with_running(app)
+                .typing()
+                .not_ready(raise::NO_ACCESS),
+        );
+        let mut desktop = desktop_over(&fake);
+        let refused = || FromDesktop::Order {
+            agent: agent(),
+            text: "hello".into(),
+            order: Some("or_7".into()),
+            result: Err(DesktopError::Typing("accessibility_denied")),
+        };
+        assert_eq!(
+            desktop.on_job(job("hello")),
+            [refused(), FromDesktop::Accessibility { granted: false }]
+        );
+        assert_eq!(desktop.on_job(job("hello")), [refused()]);
+        assert!(fake.raised().is_empty() && fake.opened().is_empty() && fake.typed().is_empty());
+        // An order that is nothing but white space is not typed.
+        let fake = Arc::new(FakeRaiser::new().with_running(app).typing());
+        assert_eq!(
+            desktop_over(&fake).on_job(job(" \n ")),
+            answered(" \n ", Err(DesktopError::Typing("empty")))
+        );
+        assert!(fake.raised().is_empty());
+        assert_eq!(raise::order_line("a\r\nb\u{7}c"), "a b c");
+        assert!(raise::order_line(&"字".repeat(3000)).len() <= raise::TYPE_MAX);
     }
 
     /// A raise job reports what it came to, for the agent and app it named.

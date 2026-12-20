@@ -49,6 +49,7 @@ pub mod verbs;
 pub mod winproc;
 #[cfg(windows)]
 pub mod winwin;
+mod workbuddy_chat;
 
 pub mod firmware;
 pub mod grokbot;

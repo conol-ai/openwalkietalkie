@@ -5,6 +5,12 @@ The maintained CoHDL project is now in [`../source/main/`](../source/README.md).
 apply population metadata, and compare the result against the released PCB
 and BOM. These commands write only generated files under `source/main/out/`.
 
+For the closed encoder cable socket run `python3 -IB scripts/fh34_model.py --check`.
+For the separate J2, J5 and U3 [fit studies](../verification/connector-fit.md)
+run `python3 -IB scripts/connector_fit.py`. Both need Python 3.13 and
+`cadquery-ocp-novtk==8.0.1.1.0` and use the original drawings or assembly
+from `../rev-a/`.
+
 The remaining scripts below document the original layout process.
 
 These are the scripts that produced `../main/main-revb.kicad_pcb` from the r6

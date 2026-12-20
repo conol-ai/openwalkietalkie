@@ -398,7 +398,7 @@ async fn hooks_handler(
         &api.adapters,
         &api.core,
         &cli,
-        serde_json::json!({"payload": payload}),
+        hooks::from_outside(serde_json::json!({"payload": payload})),
     )
     .await;
     if let Some(delivery) = reply.after_write {

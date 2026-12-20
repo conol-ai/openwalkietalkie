@@ -24,9 +24,10 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// The items, in the order the service lists them: the nine it always had,
-/// then `codex_desktop` and `keychain`, each added after the ones before.
+/// then `codex_desktop`, `keychain` and `workbuddy_hooks`, each added after
+/// the ones before.
 /// The app finds each item by its id and lists them in an order of its own.
-pub const IDS: [&str; 11] = [
+pub const IDS: [&str; 12] = [
     "service",
     "claude_plugin",
     "codex_hooks",
@@ -38,6 +39,7 @@ pub const IDS: [&str; 11] = [
     "logs",
     "codex_desktop",
     "keychain",
+    "workbuddy_hooks",
 ];
 
 /// One thing on disk. `bytes` and `count` are `None` where they do not
@@ -47,7 +49,8 @@ pub struct Item {
     pub id: &'static str,
     pub path: String,
     pub bytes: Option<u64>,
-    /// The plugin's hook events; the Codex setup's hook groups.
+    /// The plugin's hook events; the Codex setup's hook groups; the
+    /// WorkBuddy hooks' groups.
     pub count: Option<u64>,
     /// On disk now: a file, or a directory holding at least one file.
     pub present: bool,
@@ -112,6 +115,17 @@ pub fn items(context: &Context, homes: &Homes) -> Vec<Item> {
         codex.bytes = None;
         codex.present = false;
     }
+    // WorkBuddy's settings are WorkBuddy's and the owner's: the item is
+    // there only while deckd's hooks are in the file, and it is counted in
+    // those and never weighed, because none of the file's bytes would be
+    // freed by taking them out.
+    let workbuddy_settings = homes.home.join(".workbuddy").join("settings.json");
+    let workbuddy_groups =
+        crate::integrations::workbuddy::managed_groups(&workbuddy_settings, &exe)
+            .filter(|groups| *groups > 0);
+    let mut workbuddy = Item::file("workbuddy_hooks", &workbuddy_settings);
+    workbuddy.bytes = None;
+    workbuddy.present = workbuddy_groups.is_some();
     vec![
         Item {
             id: "service",
@@ -154,6 +168,8 @@ pub fn items(context: &Context, homes: &Homes) -> Vec<Item> {
             count: None,
             present: context.keychain == Some(true),
         },
+        // `integrations.uninstall workbuddy` takes the hooks out.
+        workbuddy.counting(workbuddy_groups),
     ]
 }
 
@@ -441,8 +457,21 @@ mod tests {
         let dir = TestDir::new("care-footprint-bytes");
         let (context, homes) = every_item(&dir);
         launcher(&dir);
+        // And deckd's hooks in WorkBuddy's settings, which weigh nothing.
+        let deckd = if cfg!(windows) {
+            "C:/opt/deckd.exe"
+        } else {
+            "/opt/deckd"
+        };
+        dir.write(
+            "home/.workbuddy/settings.json",
+            &r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"DECKD hook workbuddy"}]}]}}"#
+                .replace("DECKD", deckd),
+        );
         let items = items(&context, &homes);
         assert!(items.iter().all(|item| item.present), "{items:?}");
+        let workbuddy = item(&items, "workbuddy_hooks");
+        assert_eq!((workbuddy.bytes, workbuddy.count), (None, Some(1)));
         let service = item(&items, "service");
         assert_eq!((service.bytes, service.count), (None, None));
         assert_eq!(service.path, dir.path().join("bin/deckd").to_string_lossy());
@@ -542,11 +571,55 @@ mod tests {
             "prefs",
             "codex_desktop",
             "keychain",
+            "workbuddy_hooks",
         ] {
             let absent = item(&items, id);
             assert!(!absent.present, "{absent:?}");
             assert_eq!((absent.bytes, absent.count), (None, None), "{id}");
         }
+    }
+
+    /// WorkBuddy's settings are an item only while deckd's hooks are in
+    /// them: counted in deckd's own groups, never weighed (the file is
+    /// WorkBuddy's), and gone again once the hooks are.
+    #[test]
+    fn the_workbuddy_hooks_are_counted_in_deckds_groups_and_never_weighed() {
+        let dir = TestDir::new("care-footprint-workbuddy");
+        let context = context(&dir);
+        let homes = homes(&dir);
+        let deckd = if cfg!(windows) {
+            "C:/opt/deckd.exe"
+        } else {
+            "/opt/deckd"
+        };
+        let settings = r#"{"enabledPlugins":{},"hooks":{
+            "Stop":[{"hooks":[{"type":"command","command":"DECKD hook workbuddy","timeout":2}]},
+                    {"hooks":[{"type":"command","command":"C:/IEMY/IEMY.exe agent-hook workbuddy"}]}],
+            "SessionEnd":[{"hooks":[{"type":"command","command":"DECKD hook workbuddy","timeout":2}]}]
+        }}"#;
+        dir.write(
+            "home/.workbuddy/settings.json",
+            &settings.replace("DECKD", deckd),
+        );
+        let listed = items(&context, &homes);
+        let hooks = item(&listed, "workbuddy_hooks");
+        assert!(hooks.present);
+        assert_eq!(hooks.count, Some(2), "deckd's two groups, not IEMY's");
+        assert_eq!(hooks.bytes, None, "the file is WorkBuddy's");
+        assert!(hooks
+            .path
+            .replace('\\', "/")
+            .ends_with("/.workbuddy/settings.json"));
+        assert_eq!(listed.last().map(|item| item.id), Some("workbuddy_hooks"));
+        // Someone else's hooks alone are not the app's footprint.
+        dir.write(
+            "home/.workbuddy/settings.json",
+            &settings.replace("DECKD hook workbuddy", "echo mine"),
+        );
+        let listed = items(&context, &homes);
+        let hooks = item(&listed, "workbuddy_hooks");
+        assert!(!hooks.present);
+        assert_eq!((hooks.bytes, hooks.count), (None, None));
     }
 
     /// The Keychain item is there only while the service knows its store to
@@ -566,7 +639,8 @@ mod tests {
             assert_eq!(row.path, "ai.cohdl.openwalkietalkie");
             assert_eq!((row.bytes, row.count), (None, None));
         }
-        assert_eq!(IDS.last(), Some(&"keychain"), "a new item goes last");
+        assert_eq!(IDS[10], "keychain", "added after the ten before it");
+        assert_eq!(IDS.last(), Some(&"workbuddy_hooks"), "a new item goes last");
     }
 
     /// `care.cache.clear{what:"firmware"}` takes every download and keeps

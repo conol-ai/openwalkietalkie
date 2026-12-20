@@ -1,5 +1,12 @@
 # OCN entry direction and source pin mapping — drawing resolution
 
+> **Historical hypothesis for OCN only.** The analysis below follows the
+> row letters. The sheet 1 top-view offsets disagree. For 31 contacts,
+> A − 2 × 1.20 = 8.40 at the short row labelled C (table C = 9.00), and
+> A − 2 × 0.90 = 9.00 at the long row labelled B (table B = 8.40).
+> The physical row assignment, entry and pin 1 need independent confirmation.
+> Rev B fits a different [DIANWEI socket](../../../verification/connector-fit.md).
+
 Read-only review of OCN `OK-F302-**115` p1/p3, the named FPC3 DXF, current source footprint and case photo. No pad geometry or numbering changes were made.
 
 ## Directional result

@@ -32,12 +32,13 @@ use block2::RcBlock;
 use crossbeam_channel::Receiver;
 use deck_model::Permission;
 use objc2::rc::Retained;
-use objc2::runtime::Bool;
-use objc2::AnyThread;
+use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::{define_class, msg_send, AnyThread, DefinedClass};
 use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 use objc2_avf_audio::{
     AVAudioBuffer, AVAudioCommonFormat, AVAudioFormat, AVAudioPCMBuffer, AVSpeechBoundary,
-    AVSpeechSynthesisVoice, AVSpeechSynthesisVoiceQuality, AVSpeechSynthesizer, AVSpeechUtterance,
+    AVSpeechSynthesisVoice, AVSpeechSynthesisVoiceQuality, AVSpeechSynthesizer,
+    AVSpeechSynthesizerDelegate, AVSpeechUtterance,
 };
 use objc2_foundation::{NSArray, NSLocale, NSString};
 use objc2_speech::{
@@ -83,12 +84,50 @@ fn on_main<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<
 // TTS
 // ---------------------------------------------------------------------------
 
+// On macOS 27 the last buffer can contain one frame, with no empty
+// buffer after it. Use the completion notification so a short PCM
+// buffer never has to be interpreted as an end marker.
+define_class!(
+    // SAFETY: NSObject has no subclassing requirements. The only state
+    // is the immutable job id.
+    #[unsafe(super(NSObject))]
+    #[ivars = u64]
+    struct SpeechDelegate;
+
+    // SAFETY: NSObject implements the protocol.
+    unsafe impl NSObjectProtocol for SpeechDelegate {}
+
+    // SAFETY: the selector and argument types match AVSpeechSynthesizerDelegate.
+    unsafe impl AVSpeechSynthesizerDelegate for SpeechDelegate {
+        #[unsafe(method(speechSynthesizer:didFinishSpeechUtterance:))]
+        fn did_finish(&self, _synth: &AVSpeechSynthesizer, _utterance: &AVSpeechUtterance) {
+            let id = *self.ivars();
+            // Release the synth and its delegate on main, outside the callback.
+            mainloop::post(move || finish_speech(id));
+        }
+    }
+);
+
+struct LiveTts {
+    synth: Retained<AVSpeechSynthesizer>,
+    // AVSpeechSynthesizer's delegate property is weak.
+    _delegate: Retained<SpeechDelegate>,
+    chunks: crossbeam_channel::Sender<TtsChunk>,
+}
+
 thread_local! {
     /// Live synthesisers, on main. One per utterance: `AVSpeechSynthesizer`
     /// is cheap and a shared one would make "stop that utterance" mean
     /// "stop whatever is speaking".
-    static SYNTHS: RefCell<HashMap<u64, Retained<AVSpeechSynthesizer>>> =
-        RefCell::new(HashMap::new());
+    static SYNTHS: RefCell<HashMap<u64, LiveTts>> = RefCell::new(HashMap::new());
+}
+
+fn finish_speech(id: u64) {
+    // An empty buffer and didFinish can both arrive. Only the first
+    // completion owns the sender, and a stopped job is already gone.
+    if let Some(job) = SYNTHS.with_borrow_mut(|live| live.remove(&id)) {
+        let _ = job.chunks.send(TtsChunk::End);
+    }
 }
 
 /// §7.6's v1 TTS engine.
@@ -154,6 +193,9 @@ impl TtsEngine for AppleTts {
             // SAFETY: every call below is on main, on objects created here.
             unsafe {
                 let synth = AVSpeechSynthesizer::new();
+                let this = SpeechDelegate::alloc().set_ivars(id);
+                let delegate: Retained<SpeechDelegate> = msg_send![super(this), init];
+                synth.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
                 let utterance =
                     AVSpeechUtterance::speechUtteranceWithString(&NSString::from_str(&text));
                 if rate > 0.0 {
@@ -190,9 +232,7 @@ impl TtsEngine for AppleTts {
                     }
                     let frames = pcm.frameLength() as usize;
                     if frames == 0 {
-                        // AVSpeech's end-of-utterance marker.
-                        let _ = chunks_tx.send(TtsChunk::End);
-                        SYNTHS.with_borrow_mut(|live| live.remove(&id));
+                        finish_speech(id);
                         return;
                     }
                     let channels = usize::from(ours.channels).max(1);
@@ -208,9 +248,18 @@ impl TtsEngine for AppleTts {
                             samples.push(*base.as_ptr().add(frame * stride));
                         }
                     }
-                    let _ = chunks_tx.send(TtsChunk::Pcm(samples));
+                    SYNTHS.with_borrow(|live| {
+                        if let Some(job) = live.get(&id) {
+                            let _ = job.chunks.send(TtsChunk::Pcm(samples));
+                        }
+                    });
                 });
-                SYNTHS.with_borrow_mut(|live| live.insert(id, synth.clone()));
+                let job = LiveTts {
+                    synth: synth.clone(),
+                    _delegate: delegate,
+                    chunks: chunks_tx,
+                };
+                SYNTHS.with_borrow_mut(|live| live.insert(id, job));
                 synth.writeUtterance_toBufferCallback(&utterance, RcBlock::as_ptr(&block));
                 // The block is retained by `writeUtterance:` for the life of
                 // the write; `RcBlock` releases our own reference here.
@@ -262,14 +311,13 @@ impl TtsStop for AppleStopper {
     fn stop(&self) {
         let id = self.id;
         mainloop::post(move || {
-            SYNTHS.with_borrow_mut(|live| {
-                if let Some(synth) = live.remove(&id) {
-                    // SAFETY: on main, on a synthesiser created there.
-                    unsafe {
-                        synth.stopSpeakingAtBoundary(AVSpeechBoundary::Immediate);
-                    }
+            if let Some(job) = SYNTHS.with_borrow_mut(|live| live.remove(&id)) {
+                // SAFETY: on main, on a synthesiser created there.
+                unsafe {
+                    job.synth
+                        .stopSpeakingAtBoundary(AVSpeechBoundary::Immediate);
                 }
-            });
+            }
         });
     }
 }

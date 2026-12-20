@@ -79,3 +79,9 @@ same mark, rasterised by `tools/generate-agent-marks.py`.
     DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
     OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
     USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The mark `workbuddy-mark` is this project's own drawing (a chat bubble with
+a face and an antenna), under this repository's licence. It is not
+Tencent's WorkBuddy logo and is shown only to identify a WorkBuddy row;
+"WorkBuddy" is a trademark of its owner. The deck draws WorkBuddy
+sessions with its generic agent mark.
