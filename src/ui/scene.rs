@@ -31,6 +31,7 @@ pub fn draw(band: &mut Band, ui: &UiState) {
     if !super::state::arcade::fullscreen(ui) {
         super::bluetooth::draw(band, ui.bluetooth);
     }
+    faces::recording::draw_mark(band, ui);
 }
 
 // A caller may already have moved the origin (tests sweep it); slide inside.
@@ -97,4 +98,5 @@ pub fn signature(ui: &UiState, sig: &mut Signature) {
     if !fullscreen {
         super::bluetooth::signature(ui.bluetooth, &mut builder);
     }
+    faces::recording::mark_signature(ui, &mut builder);
 }

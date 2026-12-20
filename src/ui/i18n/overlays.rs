@@ -78,6 +78,8 @@ pub const STRINGS: &[Entry] = &[
     ("time for a break; tap to open", "休息一下；轻点打开", "休息一下；輕點開啟", "休憩しましょう。タップして表示"),
     ("Break complete", "休息结束", "休息結束", "休憩時間が終了"),
     ("tap to return to Pomodoro", "轻点返回番茄钟", "輕點返回番茄鐘", "タップしてポモドーロに戻る"),
+    ("Recording in progress", "正在录音", "正在錄音", "録音中"),
+    ("stop it on Recording to talk", "在录音页停止后才能说话", "在錄音頁停止後才能說話", "話すには録音画面で停止"),
     ("dismiss", "清除", "清除", "消去"),
     ("close", "关闭", "關閉", "閉じる"),
     ("NOTICES", "通知", "通知", "通知"),
@@ -162,12 +164,12 @@ mod tests {
             (Font::Row, 180, &["Label", "Modifiers", "Key", "Save", "Remove key"]),
             (Font::Body, layout::TOAST.width() - layout::TOAST_TEXT_X - 12, &[
                 "No channel", "Not delivered", "Transcription failed", "Transcription unavailable",
-                "Timer done", "Focus complete", "Break complete",
+                "Timer done", "Focus complete", "Break complete", "Recording in progress",
             ]),
             (Font::Small, layout::TOAST.width() - layout::TOAST_TEXT_X - 12, &[
                 "pick an agent on the roster first", "Nothing was sent. Try again.",
                 "Check the host and try again.", "tap to see the timer", "time for a break; tap to open",
-                "tap to return to Pomodoro",
+                "tap to return to Pomodoro", "stop it on Recording to talk",
             ]),
             (Font::Keycap, layout::PTT_PILL.width() - 40, &["TRANSCRIBING", "RECORDING", "LISTENING", "NO HOST"]),
         ];

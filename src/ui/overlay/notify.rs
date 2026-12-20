@@ -117,7 +117,7 @@ pub fn draw(band: &mut Band, ui: &UiState) {
     let color = match toast.kind {
         ToastKind::Card(kind) => card_color(kind),
         ToastKind::NoChannel | ToastKind::NotDelivered | ToastKind::TranscriptionFailed | ToastKind::TranscriptionUnavailable => theme::AMBER,
-        ToastKind::TimerDone => theme::RED,
+        ToastKind::TimerDone | ToastKind::RecordingBusy => theme::RED,
         ToastKind::PomodoroFocusDone | ToastKind::PomodoroBreakDone => theme::GREEN,
     };
     kit::dot(band, rect.left() + dx, rect.top() + dy, r, color);
@@ -132,6 +132,7 @@ pub fn draw(band: &mut Band, ui: &UiState) {
         ToastKind::TimerDone => (ui.tr("Timer done"), ui.tr("tap to see the timer")),
         ToastKind::PomodoroFocusDone => (ui.tr("Focus complete"), ui.tr("time for a break; tap to open")),
         ToastKind::PomodoroBreakDone => (ui.tr("Break complete"), ui.tr("tap to return to Pomodoro")),
+        ToastKind::RecordingBusy => (ui.tr("Recording in progress"), ui.tr("stop it on Recording to talk")),
     };
     let x = rect.left() + layout::TOAST_TEXT_X;
     let max_w = rect.right() - 12 - x;
@@ -224,6 +225,7 @@ pub fn signature(ui: &UiState, sig: &mut SigBuilder) {
             ToastKind::TimerDone => 6,
             ToastKind::PomodoroFocusDone => 7,
             ToastKind::PomodoroBreakDone => 8,
+            ToastKind::RecordingBusy => 9,
         };
         h.bool(true)
             .i32(slide(&toast, ui.now_ms))

@@ -136,10 +136,24 @@ pub static RECORD_STOP: AtomicBool = AtomicBool::new(false);
 pub static ACK: AtomicU8 = AtomicU8::new(0);
 pub static ACK_MS: AtomicU32 = AtomicU32::new(0);
 pub static RECORD_KEY: AtomicU16 = AtomicU16::new(u16::MAX);
+/// The Recording face is on screen (the app task keeps it current). A live
+/// recording silences the speaker only then: anywhere else agent speech,
+/// chimes and alarms play, and the recording hears them.
+pub static RECORDING_FACE: AtomicBool = AtomicBool::new(false);
 pub fn record_state(s: Recording) { RECORD_STATE.store(s as u8, Ordering::Release); }
 
 pub fn recording_status() -> Recording {
     Recording::from_u8(RECORD_STATE.load(Ordering::Acquire))
+}
+
+/// What the speaker must respect of the microphone right now.
+pub fn mic_use() -> policy::MicUse {
+    policy::MicUse {
+        capturing: CAPTURING.load(Ordering::Acquire),
+        loopback: LOOPBACK.load(Ordering::Acquire),
+        recording: RECORD_KEY.load(Ordering::Acquire) != u16::MAX,
+        recording_face: RECORDING_FACE.load(Ordering::Acquire),
+    }
 }
 
 pub fn toggle_recording(online: bool) {

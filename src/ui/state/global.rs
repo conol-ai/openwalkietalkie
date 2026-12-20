@@ -853,8 +853,10 @@ fn slide(ui: &mut UiState, now_ms: u32, out: &mut Update) {
 // ---- PTT ------------------------------------------------------------------------------------
 
 fn ptt_pressed(ui: &mut UiState, at_ms: u32, out: &mut Update) {
-    use super::recording::Recording;
-    if matches!(ui.recording, Recording::Opening | Recording::Active | Recording::Saving) { return; }
+    if ui.recording.live() {
+        super::notify::raise_message(ui, super::notify::ToastKind::RecordingBusy, 0, 0, at_ms, out);
+        return;
+    }
     if ui.global.ptt.is_some() {
         return;
     }

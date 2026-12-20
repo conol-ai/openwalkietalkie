@@ -1,7 +1,7 @@
 //! The status and single start/stop control of the long recorder.
 use crate::display::Band;
 use crate::ui::{
-    font::{self, Align, Font}, kit, layout::Rect, signature::SigBuilder,
+    font::{self, Align, Font}, kit, layout::{self, Rect}, signature::SigBuilder,
     state::{recording::{Recording, ACTION}, UiState}, theme,
 };
 
@@ -43,6 +43,33 @@ pub fn signature(ui: &UiState, sig: &mut SigBuilder) {
         | (u32::from(ui.battery.percentage().unwrap_or(100)) << 16));
 }
 
+/// The deck-wide recording mark beside the Bluetooth bars, on every face,
+/// overlay and the lock screen: red while capturing, amber while saving.
+fn mark_color(ui: &UiState) -> Option<u32> {
+    match ui.recording {
+        Recording::Opening | Recording::Active => Some(theme::RED),
+        Recording::Saving => Some(theme::AMBER),
+        _ => None,
+    }
+}
+
+pub fn draw_mark(band: &mut Band, ui: &UiState) {
+    let Some(color) = mark_color(ui) else { return };
+    if !kit::visible(band, layout::RECORDING_MARK) {
+        return;
+    }
+    let mark = layout::RECORDING_MARK;
+    kit::dot(band, mark.left() + mark.width() / 2, mark.top() + mark.height() / 2, 6, color);
+}
+
+/// Registered only while the mark shows: its coming and going changes the
+/// region count, which redraws the whole frame once.
+pub fn mark_signature(ui: &UiState, sig: &mut SigBuilder) {
+    if let Some(color) = mark_color(ui) {
+        sig.region(layout::RECORDING_MARK, color);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -67,8 +94,12 @@ mod tests {
     }
 
     #[test]
-    fn every_recording_state_round_trips_through_its_byte() {
+    fn the_mark_shows_only_while_a_capture_owns_the_microphone() {
+        let mut ui = std::boxed::Box::new(UiState::new());
+        ui.reset();
         for state in Recording::ALL {
+            ui.recording = state;
+            assert_eq!(mark_color(&ui).is_some(), state.live(), "{state:?}");
             assert_eq!(Recording::from_u8(state as u8), state);
         }
         assert_eq!(Recording::from_u8(200), Recording::Idle);

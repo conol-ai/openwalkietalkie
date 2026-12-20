@@ -24,6 +24,11 @@ impl Recording {
     pub fn from_u8(value: u8) -> Self {
         Self::ALL.into_iter().find(|s| *s as u8 == value).unwrap_or(Recording::Idle)
     }
+
+    /// A capture owns the microphone, from START until the host's last ACK.
+    pub const fn live(self) -> bool {
+        matches!(self, Recording::Opening | Recording::Active | Recording::Saving)
+    }
 }
 
 fn activate(ui: &UiState, out: &mut Update) {
@@ -98,6 +103,14 @@ mod tests {
         assert!(!ptt.toggle_recording && ui.global.ptt.is_none());
         assert!(!ptt.deck_events().any(|event| matches!(event, Event::Ptt { .. })));
         apply(&mut ui, Control::Button(Button::PushToTalk, Edge::Release), 1120);
+        // Where PTT would talk, the press is answered, not swallowed.
+        ui.on_face(Template::Agents);
+        let ptt = apply(&mut ui, Control::Button(Button::PushToTalk, Edge::Press), 1200);
+        assert!(ptt.dirty && ui.global.ptt.is_none());
+        assert!(!ptt.deck_events().any(|event| matches!(event, Event::Ptt { .. })));
+        assert_eq!(ui.notify.toast.map(|t| t.kind), Some(super::super::notify::ToastKind::RecordingBusy));
+        apply(&mut ui, Control::Button(Button::PushToTalk, Edge::Release), 1220);
+        ui.on_face(Template::Arcade);
         let mut power = Policy::new(0);
         assert_eq!(power.tick(180_000), Screen::Off);
         let mut tick = Update::new();

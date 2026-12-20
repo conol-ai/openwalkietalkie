@@ -202,6 +202,11 @@ pub async fn run(mut display: Option<Co5300>, band: &'static mut Band) -> ! {
         while let Ok(stamped) = CONTROLS.try_receive() {
             dirty |= apply(state, &mut power, scratch, stamped);
         }
+        power.keep_lit(state.recording.live());
+        crate::audio::voice::RECORDING_FACE.store(
+            state.current_face().template == crate::deck::msg::Template::Recording,
+            Ordering::Release,
+        );
         let now = now_ms();
         let desired = power.tick(now);
         dirty |= state.set_screen_lock(power.lock_progress());
