@@ -326,6 +326,8 @@ fn the_reducer_guard_is_what_refuses_a_voice_listen_now() {
 fn say_stop_cancel_and_listen_answer_for_real() {
     let mut h = Harness::new("voice-api-methods");
     let t0 = Instant::now();
+    // A deck on the link: with none, `voice.say` is answered and dropped.
+    h.core.on_link(deck_model::LinkEvent::Linked, t0);
     let agent = h.register_agent("bot", t0);
     let _ = h.audio_cmds();
     let me = uid();

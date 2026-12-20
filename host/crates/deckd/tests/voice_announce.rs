@@ -44,10 +44,16 @@ impl Rig {
         let (mut core, parts) = build(name, 512);
         let (audio, cmds, events) = AudioHandle::detached();
         core.set_audio(audio);
+        // A deck on the link: with none, nothing is spoken at all
+        // (`deck_model`'s `queue_say`), and every row here is about what
+        // is said.
+        let now = Instant::now();
+        core.on_link(deck_model::LinkEvent::Linked, now);
+        while cmds.try_recv().is_ok() {}
         Rig {
             core,
             parts,
-            now: Instant::now(),
+            now,
             cmds,
             _events: events,
         }
