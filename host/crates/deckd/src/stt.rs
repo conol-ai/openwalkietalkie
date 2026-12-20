@@ -16,9 +16,46 @@ use crate::download::{part_path, Finish, Job};
 /// The engine's name in `[voice.stt] engine` and `voice.engines`.
 pub const ENGINE: &str = "whisper";
 
-/// The fixed, local-only CLI used by both discovery and PTT release.
+/// Where the local-only Hex CLI is, as Hex installs it. [`hex_cli`] finds
+/// it whatever the case of each part, on a case-sensitive volume too.
 #[cfg(target_os = "macos")]
 pub(crate) const HEX_CLI: &str = "/Applications/Hex.app/Contents/MacOS/hex";
+
+/// The Hex CLI in `/Applications`, for both discovery and PTT release.
+#[cfg(target_os = "macos")]
+pub(crate) fn hex_cli() -> Option<PathBuf> {
+    hex_cli_in(Path::new("/Applications"))
+}
+
+/// `<apps>/Hex.app/Contents/MacOS/hex`, each part matched by its name on
+/// disk without regard to ASCII case: the exact path first, then a
+/// directory listing at each level. `None` when no such file is there.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn hex_cli_in(apps: &Path) -> Option<PathBuf> {
+    let exact = apps.join("Hex.app/Contents/MacOS/hex");
+    if exact.is_file() {
+        return Some(exact);
+    }
+    let mut path = apps.to_path_buf();
+    for (part, last) in [
+        ("Hex.app", false),
+        ("Contents", false),
+        ("MacOS", false),
+        ("hex", true),
+    ] {
+        let named = std::fs::read_dir(&path).ok()?.flatten().find(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case(part))
+                && entry
+                    .file_type()
+                    .is_ok_and(|kind| if last { kind.is_file() } else { kind.is_dir() })
+        })?;
+        path = named.path();
+    }
+    Some(path)
+}
 /// The model `[voice.stt] model` means when empty: the best trade of
 /// accuracy and speed on Apple silicon, multilingual.
 pub const DEFAULT_MODEL: &str = "large-v3-turbo";
@@ -193,6 +230,24 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Hex's CLI is found by the names it has on disk, whatever their case;
+    /// a directory where the executable should be is not it.
+    #[test]
+    fn the_hex_cli_is_found_whatever_the_case_of_its_path() {
+        let dir = crate::integrations::testdir::TestDir::new("stt-hex-cli");
+        let apps = dir.sub("Applications");
+        assert_eq!(hex_cli_in(&apps), None);
+        std::fs::create_dir_all(apps.join("HEX.app/contents/MacOS/Hex")).unwrap();
+        assert_eq!(hex_cli_in(&apps), None);
+        std::fs::remove_dir(apps.join("HEX.app/contents/MacOS/Hex")).unwrap();
+        std::fs::write(apps.join("HEX.app/contents/MacOS/Hex"), b"").unwrap();
+        let found = hex_cli_in(&apps).expect("found");
+        assert!(found.is_file());
+        assert!(found
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&apps.join("Hex.app/Contents/MacOS/hex").to_string_lossy()));
+    }
 
     #[test]
     fn the_catalogue_names_files_and_urls_and_the_default_is_the_turbo_model() {

@@ -469,7 +469,7 @@ enum Goes {
 
 /// The Footprint page's rows in its order (`deck-gui-core`'s
 /// `FOOTPRINT_IDS`), with the page's name for each and its button.
-const FOOTPRINT: [(&str, &str, Goes); 12] = [
+const FOOTPRINT: [(&str, &str, Goes); 13] = [
     ("service", "Background service", Goes::WithUninstall),
     (
         "claude_plugin",
@@ -491,6 +491,8 @@ const FOOTPRINT: [(&str, &str, Goes); 12] = [
         "WorkBuddy hooks",
         Goes::Remove("deckd integrations uninstall workbuddy"),
     ),
+    // Deleted by switching T3 Code off (`deckd care source t3 off`) too.
+    ("t3_token", "T3 Code session", Goes::WithUninstall),
     ("stt", "Whisper model", Goes::Delete("deckd stt remove")),
     ("kokoro", "Kokoro voice", Goes::Delete("deckd tts remove")),
     (
@@ -636,23 +638,25 @@ pub enum SourceId {
     ClaudeChannels,
     Codex,
     WorkBuddy,
+    T3,
     /// A connected app, by the name it is listed under.
     App(String),
 }
 
 impl SourceId {
-    /// `claude`, `claude_channels`, `codex`, `workbuddy` or `app:<name>`; anything else is
-    /// refused before the service is asked.
+    /// `claude`, `claude_channels`, `codex`, `workbuddy`, `t3` or `app:<name>`;
+    /// anything else is refused before the service is asked.
     pub fn parse(id: &str) -> Result<SourceId, String> {
         match id {
             "claude" => Ok(SourceId::Claude),
             "claude_channels" => Ok(SourceId::ClaudeChannels),
             "codex" => Ok(SourceId::Codex),
             "workbuddy" => Ok(SourceId::WorkBuddy),
+            "t3" => Ok(SourceId::T3),
             other => match other.strip_prefix("app:") {
                 Some(name) if !name.trim().is_empty() => Ok(SourceId::App(name.to_string())),
                 _ => Err(format!(
-                    "{id} is not a source: claude, claude_channels, codex, workbuddy, or \
+                    "{id} is not a source: claude, claude_channels, codex, workbuddy, t3, or \
                      app:<name> (`deckd care sources` lists them)"
                 )),
             },
@@ -667,6 +671,7 @@ impl SourceId {
             SourceId::ClaudeChannels => "sources.claude_channels",
             SourceId::Codex => "codex.daemon",
             SourceId::WorkBuddy => "sources.workbuddy",
+            SourceId::T3 => "t3.enabled",
             SourceId::App(_) => "sources.apps_paused",
         }
     }
@@ -1316,6 +1321,10 @@ mod tests {
             source_patch(&SourceId::parse("workbuddy").unwrap(), false, &none),
             json!({"patch": {"sources.workbuddy": false}})
         );
+        assert_eq!(
+            source_patch(&SourceId::parse("t3").unwrap(), true, &none),
+            json!({"patch": {"t3.enabled": true}})
+        );
         let omarchy = vec!["Omarchy".to_string()];
         let conol = SourceId::parse("app:Conol").unwrap();
         assert_eq!(conol, SourceId::App("Conol".into()));
@@ -1338,8 +1347,8 @@ mod tests {
         assert_eq!(
             ran.result,
             Err(
-                "kimi is not a source: claude, claude_channels, codex, workbuddy, or app:<name> \
-                 (`deckd care sources` lists them)"
+                "kimi is not a source: claude, claude_channels, codex, workbuddy, t3, or \
+                 app:<name> (`deckd care sources` lists them)"
                     .into()
             )
         );

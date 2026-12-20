@@ -808,6 +808,7 @@ impl Core {
             channels_on: self.channels_on(),
             codex_connected: self.adapters.codex_connected(),
             t3_connected: self.adapters.t3_connected(),
+            t3_refused: self.adapters.t3_refused(),
         };
         self.sources
             .list(&self.sessions, self.store.snapshot(), &self.config, &around)

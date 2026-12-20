@@ -272,7 +272,6 @@ pub(super) async fn dispatch(
         return Err(MODE_NOTICE.into());
     }
     let mut client = Mcp {
-        curl: crate::grokbot::webhook::curl(),
         url: format!("{}/mcp", t3.origin),
         token: op_token(data).ok_or("T3 link permission missing")?,
         session: None,
@@ -310,7 +309,9 @@ pub(super) async fn dispatch(
     Ok(())
 }
 
-const MODE_NOTICE: &str = "T3 thread exceeds link access. Use Supervised in T3.";
+/// Why an order to a thread above its link's access was not sent, in
+/// English; `super::words` has it in the deck's other languages.
+pub(super) const MODE_NOTICE: &str = "T3 thread exceeds link access. Use Supervised in T3.";
 
 #[cfg(test)]
 mod tests {
@@ -457,7 +458,6 @@ mod tests {
         let data = PathBuf::from(std::env::var("OWT_TEST_DATA").unwrap());
         let mut mcp = Mcp {
             url: format!("{}/mcp", origin(&home).unwrap()),
-            curl: crate::grokbot::webhook::curl(),
             token: std::fs::read_to_string(data.join("t3-token")).unwrap(),
             session: None,
             next: 0,

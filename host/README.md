@@ -130,10 +130,16 @@ build was compiled with.
 ## Hex for walkie dictation (macOS, optional)
 
 In **Voice → Recognition**, turn on **Use Hex for the walkie** (or set
-`hex = true` under `[voice.stt]`). Install Hex in Applications and have its
-local Orukeet model ready. Releasing PTT sends the decoded deck audio to
-`/Applications/Hex.app/Contents/MacOS/hex transcribe` as a private temporary
-WAV. The model is explicitly Orukeet, regardless of the model selected in
+`hex = true` under `[voice.stt]`). Install Hex in `/Applications` and have its
+local Orukeet model ready. deckd finds the CLI at
+`/Applications/Hex.app/Contents/MacOS/hex`, matching each part of that path
+regardless of case. Releasing PTT runs it as
+
+```sh
+hex transcribe <private temporary WAV> --model orukeet --language auto --json
+```
+
+and reads the transcript from the JSON reply. The model is explicitly Orukeet, regardless of the model selected in
 Hex. It detects the language itself; no live partials, dictation shortcut,
 pasting, or Hex history. The WAV is removed when the command returns or
 times out.
@@ -145,10 +151,12 @@ immediately restores normal recognition on the next press. The Mac mic and
 a companion's own transcription route are unchanged. Test with **Test
 Voice** before trying it in a real agent thread.
 
-On macOS, updating an ad hoc local build can require re-registering its
-background helper under **Service → Start at login**. macOS can still
-reject locally signed builds; a valid ad hoc signature does not guarantee
-background launch. Distribution signing and notarization are unchanged.
+Needs a Hex build whose CLI has the `transcribe` command with `--model`,
+`--language` and `--json`; an older Hex fails the command and falls back as
+above. Not yet confirmed by this project: the first Hex version with that
+command, and the origin and license of the Orukeet model (Hex downloads it;
+this repository neither ships nor redistributes it). The Hex switch is macOS
+only.
 
 ## Voice over BLE
 
@@ -767,8 +775,11 @@ a row in Service → Check my setup while its hooks are installed, and a
 
 ## T3 Code
 
-Start T3 Code locally. **Integrations → T3 Code** reports whether the local
-server answered the latest roster poll and how many threads are on the deck.
+T3 Code is off by default. Turn it on with its switch on **Integrations →
+T3 Code** (or `deckd config set '{"t3.enabled": true}'`, or `enabled = true`
+under `[t3]`), then start T3 Code locally. **Integrations → T3 Code** reports
+whether the local server answered the latest roster poll and how many
+threads are on the deck.
 It does not indicate permission to send. The deck shows open, non-snoozed
 top-level threads across projects, newest first (default 12, maximum 32).
 Local orders use the T3 CLI. Answer permissions in T3 itself.
@@ -810,6 +821,23 @@ and [remote access](https://t3.codes/docs/remote-access) docs for the two grants
 The local server forwards linked requests. Remote orders queue a new turn,
 not an answer to a permission request. If the link expires or becomes
 read-only, an order cannot fall back to a local thread with the same ID.
+
+For the roster, deckd asks the local `t3` CLI for a read-only session
+(`t3 auth session issue --token-only`) and keeps it in
+`<deckd data directory>/t3-token` (mode 0600 on Unix). If T3 refuses it, deckd
+asks again after 10 s, then 20 s, 40 s and so on up to 5 minutes; after six
+refused sessions in a row it stops asking, logs a warning, and the row reads
+**Sign-in refused** until the switch is turned off and on or deckd restarts.
+A poll that succeeds starts the count again. Turning the switch off, or Uninstall, deletes the token file
+(`deckd care footprint` lists it as `t3_token`). T3 revokes a session only by
+its ID, which `--token-only` does not print, so deckd cannot revoke it: revoke
+the "OpenWalkieTalkie deck" sessions in T3's Settings → Sharing & access.
+
+deckd polls every `poll_s` seconds (default 5, between 2 and 60) over an
+in-process loopback HTTP connection, with no `curl`. The threads stay on the
+deck through two failed polls in a row and are released at the third.
+deckd runs `<T3 home>/bin/t3` (on Windows `t3.exe`, then `t3.cmd`; untested
+there), or `bin` under `[t3]`.
 
 ## Grok Bot
 

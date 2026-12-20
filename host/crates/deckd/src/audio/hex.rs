@@ -125,7 +125,8 @@ impl SttSession for HexSession {
     }
 
     fn finish(self: Box<Self>) -> Final {
-        self.release(Path::new(crate::stt::HEX_CLI), TIMEOUT)
+        let cli = crate::stt::hex_cli().unwrap_or_else(|| crate::stt::HEX_CLI.into());
+        self.release(&cli, TIMEOUT)
     }
 
     fn cancel(self: Box<Self>) {

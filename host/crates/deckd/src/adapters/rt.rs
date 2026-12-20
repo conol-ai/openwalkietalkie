@@ -259,6 +259,10 @@ pub struct Adapters {
     codex_connected: AtomicBool,
     /// True after T3 Code answers a roster poll, including an empty roster.
     t3_connected: AtomicBool,
+    /// True once T3 Code has refused every session `deckd::t3` may issue in
+    /// a row and it stopped asking for another; cleared by a good poll or by
+    /// switching T3 Code off.
+    t3_refused: AtomicBool,
     /// What the settle window did with Claude's permission asks, counted by
     /// the hook door and taken into the delivery record by the core
     /// (`crate::deliveries`).
@@ -387,6 +391,15 @@ impl Adapters {
     #[must_use]
     pub fn t3_connected(&self) -> bool {
         self.t3_connected.load(Ordering::Relaxed)
+    }
+
+    pub fn set_t3_refused(&self, refused: bool) {
+        self.t3_refused.store(refused, Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn t3_refused(&self) -> bool {
+        self.t3_refused.load(Ordering::Relaxed)
     }
 
     /// What the collectors may do now (`crate::dormancy`).

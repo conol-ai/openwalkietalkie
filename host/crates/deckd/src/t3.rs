@@ -17,19 +17,35 @@
 //!   typed text would: it starts an idle thread, queues behind a busy one,
 //!   and answers a thread waiting on a question.
 //!
+//! The module is off until `[t3] enabled` is switched on (the Integrations
+//! page's T3 Code switch, `config.set t3.enabled`).
+//!
 //! Credentials: reading needs an MCP client session of the server. One is
-//! issued once with `t3 auth session issue --subject mcp-client --scope
+//! issued with `t3 auth session issue --subject mcp-client --scope
 //! orchestration:read` (read-only: it can list and read, never act) and
-//! kept in `<data>/t3-token`, 0600; a refused token is issued again.
+//! kept in `<data>/t3-token`, 0600. A refused token is issued again, but
+//! not at once: the first new one 10 s after the last was issued, then
+//! twice as long each time up to five minutes, and at most [`ISSUES`] in a
+//! row. After that the module stops asking, says so in the log and on the
+//! `t3` row of `sources.list` (`refused`), and asks again only when T3
+//! Code is switched off and on or the service restarts. A poll that
+//! succeeds starts the count again. Switching T3 Code off deletes the token.
+//! T3 documents revoking a session by its id only (`t3 auth session revoke
+//! <id>`), which `--token-only` does not print, so a replaced token is not
+//! revoked here: a refused one no longer works, and every session issued
+//! for the deck is labelled "OpenWalkieTalkie deck" in T3's Settings →
+//! Sharing & access, where it can be revoked.
 //! Linked environments are opt-in. The local MCP forwards remote orders
 //! only with separate permission; see `linked` and the host README.
 //! Local sending goes through the CLI, which signs in as the machine's owner for
-//! the one call. The token travels to curl on stdin, never on a command
-//! line.
+//! the one call. The MCP endpoint is read in process ([`http`]); the token
+//! is a header of that request and never on a command line.
 //!
 //! Content discipline (§11): titles, orders and replies are content and
 //! never reach a log line; the log carries thread ids and counts.
 use crate::api::Api;
+use crate::care::test::Language;
+use deck_model::Scope;
 use deck_model::{
     AdapterKind, AgentId, AgentRegister, AgentState, AgentUpdate, AnswerCap, Caps, Kind, OrderCap,
     OrderOutcome, Principal, ReplySet, Request, SessionId, TitleSource,
@@ -42,6 +58,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
+mod http;
 mod linked;
 
 /// The client name of the adapter's internal session.
@@ -52,6 +69,18 @@ const PROTOCOL: &str = "2025-06-18";
 const WAIT_S: u64 = 300;
 /// A server that is not running (or switched off) is looked for this often.
 const RETRY: Duration = Duration::from_secs(10);
+/// The wait after issuing a session before another may be issued; it
+/// doubles with each one issued since the last good poll.
+const ISSUE_WAIT: Duration = Duration::from_secs(10);
+/// The longest wait between two sessions issued.
+const ISSUE_WAIT_MAX: Duration = Duration::from_secs(300);
+/// The most sessions issued in a row without a good poll between them.
+pub const ISSUES: u32 = 6;
+/// Polls that fail in a row (no answer, a timeout, an error reply) before
+/// the threads leave the deck: one slow answer does not empty it.
+const MISSES: u32 = 3;
+/// The read-only session's file in the data directory.
+pub const TOKEN_FILE: &str = "t3-token";
 /// One MCP call, end to end.
 const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 /// One `t3` command (sign-in, send).
@@ -96,13 +125,24 @@ pub fn discover(cfg: &crate::config::T3) -> Option<T3Home> {
     })
 }
 
-/// `[t3] bin`, else `<home>/bin/t3`.
+/// `[t3] bin`, else `<home>/bin/t3` (on Windows the first of `t3.exe`
+/// and `t3.cmd` that is there).
 #[must_use]
 pub fn bin(cfg: &crate::config::T3, home: &Path) -> PathBuf {
-    match cfg.bin.as_deref().filter(|p| !p.is_empty()) {
-        Some(path) => PathBuf::from(path),
-        None => home.join("bin").join("t3"),
+    if let Some(path) = cfg.bin.as_deref().filter(|p| !p.is_empty()) {
+        return PathBuf::from(path);
     }
+    let dir = home.join("bin");
+    if cfg!(windows) {
+        if let Some(found) = ["t3.exe", "t3.cmd"]
+            .iter()
+            .map(|name| dir.join(name))
+            .find(|path| path.is_file())
+        {
+            return found;
+        }
+    }
+    dir.join("t3")
 }
 
 /// The running server's origin, from `<home>/userdata/server-runtime.json`.
@@ -413,7 +453,7 @@ impl Model {
 }
 
 // ---------------------------------------------------------------------------
-// The MCP client (curl on the blocking pool)
+// The MCP client (in process, `http`)
 // ---------------------------------------------------------------------------
 
 /// Why a call failed.
@@ -429,7 +469,6 @@ enum CallError {
 }
 
 struct Mcp {
-    curl: PathBuf,
     url: String,
     token: String,
     session: Option<String>,
@@ -437,62 +476,26 @@ struct Mcp {
 }
 
 impl Mcp {
-    fn config(&self, body: &str) -> String {
-        use crate::grokbot::webhook::quoted;
-        let mut cfg = String::new();
-        cfg.push_str(&format!("url = {}\n", quoted(&self.url)));
-        cfg.push_str("request = \"POST\"\n");
-        cfg.push_str(&format!(
-            "header = {}\n",
-            quoted(&format!("Authorization: Bearer {}", self.token.trim()))
-        ));
-        cfg.push_str("header = \"Content-Type: application/json\"\n");
-        cfg.push_str("header = \"Accept: application/json, text/event-stream\"\n");
-        cfg.push_str(&format!("header = \"Mcp-Protocol-Version: {PROTOCOL}\"\n"));
+    fn headers(&self) -> Vec<(&'static str, String)> {
+        let mut headers = vec![
+            ("Authorization", format!("Bearer {}", self.token.trim())),
+            ("Content-Type", "application/json".into()),
+            ("Accept", "application/json, text/event-stream".into()),
+            ("Mcp-Protocol-Version", PROTOCOL.into()),
+        ];
         if let Some(session) = &self.session {
-            cfg.push_str(&format!(
-                "header = {}\n",
-                quoted(&format!("Mcp-Session-Id: {session}"))
-            ));
+            headers.push(("Mcp-Session-Id", session.clone()));
         }
-        cfg.push_str("header = \"Expect:\"\n");
-        cfg.push_str(&format!("data-binary = {}\n", quoted(body)));
-        cfg.push_str("silent\nshow-error\n");
-        cfg.push_str(&format!("max-time = {}\n", CALL_TIMEOUT.as_secs()));
-        cfg.push_str("connect-timeout = 3\n");
-        cfg.push_str("write-out = \"\\n%{http_code} %header{mcp-session-id}\"\n");
-        cfg
+        headers
     }
 
     /// POST one JSON-RPC message: the HTTP status, the session header and
     /// the JSON body (`Null` for an empty one).
     async fn post(&self, body: Value) -> Result<(u16, Option<String>, Value), CallError> {
-        let curl = self.curl.clone();
-        let cfg = self.config(&body.to_string());
-        let out = tokio::task::spawn_blocking(move || {
-            exec(
-                &curl,
-                &["--disable", "--noproxy", "*", "-K", "-"],
-                None,
-                Some(&cfg),
-                CALL_TIMEOUT,
-            )
-        })
-        .await
-        .map_err(|e| CallError::Other(e.to_string()))?
-        .map_err(CallError::Other)?;
-        let text = out.stdout.as_str();
-        let (payload, trailer) = text.rsplit_once('\n').unwrap_or(("", text));
-        let mut parts = trailer.split_whitespace();
-        let status: u16 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-        let session = parts.next().map(str::to_string).filter(|s| !s.is_empty());
-        if status == 0 {
-            return Err(CallError::Other(format!(
-                "no answer: {}",
-                out.stderr.trim()
-            )));
-        }
-        Ok((status, session, parse_payload(payload)))
+        let reply = http::post(&self.url, &self.headers(), &body.to_string(), CALL_TIMEOUT)
+            .await
+            .map_err(CallError::Other)?;
+        Ok((reply.status, reply.session, parse_payload(&reply.body)))
     }
 
     async fn initialize(&mut self) -> Result<(), CallError> {
@@ -627,18 +630,25 @@ fn exec(
     }
     let mut child = command
         .args(args)
-        .stdin(Stdio::piped())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("{}: {e}", program.display()))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        if let Some(input) = input {
+    // Every pipe on its own thread, stdin included, so a child that reads
+    // none of its input, or more output than a pipe holds, never blocks this
+    // thread while it watches the clock. A writer still blocked when the
+    // child is killed fails on the closed pipe and ends.
+    if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
+        let input = input.to_owned();
+        std::thread::spawn(move || {
             let _ = stdin.write_all(input.as_bytes());
-        }
+        });
     }
-    // Drain the pipes on their own threads so a full pipe never blocks the
-    // child while this thread watches the clock.
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
     let out = std::thread::spawn(move || {
@@ -677,11 +687,74 @@ fn exec(
     })
 }
 
+/// How sessions are issued: how many since the last good poll, when the
+/// next may be, and whether the one kept was refused.
+#[derive(Debug, Default)]
+struct Issuer {
+    issued: u32,
+    next: Option<Instant>,
+    stale: bool,
+}
+
+/// Why no token is at hand.
+#[derive(Debug, PartialEq, Eq)]
+enum NoToken {
+    /// Another may be issued after this long.
+    Wait(Duration),
+    /// [`ISSUES`] were issued in a row and refused: no more until the
+    /// switch is turned off and on, or the service restarts.
+    GaveUp,
+    /// `t3 auth session issue` did not give one.
+    Failed(String),
+}
+
+impl Issuer {
+    /// The kept token was refused: the next [`token`] issues another.
+    fn refused(&mut self) {
+        self.stale = true;
+    }
+
+    /// A poll succeeded with the token at hand.
+    fn good(&mut self) {
+        *self = Issuer::default();
+    }
+
+    fn gave_up(&self) -> bool {
+        self.issued >= ISSUES
+    }
+
+    /// Whether one may be issued at `now`.
+    fn may_issue(&self, now: Instant) -> Result<(), NoToken> {
+        if self.gave_up() {
+            return Err(NoToken::GaveUp);
+        }
+        match self.next {
+            Some(next) if next > now => Err(NoToken::Wait(next - now)),
+            _ => Ok(()),
+        }
+    }
+
+    /// One was issued (or asked for) at `now`: the next waits 10 s, 20 s, …
+    /// up to five minutes.
+    fn issued(&mut self, now: Instant) {
+        let wait = ISSUE_WAIT
+            .saturating_mul(1 << self.issued.min(16))
+            .min(ISSUE_WAIT_MAX);
+        self.issued += 1;
+        self.next = Some(now + wait);
+    }
+}
+
 /// The read-only token kept in `<data>/t3-token`, issued when there is
-/// none or `fresh` (the last one was refused).
-async fn token(t3: &T3Home, data: &Path, fresh: bool) -> Result<String, String> {
-    let file = data.join("t3-token");
-    if !fresh {
+/// none or the kept one was refused, as `issuer` allows at `now`.
+async fn token(
+    t3: &T3Home,
+    data: &Path,
+    issuer: &mut Issuer,
+    now: Instant,
+) -> Result<String, NoToken> {
+    let file = data.join(TOKEN_FILE);
+    if !issuer.stale {
         if let Ok(token) = std::fs::read_to_string(&file) {
             let token = token.trim().to_string();
             if !token.is_empty() {
@@ -689,6 +762,8 @@ async fn token(t3: &T3Home, data: &Path, fresh: bool) -> Result<String, String> 
             }
         }
     }
+    issuer.may_issue(now)?;
+    issuer.issued(now);
     let (bin, home) = (t3.bin.clone(), t3.home.clone());
     let out = tokio::task::spawn_blocking(move || {
         exec(
@@ -713,17 +788,28 @@ async fn token(t3: &T3Home, data: &Path, fresh: bool) -> Result<String, String> 
         )
     })
     .await
-    .map_err(|e| e.to_string())??;
+    .map_err(|e| NoToken::Failed(e.to_string()))?
+    .map_err(NoToken::Failed)?;
     let token = out.stdout.trim().to_string();
     if out.code != Some(0) || token.is_empty() || token.contains(char::is_whitespace) {
-        return Err(format!(
+        return Err(NoToken::Failed(format!(
             "t3 auth session issue failed: {}",
             out.stderr.lines().last().unwrap_or("no token")
-        ));
+        )));
     }
-    write_private(&file, &token).map_err(|e| format!("{}: {e}", file.display()))?;
-    tracing::info!("t3: issued a read-only T3 Code session for the deck");
+    write_private(&file, &token)
+        .map_err(|e| NoToken::Failed(format!("{}: {e}", file.display())))?;
+    issuer.stale = false;
+    tracing::info!(
+        issued = issuer.issued,
+        "t3: issued a read-only T3 Code session for the deck"
+    );
     Ok(token)
+}
+
+/// Delete the kept token; whether there was one.
+pub fn forget_token(data: &Path) -> bool {
+    std::fs::remove_file(data.join(TOKEN_FILE)).is_ok()
 }
 
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
@@ -734,7 +820,15 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt as _;
         options.mode(0o600);
     }
-    options.open(path)?.write_all(text.as_bytes())
+    let mut file = options.open(path)?;
+    // `mode` applies to a file this call creates; one already there keeps
+    // its own until it is set here, before anything is written.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    file.write_all(text.as_bytes())
 }
 
 /// `t3 thread send <thread> -`, the order on stdin.
@@ -788,8 +882,9 @@ enum End {
 
 pub async fn run(api: Arc<Api>, mut stop: watch::Receiver<bool>) {
     let mut gate = api.core.adapters().watch_gate();
-    let mut fresh_token = false;
+    let mut issuer = Issuer::default();
     let mut missing_said = false;
+    let mut gave_up_said = false;
     loop {
         if *stop.borrow() {
             return;
@@ -802,6 +897,16 @@ pub async fn run(api: Arc<Api>, mut stop: watch::Receiver<bool>) {
             continue;
         }
         let cfg = api.config.load().t3.clone();
+        if !cfg.enabled {
+            // Off: no session kept for a deck that reads none, and a fresh
+            // count when it is switched on again.
+            if forget_token(&api.paths.data) {
+                tracing::info!("t3: switched off; deleted the deck's T3 Code session token");
+            }
+            issuer = Issuer::default();
+            gave_up_said = false;
+            api.core.adapters().set_t3_refused(false);
+        }
         let ready = if cfg.enabled { discover(&cfg) } else { None };
         if cfg.enabled && ready.is_none() && !missing_said {
             missing_said = true;
@@ -817,24 +922,43 @@ pub async fn run(api: Arc<Api>, mut stop: watch::Receiver<bool>) {
                 () = crate::dormancy::until_collect(&mut gate, false) => continue,
             }
         };
-        let end = match token(&t3, &api.paths.data, fresh_token).await {
+        let end = match token(&t3, &api.paths.data, &mut issuer, Instant::now()).await {
             Ok(token) => {
                 let mcp = Mcp {
-                    curl: crate::grokbot::webhook::curl(),
                     url: format!("{}/mcp", t3.origin),
                     token,
                     session: None,
                     next: 0,
                 };
-                session(&api, mcp, &t3, &mut stop, &mut gate, &mut fresh_token).await
+                session(&api, mcp, &t3, &mut stop, &mut gate, &mut issuer).await
             }
-            Err(why) => End::Error(why),
+            Err(NoToken::Wait(wait)) => {
+                tokio::select! {
+                    _ = stop.changed() => return,
+                    _ = tokio::time::sleep(wait) => continue,
+                    () = crate::dormancy::until_collect(&mut gate, false) => continue,
+                }
+            }
+            Err(NoToken::GaveUp) => {
+                if !gave_up_said {
+                    gave_up_said = true;
+                    api.core.adapters().set_t3_refused(true);
+                    tracing::warn!(
+                        issued = ISSUES,
+                        "t3: T3 Code refused every session issued for the deck; not asking for \
+                         another until T3 Code is switched off and on, or deckd restarts"
+                    );
+                }
+                End::Error("sessions refused".into())
+            }
+            Err(NoToken::Failed(why)) => End::Error(why),
         };
         match end {
             End::Stopped => return,
             End::Dormant => continue,
             End::Disabled => tracing::info!("t3: switched off"),
-            End::Error(why) => tracing::info!(why, "t3: connection ended"),
+            End::Error(why) if !gave_up_said => tracing::info!(why, "t3: connection ended"),
+            End::Error(_) => {}
         }
         tokio::select! {
             _ = stop.changed() => return,
@@ -850,7 +974,7 @@ async fn session(
     t3: &T3Home,
     stop: &mut watch::Receiver<bool>,
     gate: &mut watch::Receiver<crate::dormancy::Gate>,
-    fresh_token: &mut bool,
+    issuer: &mut Issuer,
 ) -> End {
     let adapters = api.core.adapters();
     let Some(session_id) = adapters.session(&api.core, AdapterKind::T3, CLIENT).await else {
@@ -864,7 +988,8 @@ async fn session(
     let (order_tx, mut order_rx) = mpsc::unbounded_channel::<Order>();
     let mut waiters: HashMap<String, tokio::task::JoinHandle<()>> = HashMap::new();
 
-    let poll_s = u64::from(api.config.load().t3.poll_s.clamp(1, 60));
+    let poll_s = u64::from(api.config.load().t3.poll_s.clamp(2, 60));
+    let mut misses = 0u32;
     let mut poll = tokio::time::interval(Duration::from_secs(poll_s));
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
@@ -886,6 +1011,11 @@ async fn session(
                     Err(why) => {
                         tracing::info!(thread = %order.thread, why, "t3: an order did not reach its thread");
                         if let Some(id) = order.order {
+                            let why = if why == linked::MODE_NOTICE {
+                                words(deck_language(api, &principal, session_id).await).notice.to_string()
+                            } else {
+                                why
+                            };
                             report_undelivered(api, &principal, session_id, order.agent, id, &why).await;
                         }
                     }
@@ -902,7 +1032,7 @@ async fn session(
                             projects_by_id = projects(&listed);
                             projects_read = Some(Instant::now());
                         }
-                        Err(CallError::Auth) => { *fresh_token = true; break End::Error("token refused".into()); }
+                        Err(CallError::Auth) => { issuer.refused(); break End::Error("token refused".into()); }
                         Err(e) => tracing::debug!(?e, "t3: project list failed"),
                     }
                 }
@@ -912,15 +1042,26 @@ async fn session(
                     .await;
                 let listed = match listed {
                     Ok(listed) => listed,
-                    Err(CallError::Auth) => { *fresh_token = true; break End::Error("token refused".into()); }
+                    Err(CallError::Auth) => { issuer.refused(); break End::Error("token refused".into()); }
                     Err(CallError::Session) => {
                         adapters.set_t3_connected(false);
                         continue;
                     }
-                    Err(CallError::Other(why)) => break End::Error(why),
+                    Err(CallError::Other(why)) => {
+                        // A slow or dropped answer keeps the threads shown
+                        // until [`MISSES`] polls in a row have failed.
+                        misses += 1;
+                        if misses >= MISSES {
+                            break End::Error(why);
+                        }
+                        tracing::debug!(misses, why, "t3: a roster poll failed");
+                        continue;
+                    }
                     Err(CallError::ModeDenied) => break End::Error("unexpected T3 roster rejection".into()),
                 };
-                *fresh_token = false;
+                misses = 0;
+                issuer.good();
+                adapters.set_t3_refused(false);
                 if !adapters.t3_connected() {
                     adapters.set_t3_connected(true);
                     tracing::info!("t3: reading T3 Code's threads");
@@ -961,6 +1102,58 @@ async fn session(
         waiter.abort();
     }
     end
+}
+
+/// What this module says on the deck about a linked thread that runs with
+/// more access than its link allows, in one language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Words {
+    /// Before the thread's name in the roster.
+    above: &'static str,
+    /// Why an order to it was not sent ([`linked::MODE_NOTICE`] in English).
+    notice: &'static str,
+}
+
+const fn words(language: Language) -> Words {
+    match language {
+        Language::English => Words {
+            above: "Above link access · ",
+            notice: linked::MODE_NOTICE,
+        },
+        Language::SimplifiedChinese => Words {
+            above: "超出链接权限 · ",
+            notice: "T3 会话超出链接权限。请在 T3 中使用“监督”模式。",
+        },
+        Language::TraditionalChinese => Words {
+            above: "超出連結權限 · ",
+            notice: "T3 對話超出連結權限。請在 T3 中使用「監督」模式。",
+        },
+        Language::Japanese => Words {
+            above: "リンクの権限を超過 · ",
+            notice:
+                "T3 のスレッドがリンクの権限を超えています。T3 で「監督」モードを使ってください。",
+        },
+    }
+}
+
+/// The deck's language, as `state.get` shows it to this adapter's session;
+/// English when it cannot be read.
+async fn deck_language(api: &Arc<Api>, principal: &Principal, session: SessionId) -> Language {
+    let ctx = crate::core::handle::CallCtx {
+        principal: principal.clone(),
+        session,
+        scopes: vec![Scope::Observe],
+        trusted: false,
+        own: Default::default(),
+    };
+    let reply = api.core.call(ctx, "state.get", json!({})).await;
+    reply
+        .result
+        .ok()
+        .and_then(|mut state| {
+            serde_json::from_value::<deck_model::Snapshot>(state["snapshot"].take()).ok()
+        })
+        .map_or(Language::English, |snapshot| Language::of(&snapshot))
 }
 
 async fn report_undelivered(
@@ -1025,13 +1218,15 @@ async fn apply(
                     model.refused(&thread);
                     continue;
                 };
+                let name = if target.mode_blocked {
+                    let prefix = words(deck_language(api, principal, session).await).above;
+                    format!("{prefix}{name}")
+                } else {
+                    name
+                };
                 let register = AgentRegister {
                     kind,
-                    name: if target.mode_blocked {
-                        format!("Above link access · {name}")
-                    } else {
-                        name
-                    },
+                    name,
                     key: Some(format!("t3:{thread}")),
                     cwd,
                     pid: None,
@@ -1353,6 +1548,195 @@ mod tests {
         ]});
         assert_eq!(last_reply(&read).as_deref(), Some("done"));
         assert_eq!(last_reply(&json!({"items": []})), None);
+    }
+
+    #[test]
+    fn every_deck_language_has_both_words() {
+        assert_eq!(words(Language::English).notice, linked::MODE_NOTICE);
+        for language in [
+            Language::English,
+            Language::SimplifiedChinese,
+            Language::TraditionalChinese,
+            Language::Japanese,
+        ] {
+            let words = words(language);
+            assert!(words.above.ends_with(" · ") && !words.notice.is_empty());
+        }
+    }
+
+    /// Issuing backs off from 10 s, doubling to five minutes, stops after
+    /// [`ISSUES`] in a row, and a good poll starts the count again.
+    #[test]
+    fn issuing_backs_off_gives_up_and_starts_again_after_a_good_poll() {
+        let mut issuer = Issuer::default();
+        let mut now = Instant::now();
+        let mut waits = Vec::new();
+        while issuer.may_issue(now).is_ok() {
+            issuer.issued(now);
+            let Err(NoToken::Wait(wait)) = issuer.may_issue(now) else {
+                break;
+            };
+            assert_eq!(
+                issuer.may_issue(now + wait - Duration::from_millis(1)),
+                Err(NoToken::Wait(Duration::from_millis(1)))
+            );
+            waits.push(wait.as_secs());
+            now += wait;
+        }
+        assert_eq!(waits, [10, 20, 40, 80, 160]);
+        assert_eq!(issuer.issued, ISSUES);
+        assert_eq!(
+            issuer.may_issue(now + ISSUE_WAIT_MAX * 10),
+            Err(NoToken::GaveUp)
+        );
+        issuer.good();
+        assert_eq!(issuer.may_issue(now), Ok(()));
+    }
+
+    #[cfg(unix)]
+    fn fake_t3(dir: &Path, script: &str) -> T3Home {
+        use std::os::unix::fs::PermissionsExt as _;
+        let bin = dir.join("t3");
+        std::fs::write(&bin, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+        T3Home {
+            home: dir.to_path_buf(),
+            bin,
+            origin: "http://127.0.0.1:1".into(),
+        }
+    }
+
+    #[cfg(unix)]
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("owt-t3-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A fake `t3` that counts its calls: a kept token is reused, a refused
+    /// one is replaced only as the backoff allows, never more than
+    /// [`ISSUES`] times in a row, and a good poll lets it issue again.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_fake_t3_is_asked_for_a_session_only_as_the_backoff_allows() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = scratch("issue");
+        let calls = dir.join("calls");
+        let t3 = fake_t3(
+            &dir,
+            &format!(
+                "[ \"$1 $2 $3\" = \"auth session issue\" ] || exit 2\necho x >> '{}'\necho \"tok$(wc -l < '{}' | tr -d ' ')\"",
+                calls.display(),
+                calls.display()
+            ),
+        );
+        let count = || std::fs::read_to_string(&calls).map_or(0, |s| s.lines().count());
+        let mut issuer = Issuer::default();
+        let mut now = Instant::now();
+        assert_eq!(token(&t3, &dir, &mut issuer, now).await, Ok("tok1".into()));
+        let file = dir.join(TOKEN_FILE);
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
+            token(&t3, &dir, &mut issuer, now).await,
+            Ok("tok1".into()),
+            "kept"
+        );
+        assert_eq!(count(), 1);
+        for _ in 0..20 {
+            issuer.refused();
+            match token(&t3, &dir, &mut issuer, now).await {
+                Ok(_) | Err(NoToken::GaveUp) => {}
+                Err(NoToken::Wait(wait)) => {
+                    assert!(
+                        token(&t3, &dir, &mut issuer, now).await.is_err(),
+                        "not before the wait"
+                    );
+                    now += wait;
+                }
+                Err(other) => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(
+            count(),
+            ISSUES as usize,
+            "never more than {ISSUES} in a row"
+        );
+        assert_eq!(
+            token(&t3, &dir, &mut issuer, now + ISSUE_WAIT_MAX * 10).await,
+            Err(NoToken::GaveUp)
+        );
+        issuer.good();
+        issuer.refused();
+        assert_eq!(
+            token(&t3, &dir, &mut issuer, now).await,
+            Ok(format!("tok{}", ISSUES + 1))
+        );
+        assert!(forget_token(&dir) && !file.exists() && !forget_token(&dir));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A child that never reads its stdin, given more input than a pipe
+    /// holds, is still stopped at the timeout; one that reads it gets it.
+    #[cfg(unix)]
+    #[test]
+    fn exec_keeps_its_timeout_when_the_child_reads_no_input() {
+        let big = "x".repeat(4 << 20);
+        let started = Instant::now();
+        let stuck = exec(
+            Path::new("/bin/sh"),
+            &["-c", "sleep 5"],
+            None,
+            Some(&big),
+            Duration::from_millis(300),
+        );
+        assert!(stuck.is_err_and(|e| e.ends_with("timed out")));
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            started.elapsed()
+        );
+        let echoed = exec(
+            Path::new("/bin/cat"),
+            &[],
+            None,
+            Some("order"),
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert_eq!((echoed.code, echoed.stdout.as_str()), (Some(0), "order"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_file_already_there_is_made_private() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = scratch("private");
+        let file = dir.join("t3-token");
+        std::fs::write(&file, "old").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&file, "new").unwrap();
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_t3_command_is_found_under_the_home_unless_set() {
+        let home = Path::new("/t3home");
+        let cfg = crate::config::T3::default();
+        assert_eq!(bin(&cfg, home), home.join("bin").join("t3"));
+        let set = crate::config::T3 {
+            bin: Some("/opt/t3".into()),
+            ..Default::default()
+        };
+        assert_eq!(bin(&set, home), PathBuf::from("/opt/t3"));
     }
 
     #[test]

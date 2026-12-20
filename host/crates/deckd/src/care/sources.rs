@@ -180,6 +180,9 @@ pub struct Around<'a> {
     pub codex_connected: bool,
     /// A successful poll of the local T3 server, even if it has no threads.
     pub t3_connected: bool,
+    /// T3 Code refused the deck's read-only session as many times in a row
+    /// as `crate::t3` asks for one, and it stopped asking.
+    pub t3_refused: bool,
 }
 
 /// What the core keeps about the sources between calls.
@@ -330,6 +333,7 @@ impl Ledger {
                 "Codex CLI",
                 config.codex.daemon,
                 around.codex_connected,
+                false,
                 tally.get(&Source::Codex),
             ),
             self.grokbot_row(config, tally.get(&Source::GrokBot)),
@@ -339,6 +343,7 @@ impl Ledger {
                 "T3 Code",
                 config.t3.enabled,
                 around.t3_connected,
+                around.t3_refused,
                 tally.get(&Source::T3),
             ),
         ];
@@ -377,17 +382,24 @@ impl Ledger {
         }
     }
 
+    /// A source whose sessions are another program's threads: Codex CLI's
+    /// app-server client and T3 Code's roster. Neither has a terminal this
+    /// daemon could raise.
+    #[allow(clippy::too_many_arguments)]
     fn thread_row(
         &self,
         source: &Source,
         name: &str,
         enabled: bool,
         connected: bool,
+        refused: bool,
         tally: Option<&Tally>,
     ) -> Row {
         let (on_deck, sessions) = Tally::counts(tally);
         let state = if !enabled {
             "off"
+        } else if refused {
+            "refused"
         } else if connected {
             "connected"
         } else {
@@ -595,7 +607,8 @@ struct Row {
     /// list.
     enabled: bool,
     /// `connected`, `waiting` or `off` (Grok Bot: `ready`, `setup` — no
-    /// bot set up yet — or `off`); `null` for Claude Code, whose state is
+    /// bot set up yet — or `off`; T3 Code also `refused`: its read-only
+    /// session was refused and the service stopped issuing another); `null` for Claude Code, whose state is
     /// its installer's (`integrations.status`), and for WorkBuddy, whose is
     /// too.
     state: Option<&'static str>,
@@ -739,7 +752,7 @@ mod tests {
     /// A freshly started daemon lists the six tools, nothing counted, and
     /// no app: Claude Code and Codex on, Claude Channels off until the owner
     /// opts in (a new install's plugin has no helper), Grok Bot on with no
-    /// bot set up yet.
+    /// bot set up yet, WorkBuddy on, and T3 Code off until the owner opts in.
     #[test]
     fn an_empty_daemon_lists_the_six_tools_and_nothing_else() {
         let (mut c, _ops, _lines, _debug, dir) = detached_core("sources-empty");
@@ -748,7 +761,14 @@ mod tests {
         assert_eq!(reply["other"], 0);
         assert_eq!(
             ids(&reply),
-            ["claude", "claude_channels", "codex", "grokbot", "workbuddy", "t3"]
+            [
+                "claude",
+                "claude_channels",
+                "codex",
+                "grokbot",
+                "workbuddy",
+                "t3"
+            ]
         );
         let claude = row(&reply, "claude");
         assert_eq!(
@@ -820,7 +840,14 @@ mod tests {
         assert_eq!(reply["other"], 1, "the Gemini agent, under no row");
         assert_eq!(
             ids(&reply),
-            ["claude", "claude_channels", "codex", "grokbot", "workbuddy", "t3"],
+            [
+                "claude",
+                "claude_channels",
+                "codex",
+                "grokbot",
+                "workbuddy",
+                "t3"
+            ],
             "{reply}"
         );
         std::fs::remove_dir_all(dir).unwrap();
@@ -993,7 +1020,14 @@ mod tests {
         let reply = list(&mut c, t0);
         assert_eq!(
             ids(&reply),
-            ["claude", "claude_channels", "codex", "grokbot", "workbuddy", "t3"],
+            [
+                "claude",
+                "claude_channels",
+                "codex",
+                "grokbot",
+                "workbuddy",
+                "t3"
+            ],
             "{reply}"
         );
         assert_eq!(
@@ -1336,6 +1370,31 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// T3 Code's row: off until its switch is on, then waiting for the local
+    /// server, connected after a good poll, and `refused` once the service
+    /// stopped issuing sessions T3 Code refused.
+    #[test]
+    fn the_t3_row_is_off_by_default_and_says_when_its_session_was_refused() {
+        let (mut c, _ops, _lines, _debug, dir) = detached_core("sources-t3");
+        let t0 = Instant::now();
+        let state = |c: &mut Core| {
+            let row = row(&list(c, t0), "t3").clone();
+            (row["enabled"].clone(), row["state"].clone())
+        };
+        assert_eq!(state(&mut c), (json!(false), json!("off")));
+        reconfigure(&mut c, t0, |config| config.t3.enabled = true);
+        assert_eq!(state(&mut c), (json!(true), json!("waiting")));
+        c.adapters().set_t3_connected(true);
+        assert_eq!(state(&mut c), (json!(true), json!("connected")));
+        c.adapters().set_t3_refused(true);
+        assert_eq!(state(&mut c), (json!(true), json!("refused")));
+        reconfigure(&mut c, t0, |config| config.t3.enabled = false);
+        assert_eq!(state(&mut c), (json!(false), json!("off")));
+        c.adapters().set_t3_connected(false);
+        c.adapters().set_t3_refused(false);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// R3: a pause written through `config.set` is in force when the call
     /// answers, with no reload and no watcher in between. `config.get` and
     /// `sources.list` say paused at once, the app's agent has left the deck
@@ -1553,7 +1612,7 @@ mod tests {
             }
             reconfigure(&mut c, t0, |config| config.sources.claude_channels = switch);
             let published = get(&mut c);
-            for table in ["sources", "codex"] {
+            for table in ["sources", "codex", "t3"] {
                 same_shape(
                     &format!("{case}: {table}"),
                     &fixture[table],

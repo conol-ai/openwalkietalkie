@@ -73,6 +73,10 @@ words! {
         Ready = "ready",
         /// Grok Bot: on, and no bot is set up yet.
         Setup = "setup",
+        /// T3 Code: on, and T3 Code refused the read-only session the
+        /// service issued as many times in a row as it tries; it stopped
+        /// asking until the switch is turned off and on.
+        Refused = "refused",
     }
 }
 
@@ -109,7 +113,8 @@ words! {
 /// One row of `sources.list`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
-    /// `claude`, `claude_channels`, `codex`, or `app:<client name>`.
+    /// `claude`, `claude_channels`, `codex`, `grokbot`, `workbuddy`, `t3`,
+    /// or `app:<client name>`.
     pub id: String,
     pub kind: SourceKind,
     /// The name to show: `Claude Code`, `Codex CLI`, or the app's own.
@@ -354,13 +359,15 @@ impl Checks {
 /// service lists the other nine in this order, then the launcher, then the
 /// Keychain item; one from before them names fewer. `workbuddy_hooks` is
 /// this app's hooks in WorkBuddy's settings, listed with the other tools'
-/// and served last.
-pub const FOOTPRINT_IDS: [&str; 12] = [
+/// and served after those. `t3_token` is the read-only session T3 Code
+/// issued for the deck, listed after it and served last.
+pub const FOOTPRINT_IDS: [&str; 13] = [
     "service",
     "claude_plugin",
     "codex_hooks",
     "codex_desktop",
     "workbuddy_hooks",
+    "t3_token",
     "stt",
     "kokoro",
     "firmware",
@@ -442,6 +449,8 @@ pub mod keys {
     pub const GROKBOT: &str = "grokbot.enabled";
     /// WorkBuddy's hooks on the deck.
     pub const WORKBUDDY: &str = "sources.workbuddy";
+    /// T3 Code's threads on the deck.
+    pub const T3: &str = "t3.enabled";
     /// The older pause, for the hooks alone.
     pub const HOOKS_ENABLED: &str = "hooks.enabled";
 }
@@ -588,6 +597,8 @@ pub struct SourcesConfig {
     /// `sources.workbuddy`. `None` from a service that has no WorkBuddy
     /// source.
     pub workbuddy: Option<bool>,
+    /// `t3.enabled`. `None` from a service that has no T3 Code source.
+    pub t3: Option<bool>,
 }
 
 impl SourcesConfig {
@@ -602,6 +613,7 @@ impl SourcesConfig {
             codex_daemon: flag("codex", "daemon"),
             grokbot: flag("grokbot", "enabled"),
             workbuddy: flag("sources", "workbuddy"),
+            t3: flag("t3", "enabled"),
             hooks_enabled: flag("hooks", "enabled"),
             // `[voice]` is published flat, its subtables' keys dotted.
             stt_companion: flag("voice", "stt.companion"),
@@ -805,7 +817,7 @@ mod tests {
             "absent is not present"
         );
         assert_eq!(footprint.total_bytes, Some(0));
-        assert_eq!(FOOTPRINT_IDS.len(), 12);
+        assert_eq!(FOOTPRINT_IDS.len(), 13);
     }
 
     #[test]
@@ -851,9 +863,11 @@ mod tests {
             "sources": {"paused": false, "claude": true, "claude_channels": false,
                         "apps_paused": ["Conol", 7]},
             "codex": {"daemon": false, "daemon_socket": null},
+            "t3": {"enabled": true},
             "hooks": {"enabled": true}
         }));
         assert!(config.managed());
+        assert_eq!(config.t3, Some(true));
         assert_eq!(config.paused, Some(false));
         assert_eq!(config.claude, Some(true));
         assert_eq!(config.claude_channels, Some(false));
@@ -875,6 +889,7 @@ mod tests {
         assert!(!older.managed());
         assert_eq!(older.effective_pause(), None);
         assert_eq!(older.codex_daemon, Some(true));
+        assert_eq!(older.t3, None, "no T3 Code switch published");
         assert_eq!(older.stt_companion, None, "no voice switch published");
     }
 

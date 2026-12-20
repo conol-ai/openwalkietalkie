@@ -305,7 +305,7 @@ fn the_footprint_of_a_fresh_service_names_nine_items_and_finds_two() {
     // it does not.
     let known: Vec<&str> = FOOTPRINT_IDS
         .into_iter()
-        .filter(|id| !["codex_desktop", "keychain", "workbuddy_hooks"].contains(id))
+        .filter(|id| !["codex_desktop", "keychain", "workbuddy_hooks", "t3_token"].contains(id))
         .collect();
     assert_eq!(ids, known);
     let present: Vec<&str> = footprint

@@ -16,6 +16,9 @@
   "grokbot": {
     "enabled": true
   },
+  "t3": {
+    "enabled": true
+  },
   "hooks": {
     "enabled": true,
     "claude.hold_s": 120,
