@@ -419,6 +419,92 @@ screen; until it is answered, macOS holds back the app's writes to the deck
 silent while notifications still arrive. The `audio-open` firmware feature
 (bench only) drops the encryption requirement but cannot stop that prompt.
 
+### Device recordings
+
+The Recording face captures up to 24 hours of microphone audio into a WAV
+on the host. Its frames ride the same mic and speaker paths as voice (the
+mic characteristic or channel-7 input reports, the speaker characteristic
+or channel-7 output reports), with their own kinds so that deckd hands
+them to its recording writer and never to the PTT decoder:
+
+| Kind | Name | Bytes after the kind | Direction |
+|---|---|---|---|
+| 0x31 | RECORD START | stream, codec (1), rate kHz (16), frame ms (20): as START | deck to host |
+| 0x32 | RECORD AUDIO | stream, seq, predictor (i16 LE), step index, data: as AUDIO | deck to host |
+| 0x33 | RECORD END | stream, next seq, reason, samples captured (u32 LE) | deck to host |
+| 0x34 | RECORD ACK | stream, result | host to deck |
+
+RECORD END is always 8 bytes: `[0x33, stream, next_seq, reason,
+samples[0..4]]`, reasons as END (0 release, 2 limit, 3 error; a recording
+never ends with `abort`). `samples` counts every sample the deck captured,
+including those in frames it could not send. ACK results:
+
+| Result | Name | Meaning |
+|---|---|---|
+| 2 | SAVED | END accepted; the WAV is complete and synced |
+| 3 | ERROR | the host stopped writing; whatever was written is kept as `.partial.wav` |
+| 4 | READY | answer to START, then once more after each second of audio written |
+| 5 | NO_SPACE | the host's disk is full, or has under 64 MiB free at START |
+
+Result 1 is unassigned (an older 8-hour READY); the deck treats it like
+any other result that is not READY. An ACK whose stream (and link) is not
+the live recording's is ignored.
+
+**Starting.** A tap on the Recording face sends RECORD START and waits up
+to 2 s for an ACK. READY starts the microphone; anything else, or nothing,
+is answered with RECORD END `error` (next seq 0, 0 samples) and the face
+shows why: ERROR as "Recording interrupted", NO_SPACE as "Computer disk
+full", anything else (no answer included) as "Connect App". deckd checks free space on the recordings volume before
+it opens a file and refuses with NO_SPACE below 64 MiB; an out-of-space
+write later is NO_SPACE too.
+
+**Running.** AUDIO frames follow every 20 ms (110 samples on the cable, up
+to 320 over BLE). The deck ends the recording with `error` if no READY has
+arrived for more than 5 s (`RECORD_ACK_TIMEOUT_MS`), if the last ACK is not
+READY, or if the link stops listening. It sends `limit` once it has
+captured exactly 24 hours (`RECORDING_SAMPLES`, 1 382 400 000 samples),
+and `release` when the face is tapped again. A recording ignores other
+microphone requests, so a PTT press neither joins it nor ends it.
+
+**Lost frames.** A frame the deck cannot queue is dropped and the next one
+shows the gap in `seq`. The host computes the gap as
+`seq.wrapping_sub(expected)` (`codec::record_gap`): up to 25 frames
+(`RECORD_MAX_GAP`, half a second over BLE) are written as silence the size
+of the last frame received, and a larger gap, or a frame from before the
+expected one, stops the recording with ERROR. The deck stops on its own,
+with `error`, after more than 25 drops in a row. At END the host fills any
+final gap and then makes the WAV exactly `samples` long: a difference is
+accepted only when frames were lost and it is at most 320 samples per lost
+frame (the guessed silence was the wrong size); otherwise END is an ERROR.
+A microphone overrun (the PDM ring lost samples the deck cannot count)
+always ends the recording with `error`.
+
+**Saving.** After END the deck waits for the final ACK for
+`30 s + 1 s per 50 MB of PCM` (`codec::record_save_wait_ms`: 85 s for a
+full 24 hours), stopping early if the link goes away. SAVED after
+`release` or `limit` shows "Recording saved"; NO_SPACE shows "Computer
+disk full"; anything else shows "Recording interrupted". The host flushes at each second and
+renames `rec-<time>-<port>-<stream>.part` to `.wav` (complete) or
+`.partial.wav` (interrupted); a deckd that sees no frame for 5 s, or that
+restarts, keeps the file as `.partial.wav`.
+
+**On the deck.** The Recording face sends no `face` event
+(`global::emit_face` returns early), so a host never learns that it is
+showing and never paints it. While a recording owns the microphone:
+
+- the speaker stays silent only while the Recording face itself is shown;
+  on other faces host speech and game sounds play (feedback reaches the
+  recording), and an alarm always plays;
+- PTT on any face shows "Recording in progress" instead of talking;
+- a red dot left of the Bluetooth icon marks every face. Rev A and Rev B
+  have no LED the firmware can drive, so instead of turning the panel off
+  after the idle timeout the deck locks and keeps it dim, with RECORDING
+  in red on the lock screen.
+
+Only the Embassy firmware (`hw-a`, `hw-b`) records. The LilyGo board has no
+microphone and shows "No microphone"; the native SiFli runtime does not
+implement the Recording face's controls.
+
 ## Rich conversation windows
 
 `doc` carries `agent`, `d` (`r` reply, `w` workflow, `c` card, `t` transcript), `id`,

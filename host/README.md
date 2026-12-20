@@ -979,11 +979,21 @@ false` stops the looks; `--no-device` never makes one.
 
 ## Device recordings
 
-On a Rev B deck, hold Shift and turn the wheel to **Recording**, immediately
+Recording needs a deck with a microphone: Rev A or Rev B firmware (`hw-a`
+or `hw-b`). On the LilyGo development board the card shows "No
+microphone". Hold Shift and turn the wheel to **Recording**, immediately
 before Arcade in the default strip. With the desktop service connected, press
-Enter or tap Start. Press again to save. Switching cards or turning the
-screen off keeps the capture running. The service saves the received audio
-if the link breaks and ends a recording after 24 hours.
+Enter or tap Start. Press again to save. Switching cards keeps the capture
+running, with a red dot by the Bluetooth icon on every card; push-to-talk
+says "Recording in progress" instead of talking. The deck's speaker stays
+quiet on the Recording card only, and alarms always sound. Once idle, the
+screen locks but stays dim and shows RECORDING until the recording ends.
+
+The service writes up to half a second of frames lost on the link as
+silence, refuses to start with "Computer disk full" when its disk has less
+than 64 MiB free, keeps the received audio as an interrupted recording if
+the link breaks, and ends a recording after 24 hours. The frames are
+documented in [the deck protocol](../docs/deck-protocol.md#device-recordings).
 
 Open **Recordings** in the desktop app (⌘5 on macOS, Ctrl+5 on Windows).
 Search or sort the library, select a recording to play or seek, and use
