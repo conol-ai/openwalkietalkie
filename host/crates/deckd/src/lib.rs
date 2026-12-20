@@ -53,3 +53,4 @@ mod workbuddy_chat;
 
 pub mod firmware;
 pub mod grokbot;
+pub mod t3;

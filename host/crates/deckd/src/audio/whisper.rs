@@ -319,6 +319,15 @@ impl SttEngine for WhisperStt {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn start_deck(self: Arc<Self>, req: &SttStart) -> Result<Box<dyn SttSession>, AudioError> {
+        if self.settings.load().hex {
+            Ok(Box::new(super::hex::HexSession::new(self, req.clone())))
+        } else {
+            self.start(req)
+        }
+    }
+
     fn start(&self, req: &SttStart) -> Result<Box<dyn SttSession>, AudioError> {
         let settings = self.settings.load_full();
         if let Some(why) = self.idle_reason(&settings) {

@@ -65,6 +65,15 @@ pub const STRINGS: &[Entry] = &[
         "僅顯示狀態：{0} 個掛鉤。",
         "状態の表示のみ: フック {0} 個。",
     ),
+    // T3 Code's row: the local server's open threads, and the state it
+    // shows once T3 Code refused the deck's sessions.
+    (
+        "Open threads via the\nlocal T3 Code server.",
+        "本地 T3 Code 服务器的\n开放会话。",
+        "本機 T3 Code 伺服器的\n開放對話。",
+        "ローカル T3 Code サーバーの\n開いているスレッド。",
+    ),
+    ("Sign-in refused", "登录被拒绝", "登入遭拒", "サインインが拒否されました"),
     ("1 session", "1 个会话", "1 個工作階段", "1 セッション"),
     ("{0} sessions", "{0} 个会话", "{0} 個工作階段", "{0} セッション"),
     ("1 thread", "1 个对话", "1 個對話", "1 スレッド"),

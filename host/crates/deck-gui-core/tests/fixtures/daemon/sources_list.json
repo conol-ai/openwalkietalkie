@@ -77,6 +77,21 @@
       "does": null
     },
     {
+      "id": "t3",
+      "kind": "tool",
+      "name": "T3 Code",
+      "enabled": true,
+      "state": "waiting",
+      "on_deck": 0,
+      "sessions": 0,
+      "unit": "threads",
+      "last_event_at": null,
+      "handoff": "none",
+      "hooks": null,
+      "stale": null,
+      "does": null
+    },
+    {
       "id": "app:Conol",
       "kind": "app",
       "name": "Conol",

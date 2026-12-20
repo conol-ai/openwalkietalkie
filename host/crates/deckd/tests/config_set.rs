@@ -135,6 +135,24 @@ locale = \"en-US\"
         "the cell the doors read moved with it"
     );
 
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(config["voice"]["stt.hex"], false);
+        for on in [true, false] {
+            let applied = client
+                .call(
+                    "config.set",
+                    serde_json::json!({"patch": {"voice.stt.hex": on}}),
+                )
+                .await;
+            assert_eq!(applied["applied"], serde_json::json!(["voice.stt.hex"]));
+            let now = client.call("config.get", serde_json::json!({})).await;
+            assert_eq!(now["voice"]["stt.hex"], on);
+            assert_eq!(now["voice"]["stt.engine"], config["voice"]["stt.engine"]);
+            assert_eq!(now["voice"]["stt.locale"], "en-GB");
+        }
+    }
+
     // A key that needs a restart is written and **named** as such rather
     // than reported applied: §4.1's "change port and re-install hooks" is
     // this patch, then `integrations.repair claude`, then `service.restart`.

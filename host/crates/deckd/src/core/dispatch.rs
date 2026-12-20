@@ -212,6 +212,10 @@ pub const MANAGED: &[&str] = &[
     "sources.claude_channels",
     "sources.paused",
     "sources.workbuddy",
+    // The Integrations page's T3 Code switch. Its other keys (`home`,
+    // `bin`, the linked environments a spoken order may reach) stay the
+    // operator's.
+    "t3.enabled",
     "usage.providers",
     "voice.announce_questions",
     "voice.commands",
@@ -224,6 +228,8 @@ pub const MANAGED: &[&str] = &[
     // its agents: the switch that sends that audio off the machine.
     "voice.stt.companion",
     "voice.stt.engine",
+    #[cfg(target_os = "macos")]
+    "voice.stt.hex",
     "voice.stt.language",
     "voice.stt.locale",
     "voice.stt.model",
@@ -1365,8 +1371,18 @@ impl Core {
             .iter()
             .map(|m| serde_json::json!({"name": m.name, "bytes": m.bytes, "about": m.about}))
             .collect();
+        #[cfg(target_os = "macos")]
+        let hex_installed = {
+            use std::os::unix::fs::PermissionsExt;
+            crate::stt::hex_cli()
+                .and_then(|cli| std::fs::metadata(cli).ok())
+                .is_some_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        };
+        #[cfg(not(target_os = "macos"))]
+        let hex_installed = false;
         Reply::ok(serde_json::json!({
             "engine": config.voice.stt.engine,
+            "hex_installed": hex_installed,
             "active": settings.enabled && present,
             "model": settings.model,
             "path": path.display().to_string(),
@@ -2413,6 +2429,8 @@ pub fn config_json(c: &Config) -> serde_json::Value {
         // The switch only: the bots, their webhooks and whether each has its
         // key are `grokbot.status`'s, which an `admin` asks for by name.
         "grokbot": {"enabled": c.grokbot.enabled},
+        // The switch only, like Grok Bot's.
+        "t3": {"enabled": c.t3.enabled},
         "hooks": {
             "enabled": c.hooks.enabled,
             "claude.hold_s": c.hooks.claude.hold_s,
@@ -2444,6 +2462,7 @@ pub fn config_json(c: &Config) -> serde_json::Value {
             "commands": c.voice.commands,
             "announce_questions": c.voice.announce_questions,
             "stt.engine": c.voice.stt.engine,
+            "stt.hex": c.voice.stt.hex,
             "stt.locale": c.voice.stt.locale,
             "stt.allow_server": c.voice.stt.allow_server,
             "stt.model": c.voice.stt.model,
@@ -3535,11 +3554,24 @@ mod tests {
             serde_json::json!({"sources.paused": false, "hooks.claude.tool_titles": true}),
             serde_json::json!({"sources.apps_paused": "Conol"}),
             serde_json::json!({"sources.paused": "yes"}),
+            serde_json::json!({"t3.bin": "/tmp/t3"}),
+            serde_json::json!({"t3.send_to": ["env"]}),
+            serde_json::json!({"t3.enabled": "on"}),
         ] {
             let err = set(&mut c, patch.clone()).unwrap_err();
             assert_eq!(err.code, ApiError::INVALID_PARAMS, "{patch}");
             assert_eq!(std::fs::read_to_string(&path).unwrap(), before, "{patch}");
         }
+        // T3 Code's switch: off by default, written and applied live.
+        assert_eq!(
+            config_json(&back)["t3"],
+            serde_json::json!({"enabled": false})
+        );
+        let ok = set(&mut c, serde_json::json!({"t3.enabled": true})).unwrap();
+        assert_eq!(ok["applied"], serde_json::json!(["t3.enabled"]));
+        let on = Config::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(on.t3.enabled);
+        assert_eq!(config_json(&on)["t3"], serde_json::json!({"enabled": true}));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

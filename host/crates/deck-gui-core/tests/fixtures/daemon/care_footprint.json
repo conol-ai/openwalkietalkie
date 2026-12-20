@@ -83,6 +83,13 @@
       "bytes": null,
       "count": null,
       "present": false
+    },
+    {
+      "id": "t3_token",
+      "path": "/Users/you/Library/Application Support/OpenWalkieTalkie/t3-token",
+      "bytes": null,
+      "count": null,
+      "present": false
     }
   ],
   "total_bytes": 2142803723

@@ -127,6 +127,37 @@ build was compiled with.
   (those that need a Unix socket, `fork` or a shell-script fake are
   Unix-only).
 
+## Hex for walkie dictation (macOS, optional)
+
+In **Voice → Recognition**, turn on **Use Hex for the walkie** (or set
+`hex = true` under `[voice.stt]`). Install Hex in `/Applications` and have its
+local Orukeet model ready. deckd finds the CLI at
+`/Applications/Hex.app/Contents/MacOS/hex`, matching each part of that path
+regardless of case. Releasing PTT runs it as
+
+```sh
+hex transcribe <private temporary WAV> --model orukeet --language auto --json
+```
+
+and reads the transcript from the JSON reply. The model is explicitly Orukeet, regardless of the model selected in
+Hex. It detects the language itself; no live partials, dictation shortcut,
+pasting, or Hex history. The WAV is removed when the command returns or
+times out.
+
+If Hex is missing, fails, or exceeds eight seconds, the same recording
+goes to the selected Apple/Whisper recogniser in **offline-only** mode.
+Only one final can reach the original destination. Turning the switch off
+immediately restores normal recognition on the next press. The Mac mic and
+a companion's own transcription route are unchanged. Test with **Test
+Voice** before trying it in a real agent thread.
+
+Needs a Hex build whose CLI has the `transcribe` command with `--model`,
+`--language` and `--json`; an older Hex fails the command and falls back as
+above. Not yet confirmed by this project: the first Hex version with that
+command, and the origin and license of the Orukeet model (Hex downloads it;
+this repository neither ships nor redistributes it). The Hex switch is macOS
+only.
+
 ## Voice over BLE
 
 Current Rev A firmware carries the deck's microphone and speaker over its
@@ -741,6 +772,72 @@ In the app, WorkBuddy has a row on Integrations (Set Up, Repair, its switch),
 a row in Service → Check my setup while its hooks are installed, and a
 "WorkBuddy hooks" row on Footprint whose Remove… is that uninstall
 (`deckd care footprint` lists it as `workbuddy_hooks`).
+
+## T3 Code
+
+T3 Code is off by default. Turn it on with its switch on **Integrations →
+T3 Code** (or `deckd config set '{"t3.enabled": true}'`, or `enabled = true`
+under `[t3]`), then start T3 Code locally. **Integrations → T3 Code** reports
+whether the local server answered the latest roster poll and how many
+threads are on the deck.
+It does not indicate permission to send. The deck shows open, non-snoozed
+top-level threads across projects, newest first (default 12, maximum 32).
+Local orders use the T3 CLI. Answer permissions in T3 itself.
+
+To include remote threads, check `t3 environment list` on this computer.
+Only reachable T3 agent links appear, not every machine shown in a desktop
+account. In the host's `config.toml`, set:
+
+```toml
+[t3]
+linked_environments = true
+# Optional. Use only environment IDs you intend to address by voice.
+send_to = []
+```
+
+Linked threads are read-only by default. To send to a linked thread:
+
+1. Put that environment's ID in `send_to`, and make sure its link in T3
+   permits sending at the thread's current mode.
+2. Authorize a separate local T3 MCP client in T3 and put its credential
+   in `<deckd data directory>/t3-linked-token` (a private, regular file;
+   mode 0600 on Unix). Never put the credential in `config.toml`, logs,
+   or shell history.
+
+The local MCP client grant and the peer's link permission are independent.
+A local CLI token can still be limited to **Supervised** even with the
+`orchestration:operate` scope. If a link or client is limited to
+Supervised, use that mode in T3; narrower links can also restrict the client
+to threads it started. For a Full Access thread, T3 currently requires its
+OAuth **Full Access** grant for the local MCP client and a peer link
+that permits that mode. This grant also
+permits settings and source-control writes in T3. The walkie's allowlist
+only limits what deckd sends; it does not narrow the credential itself.
+Keep read-only mode if you do not need to send. To turn sending off, remove
+the token file and revoke that client in T3. The adapter does not issue
+or renew credentials. See T3's [outside agents](https://t3.codes/docs/outside-agents)
+and [remote access](https://t3.codes/docs/remote-access) docs for the two grants.
+
+The local server forwards linked requests. Remote orders queue a new turn,
+not an answer to a permission request. If the link expires or becomes
+read-only, an order cannot fall back to a local thread with the same ID.
+
+For the roster, deckd asks the local `t3` CLI for a read-only session
+(`t3 auth session issue --token-only`) and keeps it in
+`<deckd data directory>/t3-token` (mode 0600 on Unix). If T3 refuses it, deckd
+asks again after 10 s, then 20 s, 40 s and so on up to 5 minutes; after six
+refused sessions in a row it stops asking, logs a warning, and the row reads
+**Sign-in refused** until the switch is turned off and on or deckd restarts.
+A poll that succeeds starts the count again. Turning the switch off, or Uninstall, deletes the token file
+(`deckd care footprint` lists it as `t3_token`). T3 revokes a session only by
+its ID, which `--token-only` does not print, so deckd cannot revoke it: revoke
+the "OpenWalkieTalkie deck" sessions in T3's Settings → Sharing & access.
+
+deckd polls every `poll_s` seconds (default 5, between 2 and 60) over an
+in-process loopback HTTP connection, with no `curl`. The threads stay on the
+deck through two failed polls in a row and are released at the third.
+deckd runs `<T3 home>/bin/t3` (on Windows `t3.exe`, then `t3.cmd`; untested
+there), or `bin` under `[t3]`.
 
 ## Grok Bot
 

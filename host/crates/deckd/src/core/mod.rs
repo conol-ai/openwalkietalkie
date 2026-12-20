@@ -807,6 +807,8 @@ impl Core {
             channels: &self.adapters.claude_channels,
             channels_on: self.channels_on(),
             codex_connected: self.adapters.codex_connected(),
+            t3_connected: self.adapters.t3_connected(),
+            t3_refused: self.adapters.t3_refused(),
         };
         self.sources
             .list(&self.sessions, self.store.snapshot(), &self.config, &around)
@@ -3719,6 +3721,9 @@ pub fn run(mut opts: RunOptions) -> Result<i32, CoreError> {
             grokbot_keys,
             stop_liveness.subscribe(),
         ));
+        // T3 Code (`crate::t3`): every open thread of the local T3 Code
+        // server on the deck, a spoken order sent with `t3 thread send`.
+        let t3 = tokio::spawn(crate::t3::run(api.clone(), stop_liveness.subscribe()));
         // The Claude usage probe (`crate::usage::claude`): the account's
         // rate-limit windows for the Usage face, polled; Codex's come
         // through the app-server client above.
@@ -3762,7 +3767,7 @@ pub fn run(mut opts: RunOptions) -> Result<i32, CoreError> {
             served,
             stop_liveness,
             (
-                liveness, codexd, grokbot, usage, channels, system, follower, reader,
+                liveness, codexd, grokbot, t3, usage, channels, system, follower, reader,
             ),
         )
     });
@@ -3791,10 +3796,11 @@ pub fn run(mut opts: RunOptions) -> Result<i32, CoreError> {
     }
     runtime.block_on(async {
         let _ = stop_liveness.send(true);
-        let (liveness, codexd, grokbot, usage, channels, system, follower, reader) = liveness;
+        let (liveness, codexd, grokbot, t3, usage, channels, system, follower, reader) = liveness;
         let _ = tokio::time::timeout(Duration::from_secs(2), liveness).await;
         let _ = tokio::time::timeout(Duration::from_secs(2), codexd).await;
         let _ = tokio::time::timeout(Duration::from_secs(2), grokbot).await;
+        let _ = tokio::time::timeout(Duration::from_secs(2), t3).await;
         let _ = tokio::time::timeout(Duration::from_secs(2), usage).await;
         let _ = tokio::time::timeout(Duration::from_secs(2), channels).await;
         let _ = tokio::time::timeout(Duration::from_secs(2), system).await;

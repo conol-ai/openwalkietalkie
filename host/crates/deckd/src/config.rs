@@ -27,7 +27,7 @@ pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(300);
 const WATCH_POLL: Duration = Duration::from_millis(25);
 /// The keys a reload applies without a restart (`<table>.<key>`, or
 /// `<table>.*`); everything else is logged "restart needed".
-pub const HOT_KEYS: [&str; 24] = [
+pub const HOT_KEYS: [&str; 28] = [
     "api.allowed_origins",
     // `deckd::codexd` reads `[codex]` on every connect attempt, and a live
     // connection ends when `daemon` is switched off.
@@ -35,6 +35,14 @@ pub const HOT_KEYS: [&str; 24] = [
     // `deckd::grokbot` reads `[grokbot]` on every turn of its loop: a bot
     // added, renamed or removed is on the deck or off it within a second.
     "grokbot.*",
+    // `deckd::t3` reads these on every poll and every retry: off ends the
+    // session (its agents leave the deck and its token is deleted) within one
+    // poll. `poll_s`, `home` and `bin` are read when a session starts, so
+    // they are not hot.
+    "t3.enabled",
+    "t3.linked_environments",
+    "t3.max_threads",
+    "t3.send_to",
     "api.uds_default_scope",
     "api.uds_max_scope",
     "api.mailbox_ttl_s",
@@ -926,6 +934,8 @@ impl Default for Cards {
 #[serde(default)]
 pub struct Stt {
     pub engine: String,
+    /// Opt in to Hex for deck presses on macOS, with this engine as backup.
+    pub hex: bool,
     pub locale: String,
     pub allow_server: bool,
     /// `"whisper"`: which model (`crate::stt::MODELS`); empty is
@@ -955,6 +965,7 @@ impl Default for Stt {
     fn default() -> Self {
         Stt {
             engine: "apple".into(),
+            hex: false,
             locale: "en-US".into(),
             allow_server: false,
             model: String::new(),
@@ -1385,6 +1396,44 @@ impl Default for Codex {
     }
 }
 
+/// `[t3]`: T3 Code on the deck (`deckd::t3`). Every open top-level thread
+/// of the T3 Code server on this machine is an agent, whichever harness
+/// (Claude, Codex, …) runs it; a spoken order is `t3 thread send`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct T3 {
+    /// Also list environments linked for agents on this local T3 server.
+    pub linked_environments: bool,
+    /// Linked environment IDs allowed to receive orders (requires a separate token).
+    pub send_to: Vec<String>,
+    /// On puts T3 Code's threads on the deck. Off by default: switching it
+    /// on is what issues the read-only T3 session the deck reads with, and
+    /// off deletes it again (`deckd::t3`).
+    pub enabled: bool,
+    /// T3 Code's data directory. Unset: `$T3CODE_HOME`, else `~/.t3`.
+    pub home: Option<String>,
+    /// The `t3` command. Unset: `<home>/bin/t3`.
+    pub bin: Option<String>,
+    /// How many threads the deck shows at most, newest first. 1..=32.
+    pub max_threads: u8,
+    /// How often the thread list is read, in seconds. 2..=60.
+    pub poll_s: u8,
+}
+
+impl Default for T3 {
+    fn default() -> Self {
+        T3 {
+            linked_environments: false,
+            send_to: Vec::new(),
+            enabled: false,
+            home: None,
+            bin: None,
+            max_threads: 12,
+            poll_s: 5,
+        }
+    }
+}
+
 /// `[grokbot]`: Grok Bot (xAI's teammate app) on the deck, through
 /// `crate::grokbot`. Each bot set up here is a row on the deck; a press
 /// addressed to it is posted to its routine's webhook, and the bot answers
@@ -1606,6 +1655,7 @@ pub struct Config {
     pub api: Api,
     pub codex: Codex,
     pub grokbot: GrokBot,
+    pub t3: T3,
     pub trust: Trust,
     pub privacy: Privacy,
     pub agents: Agents,
@@ -2008,6 +2058,8 @@ mod tests {
         assert_eq!(handle.core().queued(), 0, "nothing is applied at startup");
         assert_eq!(handle.bus().rev(), 0);
         assert!(HOT_KEYS.contains(&"log.level") && !HOT_KEYS.contains(&"api.port"));
+        assert!(is_hot("t3.enabled") && !is_hot("t3.poll_s") && !is_hot("t3.bin"));
+        assert!(!Config::default().t3.enabled, "T3 Code is opt-in");
         assert_eq!(WATCH_DEBOUNCE, Duration::from_millis(300));
         drop(handle);
         // A data dir that does not exist is not fatal, only not watched.

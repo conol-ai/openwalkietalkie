@@ -164,6 +164,7 @@ fn the_sources_list_reads_into_one_row_per_source_with_counts_and_never_a_sessio
             "codex",
             "grokbot",
             "workbuddy",
+            "t3",
             "app:Conol",
             "app:Omarchy remote"
         ]
@@ -297,10 +298,9 @@ fn the_footprint_reads_every_item_the_page_lists_and_the_total_of_those_present(
         .map(|item| item.id.as_str())
         .collect();
     // In the service's order: the nine it always had in the page's order,
-    // then the Codex Desktop launcher, the Keychain item and the WorkBuddy
-    // hooks. The page
-    // finds each by its id.
-    let later = ["codex_desktop", "keychain", "workbuddy_hooks"];
+    // then the Codex Desktop launcher, the Keychain item, the WorkBuddy
+    // hooks and T3 Code's session. The page finds each by its id.
+    let later = ["codex_desktop", "keychain", "workbuddy_hooks", "t3_token"];
     let nine: Vec<&str> = FOOTPRINT_IDS
         .into_iter()
         .filter(|id| !later.contains(id))
@@ -363,6 +363,7 @@ fn one_config_get_reads_the_switches_the_api_and_both_halves_of_voice() {
         (Some(true), Some(true))
     );
     assert_eq!(sources.effective_pause(), Some(false));
+    assert_eq!(sources.t3, Some(true), "switched on, as on the board");
     // The voice switch the connected apps' rows follow, read in the same
     // pass as the voice page reads it.
     assert_eq!(sources.stt_companion, Some(true));

@@ -426,6 +426,15 @@ pub trait SttEngine: Send + Sync {
     /// [`AudioError::NoOnDevice`] for the `-32009` case, and whatever the
     /// engine could not do.
     fn start(&self, req: &SttStart) -> Result<Box<dyn SttSession>, AudioError>;
+
+    /// Ordinary deck recognition. A dedicated file decoder can take the
+    /// press here without intercepting the system microphone or a companion.
+    fn start_deck(
+        self: std::sync::Arc<Self>,
+        req: &SttStart,
+    ) -> Result<Box<dyn SttSession>, AudioError> {
+        self.start(req)
+    }
 }
 
 // ---------------------------------------------------------------------------

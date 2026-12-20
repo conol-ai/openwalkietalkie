@@ -100,7 +100,14 @@ fn the_board_reads_as_the_board_draws_it() {
     assert_eq!(
         ids,
         if cfg!(windows) {
-            vec!["claude", "claude_channels", "codex", "grokbot", "workbuddy"]
+            vec![
+                "claude",
+                "claude_channels",
+                "codex",
+                "grokbot",
+                "workbuddy",
+                "t3",
+            ]
         } else {
             vec![
                 "claude",
@@ -109,6 +116,7 @@ fn the_board_reads_as_the_board_draws_it() {
                 "codex-desktop",
                 "grokbot",
                 "workbuddy",
+                "t3",
             ]
         }
     );
@@ -126,6 +134,14 @@ fn the_board_reads_as_the_board_draws_it() {
     assert_eq!(workbuddy.state, None);
     assert_eq!(workbuddy.control, Control::Switch(Toggle::WorkBuddy, true));
     assert!(!workbuddy.bots && !workbuddy.connect);
+    // T3 Code: switched on on this board, its server not answering yet.
+    let t3 = row(&rows, "t3");
+    assert_eq!((t3.name.as_str(), t3.icon), ("T3 Code", ic::TERMINAL));
+    assert_eq!(
+        t3.state.as_ref().map(|state| state.word.as_str()),
+        Some("Waiting")
+    );
+    assert_eq!(t3.control, Control::Switch(Toggle::T3, true));
 
     let claude = &rows[0];
     assert_eq!(
@@ -183,6 +199,16 @@ fn the_board_reads_as_the_board_draws_it() {
     }
 
     let grokbot = row(&rows, "grokbot");
+    let t3 = row(&rows, "t3");
+    assert_eq!(t3.name, "T3 Code");
+    assert_eq!(t3.control, Control::Switch(Toggle::T3, true));
+    assert!(!t3.bots && !t3.connect);
+    let mut online = board();
+    source(&mut online, "t3").state = Some(SourceState::Connected);
+    assert_eq!(
+        row(&tools(&online, NOW, EN), "t3").state,
+        state("Connected", Tone::Green)
+    );
     assert_eq!(
         (grokbot.name.as_str(), grokbot.icon),
         ("Grok Bot", ic::GROK)
@@ -1134,6 +1160,51 @@ fn the_board_in_chinese_uses_the_sheets_words() {
 }
 
 /// Grok Bot's row says what is wrong before anything else: off, paused, a
+/// T3 Code's row: its own switch writes `t3.enabled`; off, paused, connected
+/// and refused each say so; a service with no T3 Code has no row.
+#[test]
+fn the_t3_row_has_its_own_switch_and_says_when_its_session_was_refused() {
+    i18n::install();
+    let mut facts = board();
+    let row = |facts: &Facts| {
+        tools(facts, NOW, EN)
+            .into_iter()
+            .find(|line| line.id == "t3")
+            .unwrap()
+    };
+    config(&mut facts).t3 = Some(false);
+    source(&mut facts, "t3").enabled = false;
+    assert_eq!(row(&facts).state, state("Off", Tone::Gray));
+    assert_eq!(row(&facts).control, Control::Switch(Toggle::T3, false));
+    config(&mut facts).t3 = Some(true);
+    source(&mut facts, "t3").enabled = true;
+    config(&mut facts).paused = Some(true);
+    assert_eq!(row(&facts).state, state("Paused", Tone::Gray));
+    config(&mut facts).paused = Some(false);
+    source(&mut facts, "t3").state = Some(SourceState::Connected);
+    assert_eq!(row(&facts).state, state("Connected", Tone::Green));
+    source(&mut facts, "t3").state = Some(SourceState::Refused);
+    assert_eq!(row(&facts).state, state("Sign-in refused", Tone::Amber));
+    let written = toggle_action(&Toggle::T3, true, facts.config.as_ref().unwrap());
+    assert_eq!(
+        written,
+        UiAction::ConfigSet {
+            key: "t3.enabled".into(),
+            value: deck_gui_core::ConfigValue::Bool(true)
+        }
+    );
+    // A service from before T3 Code publishes no switch: none is drawn.
+    config(&mut facts).t3 = None;
+    assert_eq!(row(&facts).control, Control::None);
+    facts
+        .sources
+        .as_mut()
+        .unwrap()
+        .sources
+        .retain(|s| s.id != "t3");
+    assert!(tools(&facts, NOW, EN).iter().all(|line| line.id != "t3"));
+}
+
 /// bot with no key, or no bot at all; and the dialog's lines say where each
 /// bot's webhook is and how its last call went, in every language.
 #[test]
@@ -1184,7 +1255,7 @@ fn the_grok_bot_row_and_dialog_say_what_holds_a_bot_back() {
         .retain(|s| s.id != "grokbot");
     assert_eq!(
         tools(&facts, NOW, EN).len(),
-        if cfg!(windows) { 4 } else { 5 }
+        if cfg!(windows) { 5 } else { 6 }
     );
 
     let bot = care::Bot {
@@ -1291,8 +1362,9 @@ fn every_row_the_page_adds_is_the_only_row_of_its_key() {
     // this Mac, two for leftover Codex hooks, two for the sessions no row
     // counts); the Local API page's Advanced, held here; and Grok Bot's 36:
     // its row's states and lines, the dialog's words and its four steps, and
-    // what Grok Bot says to a call; and WorkBuddy's one line.
-    assert_eq!(i18n::integrations::STRINGS.len(), 82);
+    // what Grok Bot says to a call; WorkBuddy's one line; and T3 Code's two:
+    // its row's line and the state for a refused session.
+    assert_eq!(i18n::integrations::STRINGS.len(), 84);
     assert!(!i18n::integrations::STRINGS
         .iter()
         .any(|row| row.0 == "Focuses its tab"));
@@ -1305,8 +1377,8 @@ fn every_word_the_page_says_has_a_row() {
     // Pinned, so a lookup the scanner stopped seeing fails here rather than
     // passing as a page with less to translate. Grok Bot's row and dialog
     // added 37, its four steps and Copy Prompt among them; WorkBuddy's row
-    // added one.
-    assert_eq!(i18n::literals(source).len(), 129);
+    // added one; T3 Code's row added two, its line and "Sign-in refused".
+    assert_eq!(i18n::literals(source).len(), 132);
 }
 
 /// A fresh test service's own replies (`deck-gui-core`'s recorded fixtures,

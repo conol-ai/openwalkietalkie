@@ -174,6 +174,14 @@ pub fn items(footprint: &Footprint, language: Language) -> Vec<Item> {
                     },
                     Action::Remove("workbuddy"),
                 ),
+                // The read-only session T3 Code issued for the deck: switching
+                // T3 Code off deletes it, and so does Uninstall.
+                "t3_token" => (
+                    language.text("T3 Code session"),
+                    path(),
+                    None,
+                    Action::WithUninstall,
+                ),
                 // The launcher is an app of its own, called by Codex
                 // Desktop's name, which no language translates; its place
                 // says which app it is.
@@ -671,6 +679,37 @@ mod tests {
         assert!(!items(&footprint(0, false), Language::English)
             .iter()
             .any(|row| row.id == "workbuddy_hooks"));
+    }
+
+    /// T3 Code's session for the deck: a row while it is there, weighing
+    /// nothing of its own (it is part of the data), gone with Uninstall.
+    #[test]
+    fn the_t3_session_has_a_row_that_goes_with_uninstall() {
+        crate::i18n::install();
+        let footprint = |present: bool| {
+            Footprint::parse(&serde_json::json!({"items": [
+                {"id": "workbuddy_hooks", "path": "/x/.workbuddy/settings.json",
+                 "bytes": null, "count": 2, "present": true},
+                {"id": "t3_token", "path": "/x/data/t3-token",
+                 "bytes": null, "count": null, "present": present},
+                {"id": "stt", "path": "/x/stt", "bytes": 1000, "count": null, "present": true}
+            ]}))
+        };
+        let rows = items(&footprint(true), Language::English);
+        let ids: Vec<&str> = rows.iter().map(|row| row.id).collect();
+        assert_eq!(ids, ["workbuddy_hooks", "t3_token", "stt"]);
+        assert_eq!(
+            (rows[1].name, rows[1].size.as_deref(), rows[1].action),
+            ("T3 Code session", None, Action::WithUninstall)
+        );
+        assert_eq!(
+            items(&footprint(true), Language::Japanese)[1].name,
+            "T3 Code セッション"
+        );
+        assert_eq!(total(&footprint(true)), (3, 1000));
+        assert!(items(&footprint(false), Language::English)
+            .iter()
+            .all(|row| row.id != "t3_token"));
     }
 
     #[test]

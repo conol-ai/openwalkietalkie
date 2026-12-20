@@ -694,7 +694,14 @@ mod tests {
         let ids: Vec<&str> = rows.iter().map(|row| row["id"].as_str().unwrap()).collect();
         assert_eq!(
             ids,
-            ["claude", "claude_channels", "codex", "grokbot", "workbuddy"]
+            [
+                "claude",
+                "claude_channels",
+                "codex",
+                "grokbot",
+                "workbuddy",
+                "t3"
+            ]
         );
         ctx.scopes.clear();
         let err = dispatch(&ctx, "sources.list", serde_json::json!({}))

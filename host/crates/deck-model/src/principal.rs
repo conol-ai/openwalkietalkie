@@ -21,6 +21,9 @@ pub enum AdapterKind {
     /// writes into its settings: report-only, so its sessions are shown and
     /// never answered for.
     WorkBuddy,
+    /// T3 Code, through deckd's `t3` module: every open thread of the
+    /// T3 Code server on this machine, whatever harness runs it.
+    T3,
 }
 
 /// `"device"`, `"uid:501"`, `"token:hooks"`, `"adapter:claude"`.
@@ -58,6 +61,7 @@ impl fmt::Display for Principal {
                     AdapterKind::Virtual => "virtual",
                     AdapterKind::Grok => "grok",
                     AdapterKind::WorkBuddy => "workbuddy",
+                    AdapterKind::T3 => "t3",
                 }
             ),
         }
@@ -86,6 +90,7 @@ impl std::str::FromStr for Principal {
                 "virtual" => Ok(Principal::Adapter(AdapterKind::Virtual)),
                 "grok" => Ok(Principal::Adapter(AdapterKind::Grok)),
                 "workbuddy" => Ok(Principal::Adapter(AdapterKind::WorkBuddy)),
+                "t3" => Ok(Principal::Adapter(AdapterKind::T3)),
                 _ => Err(()),
             };
         }
@@ -115,7 +120,7 @@ impl JsonSchema for Principal {
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({
             "type": "string",
-            "pattern": "^(device|uid:[0-9]+|token:.+|adapter:(claude|codex|gemini|mcp|virtual|grok|workbuddy))$"
+            "pattern": "^(device|uid:[0-9]+|token:.+|adapter:(claude|codex|gemini|mcp|virtual|grok|workbuddy|t3))$"
         })
     }
 }
@@ -205,6 +210,7 @@ mod tests {
             Principal::Adapter(AdapterKind::Claude),
             Principal::Adapter(AdapterKind::Virtual),
             Principal::Adapter(AdapterKind::WorkBuddy),
+            Principal::Adapter(AdapterKind::T3),
         ] {
             let s = p.to_string();
             assert_eq!(s.parse::<Principal>(), Ok(p.clone()));
@@ -218,6 +224,45 @@ mod tests {
         assert_eq!("uid:x".parse::<Principal>(), Err(()));
         assert_eq!("adapter:cursor".parse::<Principal>(), Err(()));
         assert!(Principal::Device.is_device());
+    }
+
+    /// Every adapter's principal is one the schema's pattern admits: the
+    /// match below fails to build when a kind is added, and the pattern's
+    /// alternatives must then name it.
+    #[test]
+    fn the_schema_pattern_names_every_adapter() {
+        let every = |kind: AdapterKind| match kind {
+            AdapterKind::Claude
+            | AdapterKind::Codex
+            | AdapterKind::Gemini
+            | AdapterKind::Mcp
+            | AdapterKind::Virtual
+            | AdapterKind::Grok
+            | AdapterKind::WorkBuddy
+            | AdapterKind::T3 => kind,
+        };
+        let schema = serde_json::to_value(schemars::schema_for!(Principal)).unwrap();
+        let pattern = schema["pattern"].as_str().unwrap();
+        let named = pattern
+            .split_once("adapter:(")
+            .and_then(|(_, rest)| rest.split_once(')'))
+            .map(|(names, _)| names.split('|').collect::<Vec<_>>())
+            .unwrap();
+        for kind in [
+            AdapterKind::Claude,
+            AdapterKind::Codex,
+            AdapterKind::Gemini,
+            AdapterKind::Mcp,
+            AdapterKind::Virtual,
+            AdapterKind::Grok,
+            AdapterKind::WorkBuddy,
+            AdapterKind::T3,
+        ] {
+            let word = Principal::Adapter(every(kind)).to_string();
+            let word = word.strip_prefix("adapter:").unwrap().to_string();
+            assert!(named.contains(&word.as_str()), "{word} is not in {pattern}");
+        }
+        assert_eq!(named.len(), 8);
     }
 
     #[test]

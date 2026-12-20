@@ -24,10 +24,10 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// The items, in the order the service lists them: the nine it always had,
-/// then `codex_desktop`, `keychain` and `workbuddy_hooks`, each added after
-/// the ones before.
+/// then `codex_desktop`, `keychain`, `workbuddy_hooks` and `t3_token`, each
+/// added after the ones before.
 /// The app finds each item by its id and lists them in an order of its own.
-pub const IDS: [&str; 12] = [
+pub const IDS: [&str; 13] = [
     "service",
     "claude_plugin",
     "codex_hooks",
@@ -40,6 +40,7 @@ pub const IDS: [&str; 12] = [
     "codex_desktop",
     "keychain",
     "workbuddy_hooks",
+    "t3_token",
 ];
 
 /// One thing on disk. `bytes` and `count` are `None` where they do not
@@ -170,6 +171,14 @@ pub fn items(context: &Context, homes: &Homes) -> Vec<Item> {
         },
         // `integrations.uninstall workbuddy` takes the hooks out.
         workbuddy.counting(workbuddy_groups),
+        // The read-only session T3 Code issued for the deck (`crate::t3`):
+        // inside `data`, so not weighed again, and a credential's size says
+        // nothing. Switching T3 Code off deletes it, and so does uninstall.
+        {
+            let mut token = Item::file("t3_token", &paths.data.join(crate::t3::TOKEN_FILE));
+            token.bytes = None;
+            token
+        },
     ]
 }
 
@@ -468,8 +477,11 @@ mod tests {
             &r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"DECKD hook workbuddy"}]}]}}"#
                 .replace("DECKD", deckd),
         );
+        // The deck's T3 Code session: present, weighed with `data` only.
+        dir.write("data/t3-token", "");
         let items = items(&context, &homes);
         assert!(items.iter().all(|item| item.present), "{items:?}");
+        assert_eq!(item(&items, "t3_token").bytes, None);
         let workbuddy = item(&items, "workbuddy_hooks");
         assert_eq!((workbuddy.bytes, workbuddy.count), (None, Some(1)));
         let service = item(&items, "service");
@@ -523,6 +535,7 @@ mod tests {
             "logs",
             "codex_desktop",
             "keychain",
+            "t3_token",
         ] {
             assert_eq!(item(&items, id).count, None, "{id}");
         }
@@ -572,6 +585,7 @@ mod tests {
             "codex_desktop",
             "keychain",
             "workbuddy_hooks",
+            "t3_token",
         ] {
             let absent = item(&items, id);
             assert!(!absent.present, "{absent:?}");
@@ -610,7 +624,11 @@ mod tests {
             .path
             .replace('\\', "/")
             .ends_with("/.workbuddy/settings.json"));
-        assert_eq!(listed.last().map(|item| item.id), Some("workbuddy_hooks"));
+        assert_eq!(
+            listed.iter().rev().nth(1).map(|item| item.id),
+            Some("workbuddy_hooks"),
+            "served after the items before it, and before T3 Code's"
+        );
         // Someone else's hooks alone are not the app's footprint.
         dir.write(
             "home/.workbuddy/settings.json",
@@ -640,7 +658,7 @@ mod tests {
             assert_eq!((row.bytes, row.count), (None, None));
         }
         assert_eq!(IDS[10], "keychain", "added after the ten before it");
-        assert_eq!(IDS.last(), Some(&"workbuddy_hooks"), "a new item goes last");
+        assert_eq!(IDS.last(), Some(&"t3_token"), "a new item goes last");
     }
 
     /// `care.cache.clear{what:"firmware"}` takes every download and keeps

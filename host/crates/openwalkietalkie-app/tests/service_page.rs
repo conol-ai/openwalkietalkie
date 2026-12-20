@@ -1432,7 +1432,8 @@ fn every_row_the_page_adds_is_the_only_row_of_its_key() {
     // Startup row and Credential Manager row, and the Uninstall note, its
     // question and its outcome without macOS's permissions or Trash.
     // Then WorkBuddy's four: its Footprint row and its check's three lines.
-    assert_eq!(i18n::service::STRINGS.len(), 114);
+    // Then T3 Code's Footprint row.
+    assert_eq!(i18n::service::STRINGS.len(), 115);
 }
 
 /// The words the page says on Windows only (`voice::here`'s second form,
@@ -1468,8 +1469,8 @@ fn every_word_the_page_says_has_a_row() {
     // newer app; 189 with Windows' update buttons and toasts, less the
     // Footprint lines that became one of two by platform, `voice::here`.)
     // 195 with WorkBuddy's Footprint row (its name and the two counts) and
-    // its check's three lines.
-    assert_eq!(i18n::literals(source).len(), 195);
+    // its check's three lines; 196 with T3 Code's Footprint row.
+    assert_eq!(i18n::literals(source).len(), 196);
 }
 
 /// A fresh test service's own replies (`deck-gui-core`'s recorded fixtures,

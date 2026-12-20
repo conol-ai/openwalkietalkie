@@ -131,6 +131,21 @@ pub fn run(env: &integrations::Env, paths: &Paths, opts: Options, keys: &KeyHome
         }
     }
 
+    // T3 Code's read-only session for the deck (`crate::t3`): a credential
+    // T3 Code issued, so it goes with or without `--purge`. T3 Code revokes
+    // a session by its id only, which the deck was never given, so the
+    // owner revokes it there.
+    if crate::t3::forget_token(&paths.data) {
+        outcome
+            .steps
+            .push("T3 Code: deleted the deck's session token".into());
+        outcome.next_steps.push(
+            "T3 Code: revoke the \"OpenWalkieTalkie deck\" sessions in T3 Code's Settings → \
+             Sharing & access."
+                .into(),
+        );
+    }
+
     // 2. The LaunchAgent: the loaded job, then a plist on disk. Both halves
     //    are needed — `deckd install --dev` writes a plist into
     //    `~/Library/LaunchAgents` and bootstraps it, and either can outlive
@@ -474,6 +489,34 @@ mod tests {
             outcome.kept
         );
         assert!(outcome.problems.is_empty(), "{:?}", outcome.problems);
+    }
+
+    /// T3 Code's session token goes even without `--purge`, and the owner
+    /// is told where to revoke it.
+    #[test]
+    fn the_t3_session_token_goes_without_purge() {
+        let dir = TestDir::new("uninstall-t3");
+        let env = integrations::test_env(&dir);
+        let paths = paths_for(&env, &dir);
+        let token = paths.data.join(crate::t3::TOKEN_FILE);
+        std::fs::write(&token, b"secret").unwrap();
+        let outcome = run(&env, &paths, Options { purge: false }, &KeyHome::File);
+        assert!(!token.exists());
+        assert!(paths.data.is_dir(), "the rest of the data stays");
+        assert!(
+            outcome.steps.iter().any(|s| s.starts_with("T3 Code:")),
+            "{:?}",
+            outcome.steps
+        );
+        assert!(outcome
+            .next_steps
+            .iter()
+            .any(|s| s.contains("Sharing & access")));
+        let again = run(&env, &paths, Options { purge: false }, &KeyHome::File);
+        assert!(
+            !again.steps.iter().any(|s| s.starts_with("T3 Code:")),
+            "nothing to say twice"
+        );
     }
 
     #[test]

@@ -193,6 +193,7 @@ impl Facts {
             Toggle::Codex => config.codex_daemon,
             Toggle::GrokBot => config.grokbot,
             Toggle::WorkBuddy => config.workbuddy,
+            Toggle::T3 => config.t3,
             Toggle::App(name) => Some(!config.apps_paused.iter().any(|paused| paused == name)),
         }
     }
@@ -243,6 +244,8 @@ pub enum Toggle {
     GrokBot,
     /// `sources.workbuddy`.
     WorkBuddy,
+    /// `t3.enabled`.
+    T3,
     /// The app's name in `sources.apps_paused`.
     App(String),
 }
@@ -403,6 +406,8 @@ fn source_state(state: &SourceState, waiting: &str, language: Language) -> State
         // Grok Bot's two: a bot set up, or none yet.
         SourceState::Ready => State::new(language.text("Set up"), Tone::Green),
         SourceState::Setup => State::new(language.text("Not set up"), Tone::Gray),
+        // T3 Code: its sessions were refused and the service stopped asking.
+        SourceState::Refused => State::new(language.text("Sign-in refused"), Tone::Amber),
         SourceState::Unknown(word) => State::new(word.as_str(), Tone::Gray),
     }
 }
@@ -447,8 +452,8 @@ pub fn card_state(line: &Line) -> Option<&State> {
 }
 
 /// The Agent tools card's rows, in the board's order: Claude Code, Claude
-/// Channels, Codex CLI, Codex Desktop, then Grok Bot and WorkBuddy from a
-/// service that lists them.
+/// Channels, Codex CLI, Codex Desktop, then Grok Bot, WorkBuddy and T3 Code
+/// from a service that lists them.
 pub fn tools(facts: &Facts, now: Ts, language: Language) -> Vec<Line> {
     let mut lines = vec![
         claude_line(facts, now, language),
@@ -465,7 +470,42 @@ pub fn tools(facts: &Facts, now: Ts, language: Language) -> Vec<Line> {
     if facts.source(Source::WORKBUDDY).is_some() {
         lines.push(workbuddy_line(facts, now, language));
     }
+    if facts.source(Source::T3).is_some() {
+        lines.push(t3_line(facts, now, language));
+    }
     lines
+}
+
+/// T3 Code: the local server's open threads, and its switch, off until the
+/// owner turns it on. Paused with everything else; amber when T3 Code
+/// refused the deck's sessions and the service stopped asking.
+fn t3_line(facts: &Facts, now: Ts, language: Language) -> Line {
+    let source = facts.source(Source::T3);
+    let switch = facts.switch(&Toggle::T3);
+    let on = switch.unwrap_or(true) && source.is_none_or(|source| source.enabled);
+    let figures = figures(source, now, language);
+    let state = held(on, facts.all_paused(), language).or_else(|| {
+        source
+            .and_then(|source| source.state.as_ref())
+            .map(|state| source_state(state, language.text("Waiting"), language))
+    });
+    Line {
+        id: Source::T3.into(),
+        name: "T3 Code".into(),
+        icon: ic::TERMINAL,
+        sub: language
+            .text("Open threads via the\nlocal T3 Code server.")
+            .to_string(),
+        wide: false,
+        count: figures.count,
+        total: figures.total,
+        age: figures.age,
+        handoff: figures.handoff,
+        state,
+        control: Control::switch(Toggle::T3, switch),
+        connect: false,
+        bots: false,
+    }
 }
 
 /// WorkBuddy: the hooks' state from the installer, its sessions from the
@@ -837,6 +877,7 @@ pub fn toggle_action(toggle: &Toggle, on: bool, config: &SourcesConfig) -> UiAct
         Toggle::Codex => (keys::CODEX_DAEMON, ConfigValue::Bool(on)),
         Toggle::GrokBot => (keys::GROKBOT, ConfigValue::Bool(on)),
         Toggle::WorkBuddy => (keys::WORKBUDDY, ConfigValue::Bool(on)),
+        Toggle::T3 => (keys::T3, ConfigValue::Bool(on)),
         Toggle::App(name) => (
             keys::APPS_PAUSED,
             ConfigValue::List(apps_paused_after(&config.apps_paused, name, on)),
