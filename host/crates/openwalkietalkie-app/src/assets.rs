@@ -132,6 +132,7 @@ pub const ICONS: &[(&str, &str)] = embed![
     "volume-loud",
     "widget",
     "wifi-off",
+    "workbuddy-mark",
 ];
 
 /// The deck's picture in each case colour and appearance (`-ptt`: the PTT
@@ -336,6 +337,7 @@ mod tests {
             ic::VOLUME,
             ic::WIDGET,
             ic::WIFI_OFF,
+            ic::WORKBUDDY,
         ]
         .into_iter()
         .chain(modifiers)

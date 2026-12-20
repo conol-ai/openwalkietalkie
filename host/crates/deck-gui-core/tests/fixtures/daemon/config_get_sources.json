@@ -29,6 +29,7 @@
     "paused": false,
     "claude": true,
     "claude_channels": true,
+    "workbuddy": true,
     "apps_paused": []
   },
   "usage": {

@@ -96,6 +96,22 @@ pub const UNCONFIRMED: FailureLine = FailureLine {
     nothing_sent: false,
 };
 
+/// The reason of an order that was to be typed into its app and macOS would
+/// not let the daemon type (`deckd`'s `desktop::raise::NO_ACCESS`).
+const NO_ACCESS_REASON: &str = "accessibility_denied";
+
+/// An order macOS would not let the daemon type: what to switch on, since
+/// trying again changes nothing until it is.
+pub const NO_ACCESS: FailureLine = FailureLine {
+    text: [
+        "Not sent: allow deckd under Accessibility in System Settings.",
+        "未发送：请在系统设置的“辅助功能”中允许 deckd。",
+        "未傳送：請在系統設定的「輔助使用」中允許 deckd。",
+        "未送信：システム設定の「アクセシビリティ」で deckd を許可してください。",
+    ],
+    nothing_sent: false,
+};
+
 /// What the deck was given for a failure: the `shown` of `order.failed` and
 /// of `agent.order.result`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,6 +236,8 @@ impl Store {
         let principal = pending.map_or(principal, |o| o.principal);
         let line = if reason == UNCONFIRMED_REASON {
             UNCONFIRMED
+        } else if reason == NO_ACCESS_REASON {
+            NO_ACCESS
         } else {
             NOT_DELIVERED
         };
@@ -792,6 +810,31 @@ mod tests {
             card(&sim, &adapter).unwrap().text.as_deref(),
             Some(UNCONFIRMED.text[0])
         );
+    }
+
+    /// An order macOS would not let the daemon type says what to switch
+    /// on, on a card: the toast would only say to try again.
+    #[test]
+    fn an_order_refused_for_accessibility_says_what_to_allow() {
+        let mut sim = Sim::new();
+        sim.link_live(Some(0));
+        let adapter = adapter_agent(&mut sim);
+        sim.apply(Command::OrderResult {
+            principal: crate::Principal::Device,
+            agent: adapter.clone(),
+            text: "deploy".into(),
+            ok: false,
+            reason: Some(NO_ACCESS_REASON.into()),
+            order: Some("or_1".into()),
+        });
+        assert_eq!(failed(&sim)["reason"], "accessibility_denied");
+        assert_eq!(failed(&sim)["shown"], "card");
+        assert!(toasts(&sim).is_empty());
+        assert_eq!(
+            card(&sim, &adapter).unwrap().text.as_deref(),
+            Some(NO_ACCESS.text[0])
+        );
+        assert!(NO_ACCESS.text.iter().all(|line| line.len() <= 128));
     }
 
     #[test]

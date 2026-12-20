@@ -124,6 +124,7 @@ cargo run --locked -p deckd --target aarch64-apple-darwin --target-dir target/ho
 | `hooks.gemini` | `hooks:ingest` | core | —（`Request` 列挙型には含まれません） |
 | `hooks.codex_notify` | `hooks:ingest` | core | —（`Request` 列挙型には含まれません） |
 | `hooks.claude_statusline` | `hooks:ingest` | core | —（`Request` 列挙型には含まれません） |
+| `hooks.workbuddy` | `hooks:ingest` | core | —（`Request` 列挙型には含まれません） |
 
 ## イベント
 
