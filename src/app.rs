@@ -193,10 +193,20 @@ pub async fn run(mut display: Option<Co5300>, band: &'static mut Band) -> ! {
             crate::display::diag::REPLY.signal(reply);
             dirty = true;
         }
+        let recording = crate::audio::voice::recording_status();
+        if state.recording != recording {
+            state.recording = recording;
+            dirty = true;
+        }
         dirty |= tick(state, &mut power, scratch);
         while let Ok(stamped) = CONTROLS.try_receive() {
             dirty |= apply(state, &mut power, scratch, stamped);
         }
+        power.keep_lit(state.recording.live());
+        crate::audio::voice::RECORDING_FACE.store(
+            state.current_face().template == crate::deck::msg::Template::Recording,
+            Ordering::Release,
+        );
         let now = now_ms();
         let desired = power.tick(now);
         dirty |= state.set_screen_lock(power.lock_progress());
@@ -322,6 +332,10 @@ fn emit(state: &mut UiState, power: &mut Policy, scratch: &mut HostMsg, update: 
     }
     if update.power_off {
         POWER_OFF.store(true, Ordering::Release);
+    }
+    if update.toggle_recording {
+        crate::audio::voice::toggle_recording(online);
+        state.recording = crate::audio::voice::recording_status();
     }
     if update.factory_reset {
         FACTORY_RESET.store(true, Ordering::Release);

@@ -12,6 +12,7 @@ pub mod agents;
 pub mod arcade;
 pub mod macropad;
 pub mod omarchy;
+pub mod recording;
 pub mod settings;
 pub mod timer;
 pub mod usage;

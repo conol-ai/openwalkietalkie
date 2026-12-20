@@ -107,6 +107,10 @@ jobs:
         with:
           toolchain: 1.98.1
           components: clippy
+      - name: Play and seek a long recorder WAV with AVFoundation
+        run: |
+          clang -fobjc-arc host/crates/openwalkietalkie-app/macos/recording_player.m tests/macos-recording-player.m -framework AppKit -framework AVFoundation -framework CoreMedia -framework Foundation -o "$RUNNER_TEMP/recording-player-test"
+          "$RUNNER_TEMP/recording-player-test"
       - name: Test the host and app
         run: |
           cargo test --manifest-path host/Cargo.toml --workspace --lib --tests --locked --target aarch64-apple-darwin --target-dir target/host

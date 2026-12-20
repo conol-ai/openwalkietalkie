@@ -84,6 +84,10 @@ pub fn command(track: u8, mode: u8, effect: Effect, serial: u16, volume: u8) -> 
 pub fn enabled(word: u32) -> bool {
     word & 12 != 0 && (word >> 24) & 15 != 0
 }
+/// The word rings a Timer or Pomodoro alarm, which nothing may silence.
+pub fn alarm(word: u32) -> bool {
+    matches!((word >> 4) & 15, 8..=10)
+}
 // Frequencies for C4..B5. Rests are zero. These melodies are original.
 const HZ: [u16; 24] = [
     262, 277, 294, 311, 330, 349, 370, 392, 415, 440, 466, 494, 523, 554, 587, 622, 659, 698, 740,
@@ -274,6 +278,16 @@ mod tests {
         };
         assert_ne!(block(Effect::Alarm), block(Effect::FocusDone));
         assert_ne!(block(Effect::FocusDone), block(Effect::BreakDone));
+    }
+
+    #[test]
+    fn only_the_three_alarm_effects_are_alarms() {
+        for effect in [Effect::Alarm, Effect::FocusDone, Effect::BreakDone] {
+            assert!(alarm(command(0, 1, effect, 1, 6)), "{effect:?}");
+        }
+        for effect in [Effect::None, Effect::Start, Effect::Flap, Effect::Score, Effect::Shot, Effect::Hit, Effect::Over, Effect::Win] {
+            assert!(!alarm(command(1, 2, effect, 1, 6)), "{effect:?}");
+        }
     }
 
     #[test]

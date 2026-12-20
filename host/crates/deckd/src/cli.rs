@@ -487,6 +487,10 @@ pub enum Cmd {
     /// The checked-in file is this output; `deckd`'s `api_doc` test compares
     /// them, so the document cannot drift from the schema.
     ApiDoc,
+    /// Transcribe a completed device recording with the installed Whisper
+    /// model. The desktop app's Recordings page runs it; hidden from help.
+    #[command(hide = true)]
+    RecordingTranscribe { name: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -858,6 +862,10 @@ fn run(cli: Cli) -> Result<i32, String> {
     };
     let paths = paths(data_dir)?;
     match cmd {
+        Cmd::RecordingTranscribe { name } => {
+            crate::audio::whisper::transcribe_recording(&paths, &name)?;
+            Ok(0)
+        }
         Cmd::ClaudeChannel => crate::claude_channel::main(&paths.data),
         // Answered above, where a missing data directory is a missing
         // socket rather than an error exit; kept so the match is total.
@@ -3526,6 +3534,22 @@ mod tests {
             scoped.data_dir.as_deref(),
             Some(std::path::Path::new("/tmp/x"))
         );
+    }
+
+    #[test]
+    fn the_app_only_recording_worker_parses_but_stays_out_of_help() {
+        use clap::{CommandFactory, Parser};
+        let cli = Cli::try_parse_from(["deckd", "recording-transcribe", "rec-1.wav"]).unwrap();
+        assert!(matches!(cli.cmd, Cmd::RecordingTranscribe { name } if name == "rec-1.wav"));
+        let help = Cli::command().render_help().to_string();
+        assert!(!help.contains("recording-transcribe"), "{help}");
+        let first = Cli::command()
+            .get_subcommands()
+            .next()
+            .unwrap()
+            .get_name()
+            .to_owned();
+        assert_eq!(first, "claude-channel");
     }
 
     #[test]

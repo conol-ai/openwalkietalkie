@@ -31,6 +31,7 @@ pub fn draw(band: &mut Band, ui: &UiState) {
     if !super::state::arcade::fullscreen(ui) {
         super::bluetooth::draw(band, ui.bluetooth);
     }
+    faces::recording::draw_mark(band, ui);
 }
 
 // A caller may already have moved the origin (tests sweep it); slide inside.
@@ -40,6 +41,7 @@ fn window_origin(band: &Band, origin_x: i32) -> i32 {
 
 pub fn draw_face(band: &mut Band, ui: &UiState, face: FaceEntry) {
     match face.template {
+        Template::Recording => faces::recording::draw(band, ui),
         Template::Agents => faces::agents::draw(band, ui, face.id),
         Template::Omarchy => faces::omarchy::draw(band, ui, face.id),
         Template::Macropad => faces::macropad::draw(band, ui, face.id),
@@ -53,6 +55,7 @@ pub fn draw_face(band: &mut Band, ui: &UiState, face: FaceEntry) {
 
 pub fn face_signature(ui: &UiState, face: FaceEntry, sig: &mut SigBuilder) {
     match face.template {
+        Template::Recording => faces::recording::signature(ui, sig),
         Template::Agents => faces::agents::signature(ui, face.id, sig),
         Template::Omarchy => faces::omarchy::signature(ui, face.id, sig),
         Template::Macropad => faces::macropad::signature(ui, face.id, sig),
@@ -95,4 +98,5 @@ pub fn signature(ui: &UiState, sig: &mut Signature) {
     if !fullscreen {
         super::bluetooth::signature(ui.bluetooth, &mut builder);
     }
+    faces::recording::mark_signature(ui, &mut builder);
 }

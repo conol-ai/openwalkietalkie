@@ -79,7 +79,7 @@ fn tick(ui: &mut UiState, at_ms: u32) -> Update {
 }
 
 fn ids(ui: &UiState) -> Vec<u8> {
-    (0..ui.global.strip_len).map(|i| ui.face_at(i).unwrap().id).collect()
+    (0..ui.global.strip_len).map(|i| ui.profile_face_at(i).unwrap().id).collect()
 }
 
 fn faces_msg(list: &[(u8, Template)]) -> HostMsg {
@@ -372,7 +372,7 @@ fn macropad_masks_belong_to_one_instance() {
     ui.global.strip[6] = FaceEntry::new(7, Template::Macropad, "Ops");
     ui.global.strip_len = 7;
     host(&mut ui, &macro_msg(7, [Some(Binding::Right); 9]), 20);
-    ui.global.current = 6;
+    ui.global.current = ui.index_of_face(7).unwrap();
     ui.invalidate();
     let out = press(&mut ui, Button::Right, 30);
     assert_eq!(events(&out), [Event::Macro { face: 7, index: 0, act: 1 }]);
@@ -757,7 +757,7 @@ fn manager_cancel_on_pinned_does_nothing_and_confirm_cancel_keeps() {
     for _ in 0..4 {
         wheel(&mut ui, Wheel::Ccw, 20);
     }
-    assert_eq!(ui.face_at(ui.manager.selected).unwrap().template, Template::Settings);
+    assert_eq!(ui.profile_face_at(ui.manager.selected).unwrap().template, Template::Settings);
     press(&mut ui, Button::Cancel, 30);
     assert_eq!(ui.global.overlay, Overlay::Manager);
     wheel(&mut ui, Wheel::Ccw, 40);
@@ -925,7 +925,7 @@ fn gallery_refuses_a_fourth_macropad_and_plus_hides_at_eight_faces() {
         wheel(&mut ui, Wheel::Ccw, 100);
     }
     assert_eq!(ui.manager.selected, 7);
-    assert_eq!(ui.face_at(7).unwrap().template, Template::Settings);
+    assert_eq!(ui.profile_face_at(7).unwrap().template, Template::Settings);
     assert_eq!(ui.global.overlay, Overlay::Manager);
 }
 

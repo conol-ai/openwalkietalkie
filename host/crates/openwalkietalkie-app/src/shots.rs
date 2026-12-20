@@ -271,6 +271,8 @@ pub enum Scene {
     LiveService,
     LiveFootprint,
     LiveLocalApi,
+    #[cfg(any(target_os = "macos", windows))]
+    LiveRecordings,
 }
 
 impl Scene {
@@ -278,6 +280,8 @@ impl Scene {
     /// first run covers the window, and the Deck is under it.
     pub const fn screen(self) -> Screen {
         match self {
+            #[cfg(any(target_os = "macos", windows))]
+            Scene::LiveRecordings => Screen::Recordings,
             Scene::Main
             | Scene::DeckQuiet
             | Scene::DeckZh
@@ -325,6 +329,10 @@ impl Scene {
 
     /// A page as the test service leaves it, drawn from no fixture.
     pub const fn live(self) -> bool {
+        #[cfg(any(target_os = "macos", windows))]
+        if matches!(self, Scene::LiveRecordings) {
+            return true;
+        }
         matches!(
             self,
             Scene::LiveDeck
@@ -427,7 +435,7 @@ pub struct Fixture {
 }
 
 /// Every scene, with the name its file gets.
-pub const SCENES: [(Scene, &str); 44] = [
+pub const SCENES: [(Scene, &str); 44 + cfg!(any(target_os = "macos", windows)) as usize] = [
     (Scene::Main, "main"),
     (Scene::DeckQuiet, "deck-quiet"),
     (Scene::DeckZh, "deck-zh"),
@@ -472,6 +480,8 @@ pub const SCENES: [(Scene, &str); 44] = [
     (Scene::LiveService, "live-service"),
     (Scene::LiveFootprint, "live-footprint"),
     (Scene::LiveLocalApi, "live-local-api"),
+    #[cfg(any(target_os = "macos", windows))]
+    (Scene::LiveRecordings, "live-recordings"),
 ];
 
 // ---- the boards' deck -----------------------------------------------------
@@ -1056,6 +1066,8 @@ mod tests {
                 "live-service",
                 "live-footprint",
                 "live-local-api",
+                #[cfg(any(target_os = "macos", windows))]
+                "live-recordings",
             ]
         );
         for (scene, name) in SCENES {
@@ -1146,6 +1158,8 @@ mod tests {
                 "live-service",
                 "live-footprint",
                 "live-local-api",
+                #[cfg(any(target_os = "macos", windows))]
+                "live-recordings",
             ]
         );
         // Named: in the walk's own order, and what it cannot take is said.

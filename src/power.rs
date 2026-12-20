@@ -6,7 +6,9 @@
 //! A press that began locked is consumed through release, even after unlock.
 //! The hidden wake-frame gate still covers controls queued during rendering. A
 //! notice may light the screen without counting as input (`notify`), so
-//! idle-home keeps the single idle clock (`idle_ms`).
+//! idle-home keeps the single idle clock (`idle_ms`). While a recording runs
+//! (`keep_lit`) the idle timeout still locks the deck, but the panel stays
+//! dim instead of going dark, so the lock screen keeps showing it.
 use crate::control::{Button, Control, Edge, TouchPhase, Wheel};
 
 pub const DIM_AFTER_MS: u32 = 30_000;
@@ -72,6 +74,7 @@ pub struct Policy {
     /// A control queued before the unlocking detent still belongs to the lock.
     unlocked_at: Option<u32>,
     notified: Option<u32>,
+    keep_lit: bool,
 }
 impl Policy {
     pub const fn new(now: u32) -> Self {
@@ -87,6 +90,7 @@ impl Policy {
             shown_at: None,
             unlocked_at: None,
             notified: None,
+            keep_lit: false,
         }
     }
     pub fn screen(&self) -> Screen {
@@ -135,6 +139,11 @@ impl Policy {
         self.notified = Some(now);
         self.screen = Screen::Active;
     }
+    /// Hold the panel at dim through the idle timeout (a recording runs).
+    #[allow(dead_code)] // Only the Embassy runtime records.
+    pub fn keep_lit(&mut self, on: bool) {
+        self.keep_lit = on;
+    }
     pub fn poll_ms(&self) -> u32 {
         if self.screen == Screen::Off {
             DARK_POLL_MS
@@ -157,6 +166,12 @@ impl Policy {
         } else {
             self.notified = None;
             self.screen = match now.wrapping_sub(self.last_input) {
+                idle if idle >= OFF_AFTER_MS && self.keep_lit => {
+                    if self.lock_progress.is_none() {
+                        self.lock_progress = Some(0);
+                    }
+                    Screen::Dim
+                }
                 idle if idle >= OFF_AFTER_MS => Screen::Off,
                 idle if idle >= DIM_AFTER_MS => Screen::Dim,
                 _ => Screen::Active,
@@ -313,6 +328,29 @@ mod tests {
                 assert_eq!(p.lock_progress().is_some(), expected == Screen::Off);
             }
         }
+    }
+    #[test]
+    fn a_recording_locks_on_time_but_keeps_the_panel_dim_until_it_ends() {
+        let mut p = Policy::new(0);
+        p.keep_lit(true);
+        assert_eq!(p.tick(OFF_AFTER_MS - 1), Screen::Dim);
+        assert_eq!(p.lock_progress(), None);
+        assert_eq!(p.tick(OFF_AFTER_MS), Screen::Dim);
+        assert_eq!(p.lock_progress(), Some(0));
+        // Locked: the panel is lit, but a press is still the lock's.
+        assert!(!p.input(press(Button::Enter), OFF_AFTER_MS + 10));
+        assert!(!p.input(release(Button::Enter), OFF_AFTER_MS + 20));
+        assert_eq!(p.tick(OFF_AFTER_MS + 30), Screen::Active);
+        unlock(&mut p, OFF_AFTER_MS + 40);
+        assert!(p.input(press(Button::Enter), OFF_AFTER_MS + 2000));
+        assert!(p.input(release(Button::Enter), OFF_AFTER_MS + 2010));
+        // Idle again: locked and dim, then dark once the recording ends.
+        let idle = OFF_AFTER_MS + 2010 + OFF_AFTER_MS;
+        assert_eq!(p.tick(idle), Screen::Dim);
+        assert_eq!(p.lock_progress(), Some(0));
+        p.keep_lit(false);
+        assert_eq!(p.tick(idle + 1), Screen::Off);
+        assert_eq!(p.lock_progress(), Some(0));
     }
     #[test]
     fn dim_controls_act_and_restore_brightness() {

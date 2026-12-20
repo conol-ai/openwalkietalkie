@@ -7,12 +7,27 @@ use crate::ui::state::UiState;
 use crate::ui::{font, font::Align, font::Font, kit, layout::Rect, theme};
 
 pub const PROGRESS: Rect = Rect::new(150, 304, 180, 88);
+/// "RECORDING" above the padlock while a recording runs in the pocket.
+pub const RECORDING: Rect = Rect::new(120, 66, 240, 30);
 
 pub fn draw(band: &mut Band, ui: &UiState) {
     let Some(progress) = ui.screen_lock else {
         return;
     };
     band.fill(kit::rgb(theme::CANVAS));
+    if ui.recording.live() {
+        font::draw(
+            band,
+            Font::Label,
+            240,
+            88,
+            ui.tr("RECORDING"),
+            theme::RED,
+            Some(theme::CANVAS),
+            RECORDING.width(),
+            Align::Center,
+        );
+    }
     // Padlock silhouette, kept inside the round display's safe area.
     kit::outline(band, Rect::new(218, 106, 44, 52), 20, theme::AMBER, 4);
     kit::round(band, Rect::new(204, 142, 72, 54), 10, theme::AMBER);
@@ -66,6 +81,9 @@ pub fn draw(band: &mut Band, ui: &UiState) {
 
 pub fn signature(ui: &UiState, sig: &mut SigBuilder) {
     sig.region(Rect::SCREEN, 0);
+    sig.region_with(RECORDING, |hash| {
+        hash.bool(ui.recording.live());
+    });
     sig.region_with(PROGRESS, |hash| {
         hash.u8(ui.screen_lock.unwrap_or(0));
     });

@@ -262,6 +262,43 @@ mod tests {
         assert!(!has_entry(""));
     }
     #[test]
+    fn every_recording_library_message_the_app_shows_is_translated() {
+        // Each English error or notice literal the Recordings page can show,
+        // whether raised by the App, the library or `deckd recording-transcribe`.
+        let sources = [
+            include_str!("../../deck-client/src/recording_library.rs"),
+            include_str!("../../deckd/src/audio/whisper.rs"),
+            include_str!("../../openwalkietalkie-app/src/recordings.rs"),
+            include_str!("../../openwalkietalkie-app/src/recordings/macos.rs"),
+            include_str!("../../openwalkietalkie-app/src/recordings/windows.rs"),
+        ];
+        let markers = [
+            "Error::other(",
+            "Error::new(",
+            "Err(",
+            "notice = ",
+            "unwrap_or(",
+        ];
+        let mut found = Vec::new();
+        for source in sources {
+            let code = source.split("#[cfg(test)]").next().unwrap();
+            for marker in markers {
+                for (at, _) in code.match_indices(marker) {
+                    let mut rest = code[at + marker.len()..].trim_start();
+                    if let Some(kind) = rest.strip_prefix("ErrorKind::") {
+                        rest = kind[kind.find(',').unwrap() + 1..].trim_start();
+                    }
+                    if let Some(text) = rest.strip_prefix('"') {
+                        found.push(&text[..text.find('"').unwrap()]);
+                    }
+                }
+            }
+        }
+        assert!(found.len() >= 20, "{found:?}");
+        let missing: Vec<_> = found.iter().filter(|text| !has_entry(text)).collect();
+        assert!(missing.is_empty(), "untranslated: {missing:?}");
+    }
+    #[test]
     fn a_row_that_names_the_mac_is_renamed_on_windows_not_broken() {
         assert_eq!(
             pc_for_mac("Apple 识别器无法在这台 Mac 上离线识别此语言。"),

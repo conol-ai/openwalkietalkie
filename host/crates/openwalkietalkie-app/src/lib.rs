@@ -41,6 +41,8 @@ pub mod login_item;
 pub mod macos;
 pub mod prefs;
 pub mod present;
+#[cfg(any(target_os = "macos", windows))]
+mod recordings;
 #[cfg(windows)]
 pub(crate) mod run_key;
 #[cfg(windows)]

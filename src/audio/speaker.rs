@@ -8,7 +8,9 @@
 //! amplifier, and plays frames as they arrive. Gaps play silence; END, or
 //! 300 ms with nothing, ends the stream and powers everything down. While a
 //! microphone stream is live the speaker stays silent: the deck is a
-//! walkie-talkie and its own speaker would land in its own microphone.
+//! walkie-talkie and its own speaker would land in its own microphone. A
+//! device recording is the exception (`policy::MicUse`): it silences the
+//! speaker only while the Recording face is on screen, and never an alarm.
 //! Arcade music uses this same DAC owner and yields to incoming host speech.
 //! No local samples enter the host queue or the microphone path.
 use core::sync::atomic::Ordering;
@@ -75,7 +77,12 @@ impl Speaker {
 }
 
 fn muted() -> bool {
-    voice::CAPTURING.load(Ordering::Acquire) && !voice::LOOPBACK.load(Ordering::Acquire)
+    voice::mic_use().mutes_host()
+}
+
+/// The deck's own sound `word` must not play now.
+fn local_muted(word: u32) -> bool {
+    voice::mic_use().mutes_local(crate::ui::state::arcade::sound::alarm(word))
 }
 
 /// A DMA write that takes this long means the TX DMA has stopped.
@@ -118,7 +125,7 @@ pub async fn task(mut speaker: Speaker) {
             let word = super::arcade::current();
             if crate::ui::state::arcade::sound::enabled(word)
                 && (word & 3 != 0 || word != last_local)
-                && !voice::CAPTURING.load(Ordering::Acquire)
+                && !local_muted(word)
             {
                 pending = play(&mut speaker, &mut gate, None, &mut synth).await;
                 last_local = super::arcade::current();
@@ -251,7 +258,7 @@ async fn play(
                     .ok()
             }
         };
-        if muted() || (local && voice::CAPTURING.load(Ordering::Acquire)) {
+        if if local { local_muted(super::arcade::current()) } else { muted() } {
             break Ending::Muted;
         }
         // A refused frame counts as a gap: silence, never a starved ring.
