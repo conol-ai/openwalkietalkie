@@ -306,6 +306,7 @@ impl Shell {
                     String::from_utf8_lossy(&output.stderr)
                         .lines()
                         .last()
+                        .map(|line| line.strip_prefix("deckd: ").unwrap_or(line))
                         .unwrap_or("Transcription failed")
                         .to_owned(),
                 ));

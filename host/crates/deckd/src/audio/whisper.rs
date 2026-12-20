@@ -377,10 +377,7 @@ fn decode_recording(
     let config = crate::config::Config::load(&paths.config).map_err(|e| e.to_string())?;
     let settings = Settings::from_config(&config);
     if !stt::present(&paths.stt, &settings.model) {
-        return Err(format!(
-            "Install the local {} Whisper model in Voice, then retry.",
-            settings.model
-        ));
+        return Err("Install the Whisper model chosen in Voice, then retry.".into());
     }
     let model = stt::model_path(&paths.stt, &settings.model);
     let ctx = WhisperContext::new_with_params(&model, WhisperContextParameters::default())
