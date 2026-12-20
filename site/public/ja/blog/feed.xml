@@ -5,8 +5,16 @@
   <id>https://openwalkietalkie.org/ja/blog/</id>
   <link href="https://openwalkietalkie.org/ja/blog/" />
   <link rel="self" type="application/atom+xml" href="https://openwalkietalkie.org/ja/blog/feed.xml" />
-  <updated>2026-12-08T08:07:33Z</updated>
+  <updated>2026-12-20T15:00:00Z</updated>
   <author><name>Tony Huang</name></author>
+  <entry>
+    <title>OpenWalkieTalkie v0.19.0：デバイスでの録音、T3 Code と WorkBuddy</title>
+    <id>https://openwalkietalkie.org/ja/blog/device-recordings-t3-code-workbuddy/</id>
+    <link href="https://openwalkietalkie.org/ja/blog/device-recordings-t3-code-workbuddy/" />
+    <published>2026-12-20T15:00:00Z</published>
+    <updated>2026-12-20T15:00:00Z</updated>
+    <summary>Rev A と Rev B のデバイスで最長 24 時間録音でき、Mac や Windows PC のローカルな録音一覧で再生や端末上での文字起こしができます。T3 Code のスレッドと WorkBuddy のセッションがデバイスに表示され、音声ページは押す前に失敗するかどうかを伝えます。</summary>
+  </entry>
   <entry>
     <title>OpenWalkieTalkie v0.18.0：macOS が音声認識とマイクの許可を確認するように</title>
     <id>https://openwalkietalkie.org/ja/blog/macos-asks-for-speech-and-microphone/</id>

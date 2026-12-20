@@ -1,0 +1,31 @@
+---
+title: OpenWalkieTalkie v0.19.0: recordings on the deck, T3 Code and WorkBuddy · OpenWalkieTalkie
+description: Rev A and Rev B decks record up to 24 hours into a local library on your Mac or Windows PC, with playback and on-device transcription. T3 Code threads and WorkBuddy sessions come to the deck, and the Voice page says before a press whether it will fail.
+heading: OpenWalkieTalkie v0.19.0: recordings on the deck, T3 Code and WorkBuddy
+kind: Recordings, T3 Code and WorkBuddy
+date: 2026-12-20
+published: 2026-12-20T15:00:00Z
+updated: 2026-12-20T15:00:00Z
+summary: Rev A and Rev B decks record up to 24 hours into a local library on your Mac or Windows PC, with playback and on-device transcription. T3 Code threads and WorkBuddy sessions come to the deck, and the Voice page says before a press whether it will fail.
+excerpt: Rev A and Rev B decks record up to 24 hours into a local library on your Mac or Windows PC, with playback and on-device transcription. T3 Code threads and WorkBuddy sessions come to the deck, and the Voice page says before a press whether it will fail.
+lastmod: 2026-12-20
+navDocs: yes
+---
+  <p>Version 0.19.0 lets the deck record. A Rev A or Rev B deck records from its own microphone for up to 24 hours, and the Mac and Windows apps keep what it recorded in a local library. Two more tools come to the deck: T3 Code, off until you turn it on, and WorkBuddy. The deck's firmware is now 0.15.0, which recording needs.</p>
+  <h2>Recording on the deck</h2>
+  <p>Hold Shift and turn the wheel to the new <strong>Recording</strong> card, just before Arcade. With the app's service connected, press ENTER to start and again to save. The recording goes on while you use other cards: a red dot by the Bluetooth icon marks every card, PTT says <strong>Recording in progress</strong> instead of talking, the speaker is quiet only on the Recording card, and alarms always sound. When the deck goes idle, the screen locks but stays dim, with RECORDING on it.</p>
+  <p>The service writes 16 kHz mono WAV files on your computer and ends a recording after 24 hours. If the link breaks, what arrived is kept. A recording does not start when the computer has less than 64 MiB free. The LilyGo development board has no microphone, so its card says <strong>No microphone</strong>.</p>
+  <h2>The Recordings library</h2>
+  <p>Open <strong>Recordings</strong> in the app (⌘5 on a Mac, Ctrl+5 on Windows) to search, sort, play and seek. <strong>Transcribe</strong> runs the Whisper model you installed from <strong>Voice</strong>, on this computer, and a failed transcription can be retried without losing the previous text. Rename a recording, export its audio or text, or delete it.</p>
+  <h2>T3 Code</h2>
+  <p>T3 Code's open threads can appear on the deck, newest first. Turn the integration on with its switch in <strong>Integrations → T3 Code</strong>, with T3 Code running on this computer. The service asks T3 for a read-only session and keeps it in a private file. When T3 refuses, it waits longer each time and stops after six refusals, and the row says <strong>Sign-in refused</strong>. Turning the switch off, or uninstalling, deletes that file; revoke the session itself in T3's <strong>Settings → Sharing &amp; access</strong>. On a Mac, the Voice page can also hand each walkie press to the Hex app, with its local Orukeet model, and falls back to your usual recogniser when Hex cannot answer.</p>
+  <h2>WorkBuddy</h2>
+  <p>With its hooks set up from its Integrations row, WorkBuddy's sessions appear on the deck with their prompts, tool calls and replies. The deck only shows them and never answers a permission for WorkBuddy. A question puts an <strong>Open app</strong> card up, and a press brings WorkBuddy forward on that session. A spoken order is typed into WorkBuddy's input box, so WorkBuddy must be running; on a Mac this needs the Accessibility permission.</p>
+  <h2>Voice before you press</h2>
+  <p>The <strong>Voice</strong> page now shows the Whisper model's real state, which recogniser takes your presses while Whisper is not ready, and whether Apple can recognise your language without the network. A failed recognition keeps its reason and advice until the cause is gone.</p>
+  <h2>What is not shown yet</h2>
+  <p>Recording was checked with the firmware's tests on all three boards, a five-minute transcription, and synthetic 24-hour files, not with a full 24-hour recording on a deck. T3 Code on Windows has not been tested, and a session that also reports through Claude Code or Codex hooks may appear twice. The Hex version this needs, and the origin and licence of its Orukeet model, are not yet confirmed. WorkBuddy's typed orders were measured on Windows only. The new Rev B connector model is a fit study; the production board and case are unchanged.</p>
+  <h2>Update</h2>
+  <p>On a Mac, choose <strong>Check for Updates…</strong>, or install the signed, notarized <strong>0.19.0</strong> app for Apple Silicon or Intel (macOS 13 or later). On Windows, download the ZIP from the release, as the <a href="/docs/windows/">Windows guide</a> shows. On Omarchy, pull, build the service and the app, and run <code>install.sh</code> with both, as the <a href="/docs/omarchy/">Omarchy guide</a> shows. Then connect the deck by cable and install firmware <strong>0.15.0</strong> from <strong>Service → Updates</strong>.</p>
+  <p><a href="https://github.com/conol-ai/openwalkietalkie/releases/tag/v0.19.0" rel="noopener">Get OpenWalkieTalkie v0.19.0 and checksums on GitHub →</a></p>
+  <p class="post-back"><a href="/blog/">← Back to the blog</a></p>
