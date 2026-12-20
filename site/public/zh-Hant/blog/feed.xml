@@ -5,8 +5,16 @@
   <id>https://openwalkietalkie.org/zh-Hant/blog/</id>
   <link href="https://openwalkietalkie.org/zh-Hant/blog/" />
   <link rel="self" type="application/atom+xml" href="https://openwalkietalkie.org/zh-Hant/blog/feed.xml" />
-  <updated>2026-12-08T08:07:33Z</updated>
+  <updated>2026-12-20T15:00:00Z</updated>
   <author><name>Tony Huang</name></author>
+  <entry>
+    <title>OpenWalkieTalkie v0.19.0：裝置錄音、T3 Code 與 WorkBuddy</title>
+    <id>https://openwalkietalkie.org/zh-Hant/blog/device-recordings-t3-code-workbuddy/</id>
+    <link href="https://openwalkietalkie.org/zh-Hant/blog/device-recordings-t3-code-workbuddy/" />
+    <published>2026-12-20T15:00:00Z</published>
+    <updated>2026-12-20T15:00:00Z</updated>
+    <summary>Rev A 與 Rev B 裝置可以錄音，最長 24 小時，錄音儲存在 Mac 或 Windows 電腦上的本機錄音庫中，可以播放，也可以在本機轉錄。T3 Code 的對話與 WorkBuddy 的工作階段可以顯示在裝置上，語音頁面也會在按下之前告訴你這次會不會失敗。</summary>
+  </entry>
   <entry>
     <title>OpenWalkieTalkie v0.18.0：macOS 現在會請求語音辨識與麥克風權限</title>
     <id>https://openwalkietalkie.org/zh-Hant/blog/macos-asks-for-speech-and-microphone/</id>

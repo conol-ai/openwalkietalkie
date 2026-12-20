@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="day">
+<head>
+<script>window.dataLayer = window.dataLayer || [];
+window.gtag = function () { window.dataLayer.push(arguments); };
+gtag('consent', 'default', {
+  ad_storage: 'denied',
+  ad_user_data: 'denied',
+  ad_personalization: 'denied',
+  analytics_storage: 'denied',
+  wait_for_update: 500
+});</script>
+<script defer src="/js/cookie-consent.js"></script>
+
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OpenWalkieTalkie v0.19.0：デバイスでの録音、T3 Code と WorkBuddy · OpenWalkieTalkie</title>
+<meta name="description" content="Rev A と Rev B のデバイスで最長 24 時間録音でき、Mac や Windows PC のローカルな録音一覧で再生や端末上での文字起こしができます。T3 Code のスレッドと WorkBuddy のセッションがデバイスに表示され、音声ページは押す前に失敗するかどうかを伝えます。" />
+<link rel="canonical" href="https://openwalkietalkie.org/ja/blog/device-recordings-t3-code-workbuddy/" />
+<link rel="alternate" hreflang="en" href="https://openwalkietalkie.org/blog/device-recordings-t3-code-workbuddy/" />
+<link rel="alternate" hreflang="zh-Hans" href="https://openwalkietalkie.org/zh-Hans/blog/device-recordings-t3-code-workbuddy/" />
+<link rel="alternate" hreflang="zh-Hant" href="https://openwalkietalkie.org/zh-Hant/blog/device-recordings-t3-code-workbuddy/" />
+<link rel="alternate" hreflang="ja" href="https://openwalkietalkie.org/ja/blog/device-recordings-t3-code-workbuddy/" />
+<link rel="alternate" hreflang="x-default" href="https://openwalkietalkie.org/blog/device-recordings-t3-code-workbuddy/" />
+
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="OpenWalkieTalkie" />
+<meta property="og:title" content="OpenWalkieTalkie v0.19.0：デバイスでの録音、T3 Code と WorkBuddy · OpenWalkieTalkie" />
+<meta property="og:description" content="Rev A と Rev B のデバイスで最長 24 時間録音でき、Mac や Windows PC のローカルな録音一覧で再生や端末上での文字起こしができます。T3 Code のスレッドと WorkBuddy のセッションがデバイスに表示され、音声ページは押す前に失敗するかどうかを伝えます。" />
+<meta property="og:url" content="https://openwalkietalkie.org/ja/blog/device-recordings-t3-code-workbuddy/" />
+<meta property="og:image" content="https://openwalkietalkie.org/assets/og.jpg" />
+<meta name="twitter:card" content="summary_large_image" />
+
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2e2bd" />
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131a3a" />
+
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32" />
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+<link rel="alternate" type="application/atom+xml" title="OpenWalkieTalkie ブログ" href="/ja/blog/feed.xml" />
+
+<link rel="preload" href="/fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="/fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin />
+
+<link rel="stylesheet" href="/css/style.css" />
+<link rel="stylesheet" href="/css/blog.css" />
+<script src="/js/i18n/ja.js"></script>
+<script src="/js/demo-i18n.js"></script>
+<script src="/js/theme-init.js"></script>
+<!-- No optional analytics or advertising scripts. -->
+</head>
+<body>
+
+<a class="skip-link" href="#content">本文へスキップ</a>
+
+<div class="progress-track" aria-hidden="true"><div class="progress-fill" id="progressFill"></div></div>
+
+<header class="nav" id="nav">
+  <div class="nav__inner">
+    <a class="brand" href="/ja/" aria-label="OpenWalkieTalkie — ホーム">
+      <img class="logo-mark pixelated" src="/assets/logo-64.png" alt="" width="26" height="26" />
+      <span class="brand__text">OPEN WALKIE TALKIE</span>
+    </a>
+
+    <nav class="nav__links" aria-label="セクション">
+      <a href="/ja/#pile">The Pile</a>
+      <a href="/ja/#features">機能</a>
+      <a href="/ja/#demo">試す</a>
+      <a href="/ja/#faces">ページ</a>
+      <a href="/ja/#blueprint">設計図</a>
+      <a href="/ja/docs/">ドキュメント</a>
+      <a href="/ja/blog/" aria-current="true">ブログ</a>
+      <a href="https://github.com/conol-ai/openwalkietalkie" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="昼と夜のテーマを切り替える" aria-pressed="false">
+      <span class="theme-toggle__track" aria-hidden="true">
+        <span class="theme-toggle__icon theme-toggle__icon--sun"></span>
+        <span class="theme-toggle__icon theme-toggle__icon--moon"></span>
+        <span class="theme-toggle__knob"></span>
+      </span>
+      <span class="theme-toggle__label" id="themeLabel">昼</span>
+    </button>
+
+    <button class="nav__burger" id="navBurger" type="button" aria-label="メニューを開く" aria-expanded="false">
+      <span></span><span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main class="blog-main" id="content">
+<header class="post-head">
+  <p class="section-kicker">ブログ · リリースノート</p>
+  <h1>OpenWalkieTalkie v0.19.0：デバイスでの録音、T3 Code と WorkBuddy</h1>
+  <p class="post-meta"><span>2026年12月20日</span><span>録音、T3 Code と WorkBuddy</span></p>
+</header>
+<article class="post-body">
+  <p>0.19.0 では、デバイスで録音できるようになりました。Rev A または Rev B のデバイスは自身のマイクで最長 24 時間録音し、Mac と Windows のアプリが録音をローカルな一覧に保存します。さらに 2 つのツールがデバイスに加わりました。オンにするまで使われない T3 Code と、WorkBuddy です。デバイスのファームウェアは 0.15.0 になり、録音にはこのバージョンが必要です。</p>
+  <h2>デバイスで録音する</h2>
+  <p>Shift を押したままホイールを回し、Arcade の直前にある新しい<strong>録音</strong>カードに移ります。アプリのサービスが接続されていれば、ENTER で開始し、もう一度押すと保存します。ほかのカードを使っている間も録音は続きます。どのカードでも Bluetooth アイコンの横に赤い点が表示され、PTT を押すと話す代わりに<strong>録音中</strong>と表示されます。スピーカーが鳴らないのは録音カードを表示しているときだけで、アラームは必ず鳴ります。デバイスがアイドルになると画面はロックされますが、暗めに点灯したまま RECORDING と表示されます。</p>
+  <p>サービスはパソコン上に 16 kHz モノラルの WAV ファイルを書き込み、24 時間で録音を終了します。接続が切れた場合も、届いた分は保存されます。パソコンの空き容量が 64 MiB 未満のときは録音を開始しません。LilyGo 開発ボードにはマイクがないため、カードには<strong>マイクなし</strong>と表示されます。</p>
+  <h2>録音一覧</h2>
+  <p>アプリで<strong>録音一覧</strong>を開くと（Mac では ⌘5、Windows では Ctrl+5）、検索、並べ替え、再生、シークができます。<strong>文字起こし</strong>は、<strong>音声</strong>ページでインストールした Whisper モデルをこのパソコン上で使います。失敗した文字起こしは、前のテキストを失わずにやり直せます。録音の名前の変更、音声やテキストの書き出し、削除もできます。</p>
+  <h2>T3 Code</h2>
+  <p>T3 Code で開いているスレッドを、新しい順にデバイスに表示できます。このパソコンで T3 Code を起動し、<strong>連携 → T3 Code</strong> のスイッチでオンにします。サービスは T3 に読み取り専用のセッションを求め、非公開のファイルに保存します。T3 に断られると、そのたびに待ち時間を延ばし、6 回続けて断られると止まり、行には<strong>サインインが拒否されました</strong>と表示されます。スイッチをオフにするかアンインストールすると、このファイルは削除されます。セッション自体は T3 の <strong>Settings → Sharing &amp; access</strong> で取り消してください。Mac では、音声ページからトランシーバーの各押下を Hex アプリに任せ、Hex のローカルな Orukeet モデルで認識させることもできます。Hex が応答できないときは、いつもの認識エンジンに切り替わります。</p>
+  <h2>WorkBuddy</h2>
+  <p>連携ページの WorkBuddy の行からフックを設定すると、WorkBuddy のセッションがプロンプト、ツールの呼び出し、返信とともにデバイスに表示されます。デバイスは表示するだけで、WorkBuddy の許可の要求に答えることはありません。質問があると <strong>Open app</strong> カードが表示され、押すとそのセッションを開いた状態で WorkBuddy が前面に出ます。音声での指示は WorkBuddy の入力欄に入力されるため、WorkBuddy が起動している必要があります。Mac ではアクセシビリティの許可が必要です。</p>
+  <h2>押す前にわかる音声</h2>
+  <p><strong>音声</strong>ページには、Whisper モデルの実際の状態、Whisper の準備ができていない間にどの認識エンジンが押下を受け持つか、Apple がネットワークなしでその言語を認識できるかどうかが表示されるようになりました。認識に失敗すると、原因が解消するまで理由と対処法が表示されます。</p>
+  <h2>まだ確認できていないこと</h2>
+  <p>録音は、3 種類のボードでのファームウェアのテスト、5 分間の録音の文字起こし、合成した 24 時間分のファイルで確認しました。デバイスで実際に 24 時間録音したことはまだありません。Windows での T3 Code は未テストで、Claude Code や Codex のフックからも報告されるセッションは 2 回表示されることがあります。必要な Hex のバージョンと、Orukeet モデルの出所とライセンスはまだ確認できていません。WorkBuddy への音声入力は Windows でのみ実測しています。Rev B の新しいコネクタのモデルは組み付けの検討用で、量産用の基板とケースは変わりません。</p>
+  <h2>アップデート</h2>
+  <p>Mac では<strong>アップデートを確認…</strong>を選ぶか、署名・公証済みの <strong>0.19.0</strong> のアプリ（Apple シリコン用または Intel 用、macOS 13 以降）をインストールします。Windows では、<a href="/ja/docs/windows/">Windows のガイド</a>のとおりにリリースから ZIP をダウンロードします。Omarchy では、最新のコードを取得してサービスとアプリをビルドし、両方で <code>install.sh</code> を実行します。手順は <a href="/ja/docs/omarchy/">Omarchy のガイド</a>にあります。そのあと、デバイスをケーブルで接続し、<strong>サービス → 更新</strong>からファームウェア <strong>0.15.0</strong> をインストールします。</p>
+  <p><a href="https://github.com/conol-ai/openwalkietalkie/releases/tag/v0.19.0" rel="noopener">GitHub で OpenWalkieTalkie v0.19.0 とチェックサムを入手 →</a></p>
+  <p class="post-back"><a href="/ja/blog/">← ブログに戻る</a></p>
+</article>
+</main>
+
+<footer class="footer--mini">
+  <div class="inner">
+    <span>OpenWalkieTalkie · COHDL のプロジェクト · ソフトウェアは MIT · ハードウェアは CERN-OHL-P</span>
+    <nav aria-label="フッター">
+      <a href="/ja/#waitlist">ウェイトリストに登録</a>
+      <a href="/ja/privacy/">プライバシーポリシー</a>
+      <a href="/ja/cookies/">Cookie について</a>
+      <a href="#cookie-consent" data-cookie-settings hidden>Cookie の設定</a>
+      <a href="/ja/">ホーム</a>
+      <a href="/ja/#demo">試す</a>
+      <a href="https://github.com/conol-ai/openwalkietalkie" rel="noopener">GitHub</a>
+      <a href="https://cohdl.org/" rel="noopener">CoHDL</a>
+      <a href="https://discord.gg/x7DXPvK66" rel="noopener" aria-label="Discord で CoHDL と OpenWalkieTalkie のコミュニティに参加">Discord</a>
+      <a href="/ja/blog/feed.xml">フィード</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="/js/main.js"></script>
+<details class="lang-switch">
+        <summary aria-label="Language — 言語: 日本語">Language</summary>
+        <ul>
+          <li><a href="/blog/device-recordings-t3-code-workbuddy/" hreflang="en" lang="en">English</a></li>
+          <li><a href="/zh-Hans/blog/device-recordings-t3-code-workbuddy/" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li>
+          <li><a href="/zh-Hant/blog/device-recordings-t3-code-workbuddy/" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a></li>
+          <li><a href="/ja/blog/device-recordings-t3-code-workbuddy/" hreflang="ja" lang="ja" aria-current="true">日本語</a></li>
+        </ul>
+      </details>
+<section id="cookie-consent" class="privacy-notice" role="dialog" aria-label="Cookie の設定" aria-describedby="cookie-consent-message" hidden>
+  <div>
+    <p id="cookie-consent-message">これらのドキュメントがどう使われているかを把握するために Google Tag Manager を使用します。同意するまで計測は行いません。</p>
+    <p><a href="/ja/privacy/">プライバシー</a></p>
+  </div>
+  <div class="cookie-consent-actions">
+    <button class="btn btn--primary" type="button" value="granted">同意する</button>
+    <button class="btn" type="button" value="denied">拒否する</button>
+  </div>
+</section>
+</body>
+</html>

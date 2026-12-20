@@ -1,0 +1,31 @@
+---
+title: OpenWalkieTalkie v0.19.0：设备录音、T3 Code 和 WorkBuddy · OpenWalkieTalkie
+description: Rev A 和 Rev B 设备可以录音，最长 24 小时，录音保存在 Mac 或 Windows 电脑上的本地录音库中，可以播放，也可以在本机转写。T3 Code 的对话和 WorkBuddy 的会话可以显示在设备上，语音页面也会在按下之前告诉你这次会不会失败。
+heading: OpenWalkieTalkie v0.19.0：设备录音、T3 Code 和 WorkBuddy
+kind: 录音、T3 Code 和 WorkBuddy
+date: 2026-12-20
+published: 2026-12-20T15:00:00Z
+updated: 2026-12-20T15:00:00Z
+summary: Rev A 和 Rev B 设备可以录音，最长 24 小时，录音保存在 Mac 或 Windows 电脑上的本地录音库中，可以播放，也可以在本机转写。T3 Code 的对话和 WorkBuddy 的会话可以显示在设备上，语音页面也会在按下之前告诉你这次会不会失败。
+excerpt: Rev A 和 Rev B 设备可以录音，最长 24 小时，录音保存在 Mac 或 Windows 电脑上的本地录音库中，可以播放，也可以在本机转写。T3 Code 的对话和 WorkBuddy 的会话可以显示在设备上，语音页面也会在按下之前告诉你这次会不会失败。
+lastmod: 2026-12-20
+navDocs: yes
+---
+  <p>0.19.0 版让设备可以录音。Rev A 或 Rev B 设备用自己的麦克风录音，最长 24 小时，Mac 和 Windows 应用把录下的内容保存在本地录音库中。另有两个工具接入设备：T3 Code（需要你自己打开）和 WorkBuddy。设备固件升级到 0.15.0，录音需要这个版本。</p>
+  <h2>在设备上录音</h2>
+  <p>按住 Shift 转动滚轮，转到新的<strong>录音</strong>卡片，就在 Arcade 前面。应用的服务连接后，按 ENTER 开始，再按一次保存。使用其他卡片时录音不会停：每张卡片上蓝牙图标旁都有一个红点，按 PTT 会显示<strong>正在录音</strong>而不是开始对讲，只有在录音卡片上扬声器才保持安静，闹钟总会响。设备空闲时会锁屏，但屏幕保持微亮，显示 RECORDING。</p>
+  <p>服务在你的电脑上写入 16 kHz 单声道 WAV 文件，录满 24 小时自动结束。如果连接断开，已经收到的部分会保留。电脑可用空间不足 64 MiB 时不会开始录音。LilyGo 开发板没有麦克风，所以它的卡片显示<strong>没有麦克风</strong>。</p>
+  <h2>录音库</h2>
+  <p>在应用中打开<strong>录音</strong>（Mac 上是 ⌘5，Windows 上是 Ctrl+5），可以搜索、排序、播放和拖动进度。<strong>本地转写</strong>使用你在<strong>语音</strong>页面安装的 Whisper 模型，在这台电脑上转写；转写失败可以重试，之前的文本不会丢失。录音可以重命名、导出音频或文本，也可以删除。</p>
+  <h2>T3 Code</h2>
+  <p>T3 Code 中打开的对话可以显示在设备上，最新的在前。在<strong>集成 → T3 Code</strong> 中打开它的开关，并让 T3 Code 在这台电脑上运行。服务会向 T3 申请一个只读会话，保存在私有文件中。如果 T3 拒绝，服务每次等待更久，被拒绝 6 次后停止，那一行显示<strong>登录被拒绝</strong>。关闭开关或卸载时会删除这个文件；会话本身请在 T3 的 <strong>Settings → Sharing &amp; access</strong> 中吊销。在 Mac 上，语音页面还可以把每次对讲按键交给 Hex 应用，用它本地的 Orukeet 模型识别；Hex 无法回答时，会改用你平常使用的识别器。</p>
+  <h2>WorkBuddy</h2>
+  <p>在集成页面的 WorkBuddy 一行设置好钩子后，WorkBuddy 的会话会连同提示、工具调用和回复一起显示在设备上。设备只负责显示，不会替 WorkBuddy 回答任何权限请求。有问题时会出现一张 <strong>Open app</strong> 卡片，按下后会把 WorkBuddy 切到前台并打开那个会话。语音指令会被输入到 WorkBuddy 的输入框中，所以 WorkBuddy 必须正在运行；在 Mac 上，这需要“辅助功能”权限。</p>
+  <h2>按下之前就知道</h2>
+  <p><strong>语音</strong>页面现在会显示 Whisper 模型的真实状态、Whisper 未就绪时由哪个识别器处理你的按键，以及 Apple 能否在不联网的情况下识别你的语言。识别失败后，失败原因和建议会一直保留，直到原因消除。</p>
+  <h2>尚未验证的部分</h2>
+  <p>录音经过了三种板子的固件测试、一段五分钟录音的转写，以及合成的 24 小时文件测试，还没有在设备上实际录满 24 小时。T3 Code 在 Windows 上尚未测试，同一个会话如果也通过 Claude Code 或 Codex 的钩子上报，可能会出现两次。所需的 Hex 版本，以及 Orukeet 模型的来源和许可证，都还没有确认。WorkBuddy 的语音输入只在 Windows 上实测过。新的 Rev B 连接器模型是装配检查；量产的电路板和外壳没有变化。</p>
+  <h2>更新</h2>
+  <p>在 Mac 上，选择<strong>检查更新…</strong>，或安装已签名并经过公证的 <strong>0.19.0</strong> 应用（Apple Silicon 或 Intel，macOS 13 或更高版本）。在 Windows 上，按 <a href="/docs/windows/">Windows 指南</a>从发布页面下载 ZIP。在 Omarchy 上，拉取代码，构建服务和应用，再用这两者运行 <code>install.sh</code>，具体见 <a href="/docs/omarchy/">Omarchy 指南</a>。然后用数据线连接设备，在<strong>服务 → 更新</strong>中安装固件 <strong>0.15.0</strong>。</p>
+  <p><a href="https://github.com/conol-ai/openwalkietalkie/releases/tag/v0.19.0" rel="noopener">在 GitHub 获取 OpenWalkieTalkie v0.19.0 和校验和 →</a></p>
+  <p class="post-back"><a href="/blog/">← 返回博客</a></p>

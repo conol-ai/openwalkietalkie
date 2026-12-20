@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="day">
+<head>
+<script>window.dataLayer = window.dataLayer || [];
+window.gtag = function () { window.dataLayer.push(arguments); };
+gtag('consent', 'default', {
+  ad_storage: 'denied',
+  ad_user_data: 'denied',
+  ad_personalization: 'denied',
+  analytics_storage: 'denied',
+  wait_for_update: 500
+});</script>
+<script defer src="/js/cookie-consent.js"></script>
+
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OpenWalkieTalkie v0.19.0: recordings on the deck, T3 Code and WorkBuddy · OpenWalkieTalkie</title>
+<meta name="description" content="Rev A and Rev B decks record up to 24 hours into a local library on your Mac or Windows PC, with playback and on-device transcription. T3 Code threads and WorkBuddy sessions come to the deck, and the Voice page says before a press whether it will fail." />
+<link rel="canonical" href="https://openwalkietalkie.org/blog/device-recordings-t3-code-workbuddy/" />
+<link rel="alternate" hreflang="en" href="https://openwalkietalkie.org/blog/device-recordings-t3-code-workbuddy/" />
+<link rel="alternate" hreflang="zh-Hans" href="https://openwalkietalkie.org/zh-Hans/blog/device-recordings-t3-code-workbuddy/" />
+<link rel="alternate" hreflang="zh-Hant" href="https://openwalkietalkie.org/zh-Hant/blog/device-recordings-t3-code-workbuddy/" />
+<link rel="alternate" hreflang="ja" href="https://openwalkietalkie.org/ja/blog/device-recordings-t3-code-workbuddy/" />
+<link rel="alternate" hreflang="x-default" href="https://openwalkietalkie.org/blog/device-recordings-t3-code-workbuddy/" />
+
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="OpenWalkieTalkie" />
+<meta property="og:title" content="OpenWalkieTalkie v0.19.0: recordings on the deck, T3 Code and WorkBuddy · OpenWalkieTalkie" />
+<meta property="og:description" content="Rev A and Rev B decks record up to 24 hours into a local library on your Mac or Windows PC, with playback and on-device transcription. T3 Code threads and WorkBuddy sessions come to the deck, and the Voice page says before a press whether it will fail." />
+<meta property="og:url" content="https://openwalkietalkie.org/blog/device-recordings-t3-code-workbuddy/" />
+<meta property="og:image" content="https://openwalkietalkie.org/assets/og.jpg" />
+<meta name="twitter:card" content="summary_large_image" />
+
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2e2bd" />
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131a3a" />
+
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32" />
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+<link rel="alternate" type="application/atom+xml" title="OpenWalkieTalkie Blog" href="/blog/feed.xml" />
+
+<link rel="preload" href="/fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="/fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin />
+
+<link rel="stylesheet" href="/css/style.css" />
+<link rel="stylesheet" href="/css/blog.css" />
+<script src="/js/theme-init.js"></script>
+<!-- No optional analytics or advertising scripts. -->
+</head>
+<body>
+
+<a class="skip-link" href="#content">Skip to content</a>
+
+<div class="progress-track" aria-hidden="true"><div class="progress-fill" id="progressFill"></div></div>
+
+<header class="nav" id="nav">
+  <div class="nav__inner">
+    <a class="brand" href="/" aria-label="OpenWalkieTalkie — home">
+      <img class="logo-mark pixelated" src="/assets/logo-64.png" alt="" width="26" height="26" />
+      <span class="brand__text">OPEN WALKIE TALKIE</span>
+    </a>
+
+    <nav class="nav__links" aria-label="Sections">
+      <a href="/#pile">The Pile</a>
+      <a href="/#features">Features</a>
+      <a href="/#demo">Try It</a>
+      <a href="/#faces">Faces</a>
+      <a href="/#blueprint">Blueprint</a>
+      <a href="/docs/">Docs</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="https://github.com/conol-ai/openwalkietalkie" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle day and night theme" aria-pressed="false">
+      <span class="theme-toggle__track" aria-hidden="true">
+        <span class="theme-toggle__icon theme-toggle__icon--sun"></span>
+        <span class="theme-toggle__icon theme-toggle__icon--moon"></span>
+        <span class="theme-toggle__knob"></span>
+      </span>
+      <span class="theme-toggle__label" id="themeLabel">DAY</span>
+    </button>
+
+    <button class="nav__burger" id="navBurger" type="button" aria-label="Open menu" aria-expanded="false">
+      <span></span><span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main class="blog-main" id="content">
+<header class="post-head">
+  <p class="section-kicker">THE BLOG · RELEASE NOTES</p>
+  <h1>OpenWalkieTalkie v0.19.0: recordings on the deck, T3 Code and WorkBuddy</h1>
+  <p class="post-meta"><span>December 20, 2026</span><span>Recordings, T3 Code and WorkBuddy</span></p>
+</header>
+<article class="post-body">
+  <p>Version 0.19.0 lets the deck record. A Rev A or Rev B deck records from its own microphone for up to 24 hours, and the Mac and Windows apps keep what it recorded in a local library. Two more tools come to the deck: T3 Code, off until you turn it on, and WorkBuddy. The deck's firmware is now 0.15.0, which recording needs.</p>
+  <h2>Recording on the deck</h2>
+  <p>Hold Shift and turn the wheel to the new <strong>Recording</strong> card, just before Arcade. With the app's service connected, press ENTER to start and again to save. The recording goes on while you use other cards: a red dot by the Bluetooth icon marks every card, PTT says <strong>Recording in progress</strong> instead of talking, the speaker is quiet only on the Recording card, and alarms always sound. When the deck goes idle, the screen locks but stays dim, with RECORDING on it.</p>
+  <p>The service writes 16 kHz mono WAV files on your computer and ends a recording after 24 hours. If the link breaks, what arrived is kept. A recording does not start when the computer has less than 64 MiB free. The LilyGo development board has no microphone, so its card says <strong>No microphone</strong>.</p>
+  <h2>The Recordings library</h2>
+  <p>Open <strong>Recordings</strong> in the app (⌘5 on a Mac, Ctrl+5 on Windows) to search, sort, play and seek. <strong>Transcribe</strong> runs the Whisper model you installed from <strong>Voice</strong>, on this computer, and a failed transcription can be retried without losing the previous text. Rename a recording, export its audio or text, or delete it.</p>
+  <h2>T3 Code</h2>
+  <p>T3 Code's open threads can appear on the deck, newest first. Turn the integration on with its switch in <strong>Integrations → T3 Code</strong>, with T3 Code running on this computer. The service asks T3 for a read-only session and keeps it in a private file. When T3 refuses, it waits longer each time and stops after six refusals, and the row says <strong>Sign-in refused</strong>. Turning the switch off, or uninstalling, deletes that file; revoke the session itself in T3's <strong>Settings → Sharing &amp; access</strong>. On a Mac, the Voice page can also hand each walkie press to the Hex app, with its local Orukeet model, and falls back to your usual recogniser when Hex cannot answer.</p>
+  <h2>WorkBuddy</h2>
+  <p>With its hooks set up from its Integrations row, WorkBuddy's sessions appear on the deck with their prompts, tool calls and replies. The deck only shows them and never answers a permission for WorkBuddy. A question puts an <strong>Open app</strong> card up, and a press brings WorkBuddy forward on that session. A spoken order is typed into WorkBuddy's input box, so WorkBuddy must be running; on a Mac this needs the Accessibility permission.</p>
+  <h2>Voice before you press</h2>
+  <p>The <strong>Voice</strong> page now shows the Whisper model's real state, which recogniser takes your presses while Whisper is not ready, and whether Apple can recognise your language without the network. A failed recognition keeps its reason and advice until the cause is gone.</p>
+  <h2>What is not shown yet</h2>
+  <p>Recording was checked with the firmware's tests on all three boards, a five-minute transcription, and synthetic 24-hour files, not with a full 24-hour recording on a deck. T3 Code on Windows has not been tested, and a session that also reports through Claude Code or Codex hooks may appear twice. The Hex version this needs, and the origin and licence of its Orukeet model, are not yet confirmed. WorkBuddy's typed orders were measured on Windows only. The new Rev B connector model is a fit study; the production board and case are unchanged.</p>
+  <h2>Update</h2>
+  <p>On a Mac, choose <strong>Check for Updates…</strong>, or install the signed, notarized <strong>0.19.0</strong> app for Apple Silicon or Intel (macOS 13 or later). On Windows, download the ZIP from the release, as the <a href="/docs/windows/">Windows guide</a> shows. On Omarchy, pull, build the service and the app, and run <code>install.sh</code> with both, as the <a href="/docs/omarchy/">Omarchy guide</a> shows. Then connect the deck by cable and install firmware <strong>0.15.0</strong> from <strong>Service → Updates</strong>.</p>
+  <p><a href="https://github.com/conol-ai/openwalkietalkie/releases/tag/v0.19.0" rel="noopener">Get OpenWalkieTalkie v0.19.0 and checksums on GitHub →</a></p>
+  <p class="post-back"><a href="/blog/">← Back to the blog</a></p>
+</article>
+</main>
+
+<footer class="footer--mini">
+  <div class="inner">
+    <span>OpenWalkieTalkie · A COHDL project · MIT software · CERN-OHL-P hardware</span>
+    <nav aria-label="Footer">
+      <a href="/#waitlist">Join the waitlist</a>
+      <a href="/privacy/">Privacy Policy</a>
+      <a href="/cookies/">Cookie information</a>
+      <a href="#cookie-consent" data-cookie-settings hidden>Cookie settings</a>
+      <a href="/">Home</a>
+      <a href="/#demo">Try It</a>
+      <a href="https://github.com/conol-ai/openwalkietalkie" rel="noopener">GitHub</a>
+      <a href="https://cohdl.org/" rel="noopener">CoHDL</a>
+      <a href="https://discord.gg/x7DXPvK66" rel="noopener" aria-label="Join the CoHDL and OpenWalkieTalkie community on Discord">Discord</a>
+      <a href="/blog/feed.xml">Feed</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="/js/main.js"></script>
+<details class="lang-switch">
+        <summary aria-label="Language — Language: English">Language</summary>
+        <ul>
+          <li><a href="/blog/device-recordings-t3-code-workbuddy/" hreflang="en" lang="en" aria-current="true">English</a></li>
+          <li><a href="/zh-Hans/blog/device-recordings-t3-code-workbuddy/" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li>
+          <li><a href="/zh-Hant/blog/device-recordings-t3-code-workbuddy/" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a></li>
+          <li><a href="/ja/blog/device-recordings-t3-code-workbuddy/" hreflang="ja" lang="ja">日本語</a></li>
+        </ul>
+      </details>
+<section id="cookie-consent" class="privacy-notice" role="dialog" aria-label="Cookie settings" aria-describedby="cookie-consent-message" hidden>
+  <div>
+    <p id="cookie-consent-message">We use Google Tag Manager to understand how these docs are used. Nothing is measured until you accept.</p>
+    <p><a href="/privacy/">Privacy</a></p>
+  </div>
+  <div class="cookie-consent-actions">
+    <button class="btn btn--primary" type="button" value="granted">Accept</button>
+    <button class="btn" type="button" value="denied">Reject</button>
+  </div>
+</section>
+</body>
+</html>

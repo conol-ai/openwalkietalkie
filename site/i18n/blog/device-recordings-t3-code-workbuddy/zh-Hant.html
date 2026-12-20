@@ -1,0 +1,31 @@
+---
+title: OpenWalkieTalkie v0.19.0：裝置錄音、T3 Code 與 WorkBuddy · OpenWalkieTalkie
+description: Rev A 與 Rev B 裝置可以錄音，最長 24 小時，錄音儲存在 Mac 或 Windows 電腦上的本機錄音庫中，可以播放，也可以在本機轉錄。T3 Code 的對話與 WorkBuddy 的工作階段可以顯示在裝置上，語音頁面也會在按下之前告訴你這次會不會失敗。
+heading: OpenWalkieTalkie v0.19.0：裝置錄音、T3 Code 與 WorkBuddy
+kind: 錄音、T3 Code 與 WorkBuddy
+date: 2026-12-20
+published: 2026-12-20T15:00:00Z
+updated: 2026-12-20T15:00:00Z
+summary: Rev A 與 Rev B 裝置可以錄音，最長 24 小時，錄音儲存在 Mac 或 Windows 電腦上的本機錄音庫中，可以播放，也可以在本機轉錄。T3 Code 的對話與 WorkBuddy 的工作階段可以顯示在裝置上，語音頁面也會在按下之前告訴你這次會不會失敗。
+excerpt: Rev A 與 Rev B 裝置可以錄音，最長 24 小時，錄音儲存在 Mac 或 Windows 電腦上的本機錄音庫中，可以播放，也可以在本機轉錄。T3 Code 的對話與 WorkBuddy 的工作階段可以顯示在裝置上，語音頁面也會在按下之前告訴你這次會不會失敗。
+lastmod: 2026-12-20
+navDocs: yes
+---
+  <p>0.19.0 版讓裝置可以錄音。Rev A 或 Rev B 裝置用自己的麥克風錄音，最長 24 小時，Mac 與 Windows 應用程式把錄下的內容儲存在本機錄音庫中。另有兩個工具接上裝置：T3 Code（需要你自己開啟）與 WorkBuddy。裝置韌體升級到 0.15.0，錄音需要這個版本。</p>
+  <h2>在裝置上錄音</h2>
+  <p>按住 Shift 轉動滾輪，轉到新的<strong>錄音</strong>卡片，就在 Arcade 前面。應用程式的服務連線後，按 ENTER 開始，再按一次儲存。使用其他卡片時錄音不會停止：每張卡片上藍牙圖示旁都有一個紅點，按 PTT 會顯示<strong>正在錄音</strong>而不是開始對講，只有在錄音卡片上喇叭才保持安靜，鬧鐘一定會響。裝置閒置時會鎖定螢幕，但螢幕保持微亮，顯示 RECORDING。</p>
+  <p>服務在你的電腦上寫入 16 kHz 單聲道 WAV 檔案，錄滿 24 小時自動結束。如果連線中斷，已經收到的部分會保留。電腦可用空間不足 64 MiB 時不會開始錄音。LilyGo 開發板沒有麥克風，所以它的卡片顯示<strong>沒有麥克風</strong>。</p>
+  <h2>錄音庫</h2>
+  <p>在應用程式中開啟<strong>錄音</strong>（Mac 上是 ⌘5，Windows 上是 Ctrl+5），可以搜尋、排序、播放與拖曳進度。<strong>本機轉錄</strong>使用你在<strong>語音</strong>頁面安裝的 Whisper 模型，在這台電腦上轉錄；轉錄失敗可以重試，先前的文字不會遺失。錄音可以重新命名、匯出音訊或文字，也可以刪除。</p>
+  <h2>T3 Code</h2>
+  <p>T3 Code 中開啟的對話可以顯示在裝置上，最新的在前。在<strong>整合 → T3 Code</strong> 中開啟它的開關，並讓 T3 Code 在這台電腦上執行。服務會向 T3 申請一個唯讀工作階段，儲存在私人檔案中。如果 T3 拒絕，服務每次等待更久，被拒絕 6 次後停止，那一列顯示<strong>登入遭拒</strong>。關閉開關或解除安裝時會刪除這個檔案；工作階段本身請在 T3 的 <strong>Settings → Sharing &amp; access</strong> 中撤銷。在 Mac 上，語音頁面還可以把每次對講按鍵交給 Hex 應用程式，用它本機的 Orukeet 模型辨識；Hex 無法回應時，會改用你平常使用的辨識器。</p>
+  <h2>WorkBuddy</h2>
+  <p>在整合頁面的 WorkBuddy 一列設定好掛鉤後，WorkBuddy 的工作階段會連同提示、工具呼叫與回覆一起顯示在裝置上。裝置只負責顯示，不會替 WorkBuddy 回答任何權限請求。有問題時會出現一張 <strong>Open app</strong> 卡片，按下後會把 WorkBuddy 切到前景並開啟那個工作階段。語音指令會被輸入到 WorkBuddy 的輸入框中，所以 WorkBuddy 必須正在執行；在 Mac 上，這需要「輔助使用」權限。</p>
+  <h2>按下之前就知道</h2>
+  <p><strong>語音</strong>頁面現在會顯示 Whisper 模型的真實狀態、Whisper 尚未就緒時由哪個辨識器處理你的按鍵，以及 Apple 能否在不連網的情況下辨識你的語言。辨識失敗後，失敗原因與建議會一直保留，直到原因消除。</p>
+  <h2>尚未驗證的部分</h2>
+  <p>錄音經過了三種板子的韌體測試、一段五分鐘錄音的轉錄，以及合成的 24 小時檔案測試，還沒有在裝置上實際錄滿 24 小時。T3 Code 在 Windows 上尚未測試，同一個工作階段如果也透過 Claude Code 或 Codex 的掛鉤回報，可能會出現兩次。所需的 Hex 版本，以及 Orukeet 模型的來源與授權，都還沒有確認。WorkBuddy 的語音輸入只在 Windows 上實測過。新的 Rev B 連接器模型是組裝檢查；量產的電路板與外殼沒有變化。</p>
+  <h2>更新</h2>
+  <p>在 Mac 上，選擇<strong>檢查更新…</strong>，或安裝已簽署並經過公證的 <strong>0.19.0</strong> 應用程式（Apple Silicon 或 Intel，macOS 13 或更新版本）。在 Windows 上，依照 <a href="/docs/windows/">Windows 指南</a>從版本頁面下載 ZIP。在 Omarchy 上，拉取程式碼，建置服務與應用程式，再用這兩者執行 <code>install.sh</code>，詳見 <a href="/docs/omarchy/">Omarchy 指南</a>。然後用傳輸線連接裝置，在<strong>服務 → 更新</strong>中安裝韌體 <strong>0.15.0</strong>。</p>
+  <p><a href="https://github.com/conol-ai/openwalkietalkie/releases/tag/v0.19.0" rel="noopener">在 GitHub 取得 OpenWalkieTalkie v0.19.0 與檢查碼 →</a></p>
+  <p class="post-back"><a href="/blog/">← 返回部落格</a></p>

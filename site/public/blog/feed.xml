@@ -5,8 +5,16 @@
   <id>https://openwalkietalkie.org/blog/</id>
   <link href="https://openwalkietalkie.org/blog/" />
   <link rel="self" type="application/atom+xml" href="https://openwalkietalkie.org/blog/feed.xml" />
-  <updated>2026-12-08T08:07:33Z</updated>
+  <updated>2026-12-20T15:00:00Z</updated>
   <author><name>Tony Huang</name></author>
+  <entry>
+    <title>OpenWalkieTalkie v0.19.0: recordings on the deck, T3 Code and WorkBuddy</title>
+    <id>https://openwalkietalkie.org/blog/device-recordings-t3-code-workbuddy/</id>
+    <link href="https://openwalkietalkie.org/blog/device-recordings-t3-code-workbuddy/" />
+    <published>2026-12-20T15:00:00Z</published>
+    <updated>2026-12-20T15:00:00Z</updated>
+    <summary>Rev A and Rev B decks record up to 24 hours into a local library on your Mac or Windows PC, with playback and on-device transcription. T3 Code threads and WorkBuddy sessions come to the deck, and the Voice page says before a press whether it will fail.</summary>
+  </entry>
   <entry>
     <title>OpenWalkieTalkie v0.18.0: macOS now asks for Speech Recognition and the Microphone</title>
     <id>https://openwalkietalkie.org/blog/macos-asks-for-speech-and-microphone/</id>
