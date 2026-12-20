@@ -202,9 +202,60 @@ impl SpeakerGate {
     }
 }
 
+/// What a live microphone asks of the speaker. A press (or a host's MIC)
+/// is short and silences everything: the deck's own speaker would land in
+/// its microphone. A device recording runs for hours, so it silences the
+/// speaker only while its own face is on screen, and never an alarm.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MicUse {
+    pub capturing: bool,
+    pub loopback: bool,
+    /// A device recording owns the microphone (`capturing` is set too).
+    pub recording: bool,
+    /// The Recording face is the one on screen.
+    pub recording_face: bool,
+}
+
+impl MicUse {
+    /// Host frames: agent speech, announcements, notification chimes.
+    pub fn mutes_host(self) -> bool {
+        if self.recording {
+            self.recording_face
+        } else {
+            self.capturing && !self.loopback
+        }
+    }
+
+    /// The deck's own sounds; `alarm` for a Timer or Pomodoro alarm.
+    pub fn mutes_local(self, alarm: bool) -> bool {
+        if self.recording {
+            !alarm && self.recording_face
+        } else {
+            self.capturing
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recording_silences_the_speaker_only_on_its_face_and_never_an_alarm() {
+        let ptt = MicUse { capturing: true, ..MicUse::default() };
+        assert!(ptt.mutes_host() && ptt.mutes_local(false) && ptt.mutes_local(true));
+        let loopback = MicUse { loopback: true, ..ptt };
+        assert!(!loopback.mutes_host() && loopback.mutes_local(false));
+        assert!(!MicUse::default().mutes_host() && !MicUse::default().mutes_local(true));
+        let away = MicUse { capturing: true, recording: true, ..MicUse::default() };
+        assert!(!away.mutes_host() && !away.mutes_local(false) && !away.mutes_local(true));
+        let on_face = MicUse { recording_face: true, ..away };
+        assert!(on_face.mutes_host() && on_face.mutes_local(false));
+        assert!(!on_face.mutes_local(true), "an alarm rings over the recorder");
+        // The face alone, with nothing recording, silences nothing.
+        let idle = MicUse { recording_face: true, ..MicUse::default() };
+        assert!(!idle.mutes_host() && !idle.mutes_local(false));
+    }
 
     fn press(act: u8, ctx: PttCtx, abort: bool) -> Event {
         Event::Ptt {

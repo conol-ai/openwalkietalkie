@@ -367,9 +367,9 @@ mod tests {
     #[test]
     fn arcade_is_default_before_settings_with_stable_ids() {
         let ui = ui(Game::Flappy);
-        assert_eq!(ui.face_at(5).unwrap().template, Template::Arcade);
-        assert_eq!(ui.face_at(5).unwrap().id, 6);
-        assert_eq!(ui.face_at(6).unwrap().id, 5);
+        assert_eq!(ui.face_at(6).unwrap().template, Template::Arcade);
+        assert_eq!(ui.face_at(6).unwrap().id, 6);
+        assert_eq!(ui.face_at(7).unwrap().id, 5);
         assert!(ui.still_default());
         assert!(super::super::manager::GALLERY.contains(&Template::Arcade));
     }

@@ -39,7 +39,7 @@ fn viewport(ui: &UiState) -> kit::list::Viewport {
 /// What slot `slot` holds: `Some(None)` is the "+" card.
 fn card_at(ui: &UiState, slot: u8) -> Option<Option<FaceEntry>> {
     let index = viewport(ui).index_at(slot)?;
-    Some(ui.face_at(index))
+    Some(ui.profile_face_at(index))
 }
 
 fn caps<const N: usize>(name: &str, out: &mut Text<N>) {
@@ -63,6 +63,7 @@ fn key(band: &mut Band, card: Rect, x: i32, y: i32, w: i32, h: i32, color: u32) 
 fn sketch(band: &mut Band, card: Rect, template: Template, bar: u32) {
     let (ox, oy) = (layout::THUMB_SKETCH.left(), layout::THUMB_SKETCH.top());
     match template {
+        Template::Recording => kit::dot(band, card.left() + ox + 32, card.top() + oy + 32, 12, theme::RED),
         Template::Agents => {
             for (row, color) in [theme::RED, theme::GREEN, theme::BLUE].into_iter().enumerate() {
                 let y = oy + 1 + row as i32 * 16;
@@ -196,7 +197,7 @@ fn manager_hints(ui: &UiState) -> [kit::Hint<'static>; 4] {
             done,
         ];
     }
-    match ui.face_at(ui.manager.selected).map(|face| face.template) {
+    match ui.profile_face_at(ui.manager.selected).map(|face| face.template) {
         None => [kit::Hint { key: "ENTER", label: "add a face" }, kit::Hint { key: "SCROLL", label: "select" }, done, none],
         Some(Template::Agents | Template::Settings) => [
             kit::Hint { key: "ENTER", label: "go" },
@@ -220,7 +221,7 @@ fn hint_bar(band: &mut Band, hints: &[kit::Hint], language: crate::ui::i18n::Lan
 
 fn macropads(ui: &UiState) -> usize {
     (0..ui.global.strip_len)
-        .filter_map(|index| ui.face_at(index))
+        .filter_map(|index| ui.profile_face_at(index))
         .filter(|face| face.template == Template::Macropad)
         .count()
 }
@@ -251,7 +252,7 @@ const fn gallery_blurb(template: Template) -> &'static str {
         Template::Arcade => "three pocket games",
         Template::System => "computer resources",
         Template::Timer => "stopwatch and countdown",
-        Template::Agents | Template::Settings => "",
+        Template::Agents | Template::Settings | Template::Recording => "",
     }
 }
 
@@ -311,7 +312,7 @@ fn draw_naming(band: &mut Band, ui: &UiState) {
 }
 
 fn confirm_face(ui: &UiState) -> Option<FaceEntry> {
-    ui.index_of_face(ui.manager.confirm_face).and_then(|index| ui.face_at(index))
+    ui.profile_index_of_face(ui.manager.confirm_face).and_then(|index| ui.profile_face_at(index))
 }
 
 /// "Remove <name>?" and "<Template> face"; a face that is already gone

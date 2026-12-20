@@ -203,6 +203,8 @@ pub const EDGE_ZONE_H: i32 = 48;
 pub const INDICATOR: Rect = Rect::new(223, 10, 34, 5);
 /// Bluetooth rune and four RSSI bars; separate from the notification marker.
 pub const BLUETOOTH: Rect = Rect::new(374, 10, 52, 20);
+/// A recording is capturing or saving: a dot left of the Bluetooth rune.
+pub const RECORDING_MARK: Rect = Rect::new(352, 10, 18, 18);
 /// The toast's whole lane, including its slide-down travel from y = -60 and
 /// the header row it blanks on either side of the card.
 pub const TOAST_LANE: Rect = Rect::new(32, 0, 416, 68);
@@ -669,7 +671,7 @@ mod tests {
                     .collect()
             ),
             ("toast", std::vec![TOAST]),
-            ("indicator", std::vec![INDICATOR]),
+            ("indicator", std::vec![INDICATOR, RECORDING_MARK, BLUETOOTH]),
             ("drawer", with_chrome(indexed(DRAWER_VISIBLE, drawer_row))),
         ]
     }

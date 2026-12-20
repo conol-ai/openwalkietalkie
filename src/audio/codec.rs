@@ -16,6 +16,10 @@
 //! | 0x10 | MIC    | mode (0 off, 1 on, 2 loopback), seconds (1..=60) | host to deck  |
 //! | 0x11 | LISTEN | on (0 or 1)                                      | host to deck  |
 //! | 0x12 | INFO   | the five info bytes                              | deck to host  |
+//! | 0x31 | RECORD START | as START                                   | deck to host  |
+//! | 0x32 | RECORD AUDIO | as AUDIO                                   | deck to host  |
+//! | 0x33 | RECORD END   | as END, then samples captured (u32 LE)     | deck to host  |
+//! | 0x34 | RECORD ACK   | stream, result                             | host to deck  |
 //!
 //! An AUDIO frame carries the encoder state from *before* its first sample,
 //! so each frame decodes on its own: a lost frame costs its 20 ms and
@@ -45,6 +49,74 @@ const INDEX_STEP: [i8; 16] = [-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 
 pub const KIND_START: u8 = 0x01;
 pub const KIND_AUDIO: u8 = 0x02;
 pub const KIND_END: u8 = 0x03;
+// Recorder frames (docs/deck-protocol.md, "Device recordings") have their own
+// kinds even if START is lost, and older receivers ignore the entire
+// recording. START and AUDIO keep the voice layouts; END appends the samples
+// the deck captured, u32 LE, in bytes 4..8.
+pub const RECORD_START: u8 = 0x31;
+pub const RECORD_AUDIO: u8 = 0x32;
+pub const RECORD_END: u8 = 0x33;
+/// Host to deck: `[RECORD_ACK, stream, result]`.
+pub const RECORD_ACK: u8 = 0x34;
+pub const RECORD_END_LEN: usize = 8;
+/// RECORD_ACK results. READY answers START and each second of audio written;
+/// the others are final. 1 is unassigned.
+pub const REC_SAVED: u8 = 2;
+pub const REC_ERROR: u8 = 3;
+pub const REC_READY: u8 = 4;
+/// START refused, or the capture ended, for want of disk space on the host.
+pub const REC_NO_SPACE: u8 = 5;
+/// One recording holds at most 24 hours of samples.
+pub const RECORDING_SAMPLES: u32 = 24 * 3600 * RATE_HZ;
+/// The deck ends a recording with END_ERROR when its last ACK is older.
+pub const RECORD_ACK_TIMEOUT_MS: u32 = 5000;
+/// The most AUDIO frames in a row a recording may lose; the host writes
+/// silence in their place. More, or a microphone overrun, is END_ERROR.
+pub const RECORD_MAX_GAP: u8 = 25;
+
+/// How long the deck waits for the final ACK after END: the host flushes
+/// and syncs the whole WAV first. 30 s, and a second more for each 50 MB.
+pub const fn record_save_wait_ms(samples: u32) -> u32 {
+    let megabytes = samples as u64 * 2 / 1_000_000;
+    30_000 + (megabytes / 50) as u32 * 1000
+}
+
+/// AUDIO or END `seq` against the one `expected`: the frames lost in
+/// between (0 in order), or `None` past [`RECORD_MAX_GAP`].
+pub const fn record_gap(expected: u8, seq: u8) -> Option<u8> {
+    let gap = seq.wrapping_sub(expected);
+    if gap <= RECORD_MAX_GAP { Some(gap) } else { None }
+}
+
+pub fn record_end_frame(stream: u8, next_seq: u8, reason: u8, samples: u32, out: &mut [u8]) -> usize {
+    out[..4].copy_from_slice(&[RECORD_END, stream, next_seq, reason]);
+    out[4..RECORD_END_LEN].copy_from_slice(&samples.to_le_bytes());
+    RECORD_END_LEN
+}
+
+/// Exact sample budget for one user recording, including a short final USB frame.
+pub struct RecordingBudget(u32);
+impl Default for RecordingBudget {
+    fn default() -> Self { Self::new() }
+}
+impl RecordingBudget {
+    pub const fn new() -> Self { Self(RECORDING_SAMPLES) }
+    pub fn take(&mut self, frame: usize) -> usize {
+        let n = frame.min(self.0 as usize);
+        self.0 -= n as u32;
+        n
+    }
+    pub const fn finished(&self) -> bool { self.0 == 0 }
+
+    /// Checked between PDM reads. All three exits use the same DMA stop path.
+    /// Any result but READY ends the capture.
+    pub fn end_reason(&self, subscribed: bool, ack: u8, stale_ms: u32, stop: bool) -> Option<u8> {
+        if !subscribed || ack != REC_READY || stale_ms > RECORD_ACK_TIMEOUT_MS { Some(END_ERROR) }
+        else if self.finished() { Some(END_LIMIT) }
+        else if stop { Some(END_RELEASE) }
+        else { None }
+    }
+}
 pub const KIND_MIC: u8 = 0x10;
 pub const KIND_LISTEN: u8 = 0x11;
 pub const KIND_INFO: u8 = 0x12;
@@ -434,6 +506,38 @@ mod tests {
         assert_eq!(samples_per_frame(MAX_FRAME), FRAME_SAMPLES);
         assert_eq!(samples_per_frame(20), 28);
         assert_eq!(samples_per_frame(6), 0);
+    }
+
+    #[test]
+    fn a_recording_end_carries_its_sample_count_and_ends_on_any_final_ack() {
+        let mut buf = [0u8; RECORD_END_LEN];
+        assert_eq!(record_end_frame(4, 9, END_RELEASE, 0x0102_0304, &mut buf), 8);
+        assert_eq!(buf, [RECORD_END, 4, 9, END_RELEASE, 4, 3, 2, 1]);
+        let budget = RecordingBudget::new();
+        assert_eq!(budget.end_reason(true, REC_READY, RECORD_ACK_TIMEOUT_MS, false), None);
+        for ack in [0, 1, REC_SAVED, REC_ERROR, REC_NO_SPACE] {
+            assert_eq!(budget.end_reason(true, ack, 0, false), Some(END_ERROR), "{ack}");
+        }
+        assert_eq!(budget.end_reason(true, REC_READY, RECORD_ACK_TIMEOUT_MS + 1, true), Some(END_ERROR));
+        assert_eq!(budget.end_reason(true, REC_READY, 0, true), Some(END_RELEASE));
+    }
+
+    #[test]
+    fn recording_gaps_wrap_and_stop_at_the_limit() {
+        assert_eq!(record_gap(7, 7), Some(0));
+        assert_eq!(record_gap(250, 3), Some(9));
+        assert_eq!(record_gap(0, RECORD_MAX_GAP), Some(RECORD_MAX_GAP));
+        assert_eq!(record_gap(0, RECORD_MAX_GAP + 1), None);
+        // A frame from before the expected one is not a gap of 255.
+        assert_eq!(record_gap(8, 7), None);
+    }
+
+    #[test]
+    fn the_save_wait_covers_a_full_day_and_never_drops_below_thirty_seconds() {
+        assert_eq!(record_save_wait_ms(0), 30_000);
+        // 24 h is 2.76 GB of PCM: 55 s more.
+        assert_eq!(record_save_wait_ms(RECORDING_SAMPLES), 85_000);
+        assert!(record_save_wait_ms(RATE_HZ * 3600) >= 30_000);
     }
 
     #[test]

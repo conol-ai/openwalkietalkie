@@ -11,7 +11,8 @@
 //! characteristic, the USB host with a LISTEN frame. A stream goes to one
 //! link, chosen when it starts ([`audio_link`]: the cable first, as the deck
 //! events go), and ends with `END_ERROR` if that link stops listening.
-use core::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, Ordering};
+use crate::ui::state::recording::Recording;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
@@ -126,6 +127,54 @@ pub fn audio_link() -> Option<Link> {
     Link::PREFERENCE.into_iter().find(|link| subscribed(*link))
 }
 
+/// A device recording (`mic`, `docs/deck-protocol.md` "Device recordings"):
+/// one capture of up to 24 hours, started and stopped on the Recording face.
+pub const RECORD_MODE: u8 = 0x80;
+static RECORD_STATE: AtomicU8 = AtomicU8::new(Recording::Idle as u8);
+pub static RECORD_STOP: AtomicBool = AtomicBool::new(false);
+/// The host's last RECORD_ACK result for the live recording, and when.
+pub static ACK: AtomicU8 = AtomicU8::new(0);
+pub static ACK_MS: AtomicU32 = AtomicU32::new(0);
+pub static RECORD_KEY: AtomicU16 = AtomicU16::new(u16::MAX);
+/// The Recording face is on screen (the app task keeps it current). A live
+/// recording silences the speaker only then: anywhere else agent speech,
+/// chimes and alarms play, and the recording hears them.
+pub static RECORDING_FACE: AtomicBool = AtomicBool::new(false);
+pub fn record_state(s: Recording) { RECORD_STATE.store(s as u8, Ordering::Release); }
+
+pub fn recording_status() -> Recording {
+    Recording::from_u8(RECORD_STATE.load(Ordering::Acquire))
+}
+
+/// What the speaker must respect of the microphone right now.
+pub fn mic_use() -> policy::MicUse {
+    policy::MicUse {
+        capturing: CAPTURING.load(Ordering::Acquire),
+        loopback: LOOPBACK.load(Ordering::Acquire),
+        recording: RECORD_KEY.load(Ordering::Acquire) != u16::MAX,
+        recording_face: RECORDING_FACE.load(Ordering::Acquire),
+    }
+}
+
+pub fn toggle_recording(online: bool) {
+    match recording_status() {
+        Recording::Active | Recording::Opening => {
+            RECORD_STOP.store(true, Ordering::Release);
+            record_state(Recording::Saving);
+        }
+        Recording::Saving => {}
+        // The LilyGo dev board has no microphone (`board`): no `mic` task.
+        _ if !cfg!(feature = "hw-a") => record_state(Recording::NoMic),
+        _ if !online || audio_link().is_none() => record_state(Recording::NeedsApp),
+        _ if CAPTURING.load(Ordering::Acquire) => record_state(Recording::Busy),
+        _ => {
+            RECORD_STOP.store(false, Ordering::Release);
+            record_state(Recording::Opening);
+            request(MicRequest::Start { mode: RECORD_MODE, limit_s: 0, host: false });
+        }
+    }
+}
+
 /// A deck event from the UI (`policy::ptt`): a PTT press opens the
 /// microphone for a present host, its release always closes it.
 pub fn on_deck_event(event: &Event, online: bool) {
@@ -139,6 +188,13 @@ pub fn on_deck_event(event: &Event, online: bool) {
 /// everything else queues for the speaker. Returns false when a frame had
 /// to be dropped.
 pub fn host_frame(link: Link, bytes: &[u8]) -> bool {
+    if let [codec::RECORD_ACK, stream, result] = bytes {
+        if RECORD_KEY.load(Ordering::Acquire) == ((link.index() as u16) << 8 | u16::from(*stream)) {
+            ACK_MS.store(crate::control::now_ms(), Ordering::Release);
+            ACK.store(*result, Ordering::Release);
+        }
+        return true;
+    }
     match policy::host_frame(&codec::parse(bytes)) {
         policy::HostFrame::Mic(r) => {
             request(r);

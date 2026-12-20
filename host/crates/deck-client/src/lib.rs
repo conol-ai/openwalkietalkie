@@ -5,6 +5,7 @@
 //! backoff and `since: last rev`. Used by `deckd ctl/events/status --live`
 //! and, later, the GUI. On Windows the "Unix socket" is the daemon's named
 //! pipe (`windows`); `Transport::Uds` names either.
+pub mod recording_library;
 pub mod transport;
 #[cfg(windows)]
 pub mod windows;
